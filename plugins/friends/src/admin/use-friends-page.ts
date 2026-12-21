@@ -214,6 +214,8 @@ export function useFriendsPage() {
     try {
       await friendsApi.checkFriendsHealth();
       await load(true);
+    } catch (err) {
+      toastApiError(err, t("common.error"));
     } finally {
       checking.value = false;
     }

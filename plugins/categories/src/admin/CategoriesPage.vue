@@ -3,10 +3,11 @@ import { useTopbarPublicLink } from "@openrin/admin-runtime";
 import { AdminListState, AdminPagination } from "@openrin/admin-ui";
 import { RinButton, RinColumn, RinRow } from "@openrin/ui";
 import { Plus } from "lucide-vue-next";
-import { computed, ref, watch } from "vue";
-import CategoryEditorDialog from "./CategoryEditorDialog.vue";
+import { computed, defineAsyncComponent, ref, watch } from "vue";
 import CategoryTreeRow from "./CategoryTreeRow.vue";
 import { useCategoriesPage } from "./use-categories-page.ts";
+
+const CategoryEditorDialog = defineAsyncComponent(() => import("./CategoryEditorDialog.vue"));
 
 const CATEGORIES_PAGE_SIZE = 20;
 
@@ -60,6 +61,7 @@ useTopbarPublicLink(() => ({
     </RinRow>
 
     <CategoryEditorDialog
+      v-if="dialogOpen"
       v-model:open="dialogOpen"
       :editing-id="editingId"
       :saving="saving"

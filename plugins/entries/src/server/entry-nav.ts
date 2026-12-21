@@ -6,6 +6,12 @@ import {
 import { buildLocalizedPath } from "@openrin/i18n/routing";
 import type { ThemeNavItem, ThemeSiteViewModel } from "@openrin/theme-sdk";
 
+type NavItemWithChildren = ThemeNavItem & {
+  readonly children?: readonly NavItemWithChildren[];
+};
+
+const MAX_NAV_DEPTH = 8;
+
 function normalizeCandidatePath(rawHref: string): string {
   const pathOnly = rawHref.split(/[?#]/, 1)[0] ?? "";
   let decoded = pathOnly;
@@ -20,10 +26,52 @@ function normalizeCandidatePath(rawHref: string): string {
   return decoded || "/";
 }
 
+function markNavItems(
+  items: readonly NavItemWithChildren[],
+  candidatePaths: ReadonlySet<string>,
+  depth = 0,
+): { items: NavItemWithChildren[]; changed: boolean } {
+  let changed = false;
+  const next = items.map((item) => {
+    let nextChildren = item.children;
+    let childrenChanged = false;
+    if (depth < MAX_NAV_DEPTH && Array.isArray(item.children) && item.children.length > 0) {
+      const childResult = markNavItems(item.children, candidatePaths, depth + 1);
+      if (childResult.changed) {
+        nextChildren = childResult.items;
+        childrenChanged = true;
+      }
+    }
+
+    const canMatchSelf =
+      !item.active &&
+      !item.external &&
+      typeof item.href === "string" &&
+      item.href.startsWith("/") &&
+      candidatePaths.has(normalizeCandidatePath(item.href));
+
+    if (!canMatchSelf && !childrenChanged) return item;
+    changed = true;
+    return {
+      ...item,
+      ...(canMatchSelf
+        ? {
+            active: true,
+            ...(item.activeIconSvg ? { iconSvg: item.activeIconSvg } : {}),
+            ...(item.activeIconUrl ? { iconUrl: item.activeIconUrl } : {}),
+          }
+        : {}),
+      ...(childrenChanged ? { children: nextChildren } : {}),
+    };
+  });
+
+  return { items: next, changed };
+}
+
 /**
- * Marks nav items pointing to any permalink alias of the current entry as active
- * so custom links like `/post/about` stay highlighted when `postPermalinkFormat`
- * routes the post to e.g. `/:year/:month/:slug`.
+ * Marks nav items (including nested `children`) pointing to any permalink alias
+ * of the current entry as active so custom links like `/post/about` stay
+ * highlighted when `postPermalinkFormat` routes the post to e.g. `/:year/:month/:slug`.
  */
 export function resolveEntryNavSite(
   entry: EntryPermalinkInput,
@@ -39,19 +87,6 @@ export function resolveEntryNavSite(
     candidatePaths.add(normalizeCandidatePath(localized));
   }
 
-  let changed = false;
-  const navItems: ThemeNavItem[] = site.navItems.map((item) => {
-    if (item.active || item.external || !item.href.startsWith("/")) return item;
-    const normalized = normalizeCandidatePath(item.href);
-    if (!candidatePaths.has(normalized)) return item;
-    changed = true;
-    return {
-      ...item,
-      active: true,
-      ...(item.activeIconSvg ? { iconSvg: item.activeIconSvg } : {}),
-      ...(item.activeIconUrl ? { iconUrl: item.activeIconUrl } : {}),
-    };
-  });
-
-  return changed ? { ...site, navItems } : site;
+  const result = markNavItems(site.navItems as readonly NavItemWithChildren[], candidatePaths);
+  return result.changed ? { ...site, navItems: result.items } : site;
 }

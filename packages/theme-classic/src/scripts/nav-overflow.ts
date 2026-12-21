@@ -4,21 +4,41 @@ const q=(s,p)=>p.querySelector(s),qa=(s,p)=>p.querySelectorAll(s);
 const navs=Array.from(qa("nav[data-rin-nav-overflow]",doc));
 if(!navs.length)return;
 
+const triggerSel=":scope>button[aria-controls]";
 const closeAll=(keep)=>{
   for(const nav of navs){
     qa(".classic-nav-dropdown",nav).forEach((d)=>{
       if(d===keep)return;
-      const b=q(":scope>button[aria-haspopup]",d);
+      const b=q(triggerSel,d);
       const m=q(":scope>.classic-nav-menu",d);
       if(b)b.setAttribute("aria-expanded","false");
-      if(m)m.hidden=true;
+      if(m){m.hidden=true;m.style.left="";m.style.right="";}
     });
+  }
+};
+
+const clampMenu=(m)=>{
+  if(!m||m.hidden)return;
+  m.style.left="";
+  m.style.right="";
+  const vw=win.innerWidth||doc.documentElement.clientWidth||0;
+  if(!vw)return;
+  let r=m.getBoundingClientRect();
+  if(r.right>vw-8){
+    m.style.left="auto";
+    m.style.right="0";
+    r=m.getBoundingClientRect();
+  }
+  if(r.left<8){
+    const pr=m.offsetParent?m.offsetParent.getBoundingClientRect().left:0;
+    m.style.left=Math.round(8-pr)+"px";
+    m.style.right="auto";
   }
 };
 
 doc.addEventListener("click",(ev)=>{
   const t=ev.target;
-  const btn=t&&t.closest?t.closest(".classic-nav-dropdown>button[aria-haspopup]"):null;
+  const btn=t&&t.closest?t.closest(".classic-nav-dropdown>button[aria-controls]"):null;
   if(btn){
     const d=btn.parentElement;
     const m=d?q(":scope>.classic-nav-menu",d):null;
@@ -28,13 +48,42 @@ doc.addEventListener("click",(ev)=>{
     closeAll(open?d:null);
     btn.setAttribute("aria-expanded",String(open));
     m.hidden=!open;
+    if(open)clampMenu(m);
     return;
   }
   const link=t&&t.closest?t.closest(".classic-nav-menu a"):null;
   if(link){closeAll(null);return;}
   if(!t||!t.closest||!t.closest(".classic-nav-dropdown"))closeAll(null);
 });
-doc.addEventListener("keydown",(ev)=>{if(ev.key==="Escape")closeAll(null);});
+
+doc.addEventListener("keydown",(ev)=>{
+  if(ev.key!=="Escape")return;
+  const active=doc.activeElement;
+  let returnBtn=null;
+  for(const nav of navs){
+    qa(".classic-nav-dropdown",nav).forEach((d)=>{
+      const b=q(triggerSel,d);
+      if(b&&b.getAttribute("aria-expanded")==="true"){
+        if(!returnBtn||(active&&d.contains(active)))returnBtn=b;
+      }
+    });
+  }
+  closeAll(null);
+  if(returnBtn&&typeof returnBtn.focus==="function")returnBtn.focus();
+});
+
+doc.addEventListener("focusin",(ev)=>{
+  const t=ev.target;
+  if(!t||!t.closest)return;
+  closeAll(t.closest(".classic-nav-dropdown"));
+});
+
+doc.addEventListener("focusout",(ev)=>{
+  const next=ev.relatedTarget;
+  if(!next)return;
+  const d=ev.target&&ev.target.closest?ev.target.closest(".classic-nav-dropdown"):null;
+  if(d&&!d.contains(next))closeAll(next.closest?next.closest(".classic-nav-dropdown"):null);
+});
 
 const getGroupLabel=(btn)=>{
   const sr=q(".rin-nav-label-sr",btn);
@@ -50,7 +99,7 @@ const makeMenuLink=(src)=>{
   const a=src.cloneNode(true);
   a.removeAttribute("data-rin-nav-item");
   a.removeAttribute("data-rin-tooltip");
-  a.setAttribute("role","menuitem");
+  a.removeAttribute("role");
   a.className="classic-nav-menu-link";
   a.hidden=false;
   return a;
@@ -62,7 +111,7 @@ const fillSlot=(slot,overflow)=>{
     if(item.hasAttribute("data-rin-nav-group")){
       const grp=doc.createElement("div");
       grp.className="classic-nav-menu-group";
-      const btn=q(":scope>button[aria-haspopup]",item);
+      const btn=q(triggerSel,item);
       const heading=doc.createElement("div");
       heading.className="classic-nav-menu-heading";
       heading.textContent=btn?getGroupLabel(btn):"";
@@ -84,7 +133,7 @@ const controllers=navs.map((nav)=>{
   const bar=nav.closest(variant==="compact"?".classic-compact-desktop":".classic-desktop-bar");
   const moreWrap=q(":scope>[data-rin-nav-more]",nav);
   if(!bar||!moreWrap)return null;
-  const moreBtn=q(":scope>button[aria-haspopup]",moreWrap);
+  const moreBtn=q(triggerSel,moreWrap);
   const moreMenu=q(":scope>.classic-nav-menu",moreWrap);
   const autoSlot=moreMenu?q("[data-rin-nav-auto-slot]",moreMenu):null;
   const foldedSlot=moreMenu?q(".classic-nav-folded-slot",moreMenu):null;
@@ -154,10 +203,10 @@ const controllers=navs.map((nav)=>{
         const hide=i>=keep;
         items[i].hidden=hide;
         if(hide&&items[i].hasAttribute("data-rin-nav-group")){
-          const gb=q(":scope>button[aria-haspopup]",items[i]);
+          const gb=q(triggerSel,items[i]);
           const gm=q(":scope>.classic-nav-menu",items[i]);
           if(gb)gb.setAttribute("aria-expanded","false");
-          if(gm)gm.hidden=true;
+          if(gm){gm.hidden=true;gm.style.left="";gm.style.right="";}
         }
       }
       fillSlot(autoSlot,overflow);
@@ -168,6 +217,7 @@ const controllers=navs.map((nav)=>{
       if(activeInMore)moreBtn.dataset.hasActive="true";
       else delete moreBtn.dataset.hasActive;
     }
+    qa(".classic-nav-dropdown>.classic-nav-menu:not([hidden])",nav).forEach(clampMenu);
   };
 
   let raf=0;

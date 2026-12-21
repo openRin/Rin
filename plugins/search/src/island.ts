@@ -28,6 +28,7 @@ export async function mountSearchIsland(
     class: "rin-input",
     value: query,
     placeholder: t("search.placeholder"),
+    "aria-label": t("search.placeholder"),
     onInput: () => {
       query = input.value;
       if (debounceTimer) clearTimeout(debounceTimer);

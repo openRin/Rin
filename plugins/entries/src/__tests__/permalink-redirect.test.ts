@@ -236,4 +236,94 @@ describe("entries:detail permalink presets & 301 redirect (#649)", () => {
     expect(capturedSite!.navItems.find((i) => i.label === "Other")?.active).toBe(false);
     expect(capturedSite!.navItems.find((i) => i.label === "External")?.active).toBe(false);
   });
+
+  test("recursively marks nested children nav items pointing to alternate post permalink presets as active", () => {
+    const page = getDetailPage();
+    type TestNavItem = {
+      label: string;
+      href: string;
+      active: boolean;
+      iconSvg?: string;
+      activeIconSvg?: string;
+      external?: boolean;
+      children?: TestNavItem[];
+    };
+    let capturedSite: { navItems: TestNavItem[] } | null = null;
+    const mockTheme = {
+      pages: {
+        Entry: ({ model }: { model: { site: typeof capturedSite } }) => {
+          capturedSite = model.site;
+          return "ok";
+        },
+      },
+    };
+    const site = {
+      locale: "en",
+      defaultLocale: "en",
+      navItems: [
+        {
+          label: "Explore",
+          href: "/explore",
+          active: false,
+          children: [
+            {
+              label: "Featured",
+              href: "/post/hello-rin",
+              active: false,
+              iconSvg: "<svg>default</svg>",
+              activeIconSvg: "<svg>active</svg>",
+            },
+            {
+              label: "Nested Group",
+              href: "/nested",
+              active: false,
+              children: [
+                {
+                  label: "Deep Link",
+                  href: "/posts/hello-rin",
+                  active: false,
+                },
+                {
+                  label: "Deep External",
+                  href: "https://example.com/post/hello-rin",
+                  active: false,
+                  external: true,
+                },
+              ],
+            },
+            { label: "Unrelated", href: "/post/other-post", active: false },
+          ],
+        },
+      ],
+    };
+    page.render({
+      url: new URL("https://rin.example/2026/04/hello-rin"),
+      data: {
+        entry: {
+          id: 42,
+          slug: "hello-rin",
+          type: "post",
+          publishedAt: "2026-04-19T08:30:00.000Z",
+          updatedAt: "2026-04-19T08:30:00.000Z",
+        },
+        stats: { entryId: 42, pv: 0, uv: 0 },
+        comments: [],
+      },
+      theme: mockTheme,
+      site: site as never,
+      render: {} as never,
+      slots: {} as never,
+      renderIsland: (() => null) as never,
+    });
+
+    const explore = capturedSite!.navItems[0]!;
+    expect(explore.active).toBe(false);
+    const featured = explore.children!.find((c) => c.label === "Featured");
+    expect(featured?.active).toBe(true);
+    expect(featured?.iconSvg).toBe("<svg>active</svg>");
+    const nested = explore.children!.find((c) => c.label === "Nested Group")!;
+    expect(nested.children!.find((c) => c.label === "Deep Link")?.active).toBe(true);
+    expect(nested.children!.find((c) => c.label === "Deep External")?.active).toBe(false);
+    expect(explore.children!.find((c) => c.label === "Unrelated")?.active).toBe(false);
+  });
 });

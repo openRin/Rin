@@ -51,6 +51,12 @@
   html.theme-classic {
     scroll-behavior: auto;
   }
+
+  .classic-mobile-link,
+  .classic-mobile-group-chevron,
+  .classic-mode-switch button {
+    transition: none;
+  }
 }
 
 .classic-mobile-menu {
@@ -60,6 +66,10 @@
   top: calc(100% + 0.75rem);
   z-index: 50;
   width: min(16rem, 75vw);
+  max-height: calc(100vh - 5.5rem);
+  max-height: calc(100dvh - 5.5rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   border-radius: 1rem;
   background: var(--classic-surface);
   border: 1px solid rgb(var(--classic-border-rgb) / 0.1);
@@ -90,7 +100,7 @@
   }
 
   &[aria-current="page"] {
-    color: var(--classic-theme);
+    color: var(--rin-accent-text);
   }
 
   &.is-nested {
@@ -114,7 +124,7 @@
   }
 
   &.is-active {
-    color: var(--classic-theme);
+    color: var(--rin-accent-text);
   }
 }
 

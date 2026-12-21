@@ -16,10 +16,12 @@ import {
   RinSelect,
 } from "@openrin/ui";
 import { ArrowLeft, Check, ExternalLink, Trash2, X } from "lucide-vue-next";
-import CommentEditDialog from "./CommentEditDialog.vue";
+import { defineAsyncComponent } from "vue";
 import CommentEntrySummariesList from "./CommentEntrySummariesList.vue";
 import CommentItemCard from "./CommentItemCard.vue";
 import { ADMIN_COMMENTS_PAGE_SIZE, useCommentsPage } from "./use-comments-page.ts";
+
+const CommentEditDialog = defineAsyncComponent(() => import("./CommentEditDialog.vue"));
 
 const {
   t,
@@ -237,6 +239,7 @@ const {
     </AdminBatchBar>
 
     <CommentEditDialog
+      v-if="editingComment"
       v-model:content="editContent"
       :open="Boolean(editingComment)"
       :saving="savingEdit"

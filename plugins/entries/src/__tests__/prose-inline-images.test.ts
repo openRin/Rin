@@ -17,10 +17,16 @@ describe("prose multi-image layout (#637, #736)", () => {
     expect(styles).not.toMatch(/:has\([^)]*:has\(/);
   });
 
-  test("also keeps linked and mixed sibling images inline without inner img margins", () => {
+  test("also keeps linked, mixed, and blurhash-wrapped linked sibling images inline without inner margins", () => {
+    expect(styles).toContain("> img + a:has(> img)");
+    expect(styles).toContain("> .rin-blurhash-wrap + a:has(> img)");
     expect(styles).toContain("> a:has(> img):has(+ a > img)");
     expect(styles).toContain("> a:has(> img) + a:has(> img)");
+    expect(styles).toContain("> a:has(> .rin-blurhash-wrap) + a:has(> .rin-blurhash-wrap)");
+    expect(styles).toContain("> img + a:has(> .rin-blurhash-wrap)");
     expect(styles).toContain("> img + a:has(> img) > img");
+    expect(styles).toContain("> :is(.rin-blurhash-wrap, .rin-blurhash-wrap > img)");
     expect(styles).toContain("display: inline-block; margin: 0; vertical-align: middle;");
+    expect(styles).not.toMatch(/:has\([^)]*:has\(/);
   });
 });

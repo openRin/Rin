@@ -283,42 +283,44 @@ onBeforeUnmount(() => {
   <div class="admin-editor-box" :data-fullscreen="isFullscreen ? 'true' : undefined">
     <RinRow :gap="2" align="center" justify="between" wrap class="admin-editor-toolbar">
       <RinRow :gap="1" align="center" wrap>
-        <RinButton variant="ghost" size="sm" :title="t('adminEditor.heading')" @click="insertSnippet('## ', '')">
+        <RinButton variant="ghost" size="sm" :title="t('adminEditor.heading')" :aria-label="t('adminEditor.heading')" @click="insertSnippet('## ', '')">
           <Heading2 :size="15" />
         </RinButton>
-        <RinButton variant="ghost" size="sm" :title="t('adminEditor.bold')" @click="insertSnippet('**', '**')">
+        <RinButton variant="ghost" size="sm" :title="t('adminEditor.bold')" :aria-label="t('adminEditor.bold')" @click="insertSnippet('**', '**')">
           <Bold :size="15" />
         </RinButton>
-        <RinButton variant="ghost" size="sm" :title="t('adminEditor.italic')" @click="insertSnippet('*', '*')">
+        <RinButton variant="ghost" size="sm" :title="t('adminEditor.italic')" :aria-label="t('adminEditor.italic')" @click="insertSnippet('*', '*')">
           <Italic :size="15" />
         </RinButton>
-        <RinButton variant="ghost" size="sm" :title="t('adminEditor.codeBlock')" @click="insertSnippet('\n```ts\n', '\n```\n')">
+        <RinButton variant="ghost" size="sm" :title="t('adminEditor.codeBlock')" :aria-label="t('adminEditor.codeBlock')" @click="insertSnippet('\n```ts\n', '\n```\n')">
           <Code :size="15" />
         </RinButton>
-        <RinButton variant="ghost" size="sm" :title="t('adminEditor.link')" @click="insertSnippet('[', '](https://)')">
+        <RinButton variant="ghost" size="sm" :title="t('adminEditor.link')" :aria-label="t('adminEditor.link')" @click="insertSnippet('[', '](https://)')">
           <Link2 :size="15" />
         </RinButton>
         <RinFileUpload variant="button" accept="image/*" @select="handleFileSelect">
-          <RinButton variant="ghost" size="sm" :title="t('adminEditor.uploadImage')">
+          <RinButton variant="ghost" size="sm" :title="t('adminEditor.uploadImage')" :aria-label="t('adminEditor.uploadImage')">
             <ImagePlus :size="15" />
           </RinButton>
         </RinFileUpload>
       </RinRow>
 
       <RinRow :gap="1" align="center" wrap>
-        <RinButton :variant="viewMode === 'edit' ? 'secondary' : 'ghost'" size="sm" :title="t('adminEditor.modeEdit')" @click="viewMode = 'edit'">
+        <RinButton :variant="viewMode === 'edit' ? 'secondary' : 'ghost'" size="sm" :title="t('adminEditor.modeEdit')" :aria-label="t('adminEditor.modeEdit')" :aria-pressed="viewMode === 'edit'" @click="viewMode = 'edit'">
           <Pencil :size="14" />
         </RinButton>
-        <RinButton :variant="viewMode === 'split' ? 'secondary' : 'ghost'" size="sm" :title="t('adminEditor.modeSplit')" @click="viewMode = 'split'">
+        <RinButton :variant="viewMode === 'split' ? 'secondary' : 'ghost'" size="sm" :title="t('adminEditor.modeSplit')" :aria-label="t('adminEditor.modeSplit')" :aria-pressed="viewMode === 'split'" @click="viewMode = 'split'">
           <Columns2 :size="14" />
         </RinButton>
-        <RinButton :variant="viewMode === 'preview' ? 'secondary' : 'ghost'" size="sm" :title="t('adminEditor.modePreview')" @click="viewMode = 'preview'">
+        <RinButton :variant="viewMode === 'preview' ? 'secondary' : 'ghost'" size="sm" :title="t('adminEditor.modePreview')" :aria-label="t('adminEditor.modePreview')" :aria-pressed="viewMode === 'preview'" @click="viewMode = 'preview'">
           <Eye :size="14" />
         </RinButton>
         <RinButton
           variant="ghost"
           size="sm"
           :title="isFullscreen ? t('adminEditor.exitFullscreen') : t('adminEditor.fullscreen')"
+          :aria-label="isFullscreen ? t('adminEditor.exitFullscreen') : t('adminEditor.fullscreen')"
+          :aria-pressed="isFullscreen"
           @click="toggleFullscreen"
         >
           <Minimize2 v-if="isFullscreen" :size="14" />
@@ -333,6 +335,7 @@ onBeforeUnmount(() => {
         ref="textareaRef"
         :value="props.modelValue"
         :placeholder="props.placeholder"
+        :aria-label="props.placeholder || t('adminEditor.modeEdit')"
         class="admin-editor-textarea"
         spellcheck="false"
         @input="handleInput"

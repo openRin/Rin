@@ -68,16 +68,32 @@
   > .rin-blurhash-wrap + img,
   > img:has(+ a > img),
   > a:has(> img) + img,
+  > img + a:has(> img),
+  > img:has(+ a > .rin-blurhash-wrap),
+  > a:has(> .rin-blurhash-wrap) + img,
+  > img + a:has(> .rin-blurhash-wrap),
   > .rin-blurhash-wrap:has(+ .rin-blurhash-wrap),
   > .rin-blurhash-wrap + .rin-blurhash-wrap,
   > .rin-blurhash-wrap:has(+ img),
   > img + .rin-blurhash-wrap,
   > .rin-blurhash-wrap:has(+ a > img),
   > a:has(> img) + .rin-blurhash-wrap,
+  > .rin-blurhash-wrap + a:has(> img),
+  > .rin-blurhash-wrap:has(+ a > .rin-blurhash-wrap),
+  > a:has(> .rin-blurhash-wrap) + .rin-blurhash-wrap,
+  > .rin-blurhash-wrap + a:has(> .rin-blurhash-wrap),
   > a:has(> img):has(+ a > img),
   > a:has(> img) + a:has(> img),
   > a:has(> img):has(+ img),
-  > a:has(> img):has(+ .rin-blurhash-wrap) {
+  > a:has(> img):has(+ .rin-blurhash-wrap),
+  > a:has(> img):has(+ a > .rin-blurhash-wrap),
+  > a:has(> .rin-blurhash-wrap) + a:has(> img),
+  > a:has(> img) + a:has(> .rin-blurhash-wrap),
+  > a:has(> .rin-blurhash-wrap):has(+ a > img),
+  > a:has(> .rin-blurhash-wrap):has(+ a > .rin-blurhash-wrap),
+  > a:has(> .rin-blurhash-wrap) + a:has(> .rin-blurhash-wrap),
+  > a:has(> .rin-blurhash-wrap):has(+ img),
+  > a:has(> .rin-blurhash-wrap):has(+ .rin-blurhash-wrap) {
     display: inline-block;
     margin: 0.25rem;
     vertical-align: middle;
@@ -89,12 +105,24 @@
   > img + .rin-blurhash-wrap > img,
   > .rin-blurhash-wrap:has(+ a > img) > img,
   > a:has(> img) + .rin-blurhash-wrap > img,
+  > .rin-blurhash-wrap:has(+ a > .rin-blurhash-wrap) > img,
+  > a:has(> .rin-blurhash-wrap) + .rin-blurhash-wrap > img,
   > a:has(> img):has(+ a > img) > img,
   > a:has(> img) + a:has(> img) > img,
   > a:has(> img):has(+ img) > img,
   > img + a:has(> img) > img,
   > a:has(> img):has(+ .rin-blurhash-wrap) > img,
-  > .rin-blurhash-wrap + a:has(> img) > img {
+  > .rin-blurhash-wrap + a:has(> img) > img,
+  > a:has(> img):has(+ a > .rin-blurhash-wrap) > img,
+  > a:has(> .rin-blurhash-wrap) + a:has(> img) > img,
+  > a:has(> .rin-blurhash-wrap):has(+ a > img) > :is(.rin-blurhash-wrap, .rin-blurhash-wrap > img),
+  > a:has(> .rin-blurhash-wrap):has(+ a > .rin-blurhash-wrap) > :is(.rin-blurhash-wrap, .rin-blurhash-wrap > img),
+  > a:has(> .rin-blurhash-wrap) + a:has(> .rin-blurhash-wrap) > :is(.rin-blurhash-wrap, .rin-blurhash-wrap > img),
+  > a:has(> img) + a:has(> .rin-blurhash-wrap) > :is(.rin-blurhash-wrap, .rin-blurhash-wrap > img),
+  > a:has(> .rin-blurhash-wrap):has(+ img) > :is(.rin-blurhash-wrap, .rin-blurhash-wrap > img),
+  > img + a:has(> .rin-blurhash-wrap) > :is(.rin-blurhash-wrap, .rin-blurhash-wrap > img),
+  > a:has(> .rin-blurhash-wrap):has(+ .rin-blurhash-wrap) > :is(.rin-blurhash-wrap, .rin-blurhash-wrap > img),
+  > .rin-blurhash-wrap + a:has(> .rin-blurhash-wrap) > :is(.rin-blurhash-wrap, .rin-blurhash-wrap > img) {
     display: inline-block;
     margin: 0;
     vertical-align: middle;

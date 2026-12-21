@@ -21,16 +21,19 @@ export async function mountFriendApplyIsland(
   const nameInput = el("input", {
     class: "rin-input",
     required: true,
+    "aria-label": t("friends.nameLabel"),
     placeholder: t("friends.nameLabel"),
   });
   const siteUrlInput = el("input", {
     type: "url",
     class: "rin-input",
     required: true,
+    "aria-label": t("friends.siteUrlLabel"),
     placeholder: t("friends.siteUrlLabel"),
   });
   const descInput = el("input", {
     class: "rin-input",
+    "aria-label": t("friends.descLabel"),
     placeholder: t("friends.descLabel"),
   });
 

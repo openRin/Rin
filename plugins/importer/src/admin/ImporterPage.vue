@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ApiClientError, coreApi, useAdminI18n } from "@openrin/admin-runtime";
+import { ApiClientError, coreApi, toastApiError, useAdminI18n } from "@openrin/admin-runtime";
 import type { ImportResultDTO } from "@openrin/blog-core/contracts";
 import type { SupportedLocale } from "@openrin/contracts";
 import {
@@ -42,8 +42,12 @@ const acceptAttr = computed(() => {
 });
 
 onMounted(async () => {
-  const bootstrap = await coreApi.getSiteBootstrap();
-  locale.value = bootstrap.site.i18n.defaultLocale;
+  try {
+    const bootstrap = await coreApi.getSiteBootstrap();
+    locale.value = bootstrap.site.i18n.defaultLocale;
+  } catch (err) {
+    toastApiError(err, t("common.error"));
+  }
 });
 
 function switchTab(tab: "markdown" | "wordpress" | "rin-archive") {
@@ -57,17 +61,22 @@ async function handleFileSelect(files: File[]) {
   if (files.length === 0) return;
   selectedFiles.value = files;
 
-  if (activeTab.value === "markdown") {
-    const loaded: Array<{ filename: string; content: string }> = [];
-    for (const file of files) {
-      loaded.push({ filename: file.name, content: await file.text() });
+  try {
+    if (activeTab.value === "markdown") {
+      const loaded: Array<{ filename: string; content: string }> = [];
+      for (const file of files) {
+        loaded.push({ filename: file.name, content: await file.text() });
+      }
+      mdFiles.value = loaded;
+      toast.success(t("adminImporter.filesReady", { count: loaded.length }));
+    } else if (activeTab.value === "wordpress") {
+      wpXml.value = await files[0]!.text();
+    } else {
+      archiveFile.value = files[0] ?? null;
     }
-    mdFiles.value = loaded;
-    toast.success(t("adminImporter.filesReady", { count: loaded.length }));
-  } else if (activeTab.value === "wordpress") {
-    wpXml.value = await files[0]!.text();
-  } else {
-    archiveFile.value = files[0] ?? null;
+  } catch (err) {
+    clearFiles();
+    toastApiError(err, t("adminImporter.importFailed"));
   }
 }
 
