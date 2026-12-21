@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { toastApiError, useAdminI18n } from "@openrin/admin-runtime";
+import { refreshTaskSummary, toastApiError, useAdminI18n } from "@openrin/admin-runtime";
 import { RinButton, RinCallout, RinColumn, RinProgress, RinRow, toast } from "@openrin/ui";
 import { RefreshCw, Sparkles } from "lucide-vue-next";
 import { computed, onMounted, ref } from "vue";
@@ -44,7 +44,23 @@ async function startRerender(): Promise<void> {
     let succeeded = 0;
     let failed = 0;
 
-    while (true) {
+    const firstRes = await entriesApi.rerenderStaleEntries(
+      { batchSize: BATCH_SIZE },
+      { background: true },
+    );
+    if (firstRes.queued) {
+      staleCount.value = 0;
+      toast.info(t("adminEntries.staleRendersQueued"));
+      void refreshTaskSummary(true);
+      return;
+    }
+    succeeded += firstRes.processed;
+    failed += firstRes.failed;
+    done.value = succeeded + failed;
+    staleCount.value = firstRes.remaining;
+    total.value = Math.max(total.value, done.value + firstRes.remaining);
+
+    while (firstRes.remaining > 0 && firstRes.processed > 0) {
       const res = await entriesApi.rerenderStaleEntries({ batchSize: BATCH_SIZE });
       succeeded += res.processed;
       failed += res.failed;

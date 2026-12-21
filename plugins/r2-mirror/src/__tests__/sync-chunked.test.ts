@@ -126,7 +126,17 @@ function createRealisticMockEnv(opts?: MockR2Options) {
   } as unknown as Queue<unknown>;
 
   const env = {
-    DB: { prepare: () => ({}), batch: async () => [] } as unknown as D1Database,
+    DB: {
+      prepare: () => ({
+        bind() {
+          return this;
+        },
+        first: async () => null,
+        all: async () => ({ results: [] }),
+        run: async () => ({ success: true, meta: { changes: 0 } }),
+      }),
+      batch: async () => [],
+    } as unknown as D1Database,
     SITE_BUCKET: bucket,
     TASK_QUEUE: queue,
     SITE_ORIGIN: "https://blog.example.com",

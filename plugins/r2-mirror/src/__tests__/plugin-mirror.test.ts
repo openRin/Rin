@@ -60,6 +60,9 @@ function createMirrorEnv(manifest?: MirrorManifest) {
         async first() {
           return null;
         },
+        async run() {
+          return { success: true, meta: { changes: 0 } };
+        },
         async all<T>() {
           if (sql.includes("FROM site_settings")) {
             return { results: settingsRows } as { results: T[] };
@@ -450,7 +453,7 @@ describe("plugin mirror cache scope and planning", () => {
     });
     expect(pluginPlan).toBeNull();
 
-    // Missing manifest must NOT trigger an accidental full rebuild on incremental scope
+    // Missing manifest on an uninitialized site must NOT trigger a full rebuild on incremental scope
     const emptyEnv = createMirrorEnv(undefined);
     expect(await prepareMirrorPlan(emptyEnv, { scope: "friends" })).toBeNull();
     expect(await prepareMirrorPlan(emptyEnv, { scope: "moments" })).toBeNull();

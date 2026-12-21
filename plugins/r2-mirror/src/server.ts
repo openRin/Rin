@@ -1,5 +1,7 @@
 import "@openrin/blog-core/events";
 import {
+  type BackgroundJobDTO,
+  type CacheNoticeDTO,
   DEFAULT_R2_CACHE_CONFIG,
   normalizeR2CacheConfig,
   type R2CacheConfig,
@@ -58,6 +60,34 @@ export const r2MirrorServerPlugin = defineServerPlugin({
       ...(sections as AdminSettingsSection[]),
       r2CacheSettingsSection,
     ]);
+    ctx.on("admin:cache-notices", async (rawPayload) => {
+      const payload = rawPayload as unknown as {
+        db: D1Database;
+        env: RinEnv;
+        origin: string;
+        notices: CacheNoticeDTO[];
+      };
+      const { collectMirrorCacheNotices } = await import("./server/cache-notices.ts");
+      await collectMirrorCacheNotices({
+        db: payload.db,
+        env: payload.env,
+        origin: payload.origin,
+        notices: payload.notices,
+      });
+    });
+    ctx.on("tasks:run-now", async (rawPayload) => {
+      const payload = rawPayload as unknown as {
+        env: RinEnv;
+        job: BackgroundJobDTO;
+        origin: string;
+      };
+      const { handleMirrorRunNow } = await import("./server/cache-notices.ts");
+      return handleMirrorRunNow({
+        env: payload.env,
+        job: payload.job,
+        origin: payload.origin,
+      });
+    });
   },
 });
 

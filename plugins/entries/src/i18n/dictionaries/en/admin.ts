@@ -55,6 +55,10 @@ export const entriesAdmin = {
     staleRendersDone: "Re-rendered {{count}} translation(s)",
     staleRendersDoneWithErrors: "Re-render finished: {{completed}} updated, {{failed}} failed",
     staleRendersFailed: "Failed to re-render outdated posts",
+    staleRendersQueued: "Background re-render started — track progress in the task panel.",
+    taskCompile: "Compile article Markdown",
+    taskAiTranslate: "AI batch translation",
+    taskRerenderStale: "Re-render outdated posts",
   },
   adminEditor: {
     newEntry: "New Entry",

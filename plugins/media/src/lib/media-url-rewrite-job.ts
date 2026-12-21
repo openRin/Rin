@@ -1,7 +1,9 @@
+import { isMissingTableError } from "@openrin/core";
 import type { RinEnv } from "@openrin/server";
 import { resolveTaskQueue } from "@openrin/server/bindings";
 import { AppError } from "@openrin/server/errors";
 import { normalizeHttpUrl } from "@openrin/server/storage";
+import { createBackgroundJob, finishJob } from "@openrin/server/task-manager";
 import { enqueueTask } from "@openrin/server/task-queue";
 import { safeJsonParse } from "@openrin/server/utils";
 import { normalizeRewriteHosts } from "./media-url-rewrite-utils.ts";
@@ -121,19 +123,48 @@ export async function startMediaUrlRewriteJob(
     error: null,
   };
   await writeJobState(db, job);
+  let bgJob: { id: string; generation: number } | null = null;
+  try {
+    bgJob = await createBackgroundJob(db, {
+      type: MEDIA_URL_REWRITE_TASK,
+      pluginId: "media",
+      title: "adminMedia.taskRewriteUrls",
+      permission: "site:manage",
+      dedupeKey: "media:rewrite-urls",
+      total: 1,
+      status: "running",
+      phase: "assets",
+      meta: { targetHost },
+      supersedeActive: true,
+    });
+  } catch (err) {
+    if (!isMissingTableError(err)) {
+      console.warn("[media-url-rewrite] Failed to create background job:", err);
+    }
+  }
 
-  await enqueueTask(env, {
-    type: MEDIA_URL_REWRITE_TASK,
-    data: {
-      stage: "assets",
-      offset: 0,
-      targetHost,
-      oldHosts,
-      siteOrigin,
-      updatedCount: 0,
-      startedAt: nowIso,
-    } satisfies MediaUrlRewriteTaskData,
-  });
+  try {
+    await enqueueTask(env, {
+      type: MEDIA_URL_REWRITE_TASK,
+      data: {
+        stage: "assets",
+        offset: 0,
+        targetHost,
+        oldHosts,
+        siteOrigin,
+        updatedCount: 0,
+        startedAt: nowIso,
+      } satisfies MediaUrlRewriteTaskData,
+      ...(bgJob ? { _job: { id: bgJob.id, generation: bgJob.generation, managed: true } } : {}),
+    });
+  } catch (err) {
+    if (bgJob) {
+      await finishJob(db, bgJob.id, "failed", {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+    throw err;
+  }
 
   return { queued: true, job };
 }

@@ -82,6 +82,10 @@ export const mediaAdmin = {
       "Failed to generate BlurHash for {{count}} image(s) (CORS or decode restriction)",
     blurhashNone: "All supported images already have BlurHash placeholders.",
     blurhashClose: "Close",
+    taskCompress: "Compress media images",
+    taskBackfillRefs: "Backfill media references",
+    taskRewriteUrls: "Rewrite media URLs",
+    taskBatchDelete: "Delete media assets",
   },
   adminSettings: {
     rewriteMediaUrls: "Sync Existing Media URLs",

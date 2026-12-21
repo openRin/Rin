@@ -11,6 +11,9 @@ export const DEPLOY_NONCE_HEADER = "X-Rin-Deploy-Nonce";
 export const JOB_PLAN_PREFIX = "_rin_mirror_job_";
 export const MIRROR_BATCH_SIZE = 6;
 export const CONCURRENCY = 4;
+export const MIRROR_DEBOUNCE_FULL_SECONDS = 20;
+export const MIRROR_DEBOUNCE_TAIL_SECONDS = 20;
+export const MIRROR_DEBOUNCE_PLUGIN_SECONDS = 15;
 export const PUBLISHED_SQL =
   "status = 'published' AND (published_at IS NULL OR published_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))";
 
@@ -53,6 +56,7 @@ export interface MirrorSyncResult {
 
 export interface MirrorMutationHint {
   scope: "none" | "entry" | "comment" | "moments" | "friends" | "plugin" | "embed" | "full";
+  tier?: "hot" | "tail" | "full";
   entryId?: number;
   entryIds?: number[];
   pluginId?: string;
@@ -108,6 +112,8 @@ export interface MirrorJobPlan {
   totalChunks?: number;
   totalPaths?: number;
   initialWrittenCount?: number;
+  taskJobId?: string;
+  taskGeneration?: number;
 }
 
 export interface MirrorChunkReceipt {
@@ -133,4 +139,6 @@ export interface MirrorRenderBatchPayload {
   offset?: number;
   d1Bookmark?: string;
   trackProgress?: boolean;
+  taskJobId?: string;
+  taskGeneration?: number;
 }

@@ -100,81 +100,128 @@ export const mediaServerPlugin = defineServerPlugin({
     ctx.inject(["queue"], (qPluginCtx) => {
       const queue = qPluginCtx.require("queue");
       qPluginCtx.onDispose(
-        queue.register("media-compress", async (data, qCtx) => {
-          const assetId = Number(data.assetId);
-          const overwrite = data.overwrite === true;
-          const jobId = typeof data.jobId === "string" ? data.jobId : undefined;
-          if (Number.isFinite(assetId) && assetId > 0) {
-            const { compressAssetWithImagesBinding } = await import(
-              "./lib/media-compress-images.ts"
-            );
-            const res = await compressAssetWithImagesBinding(
-              qCtx.env as unknown as RinEnv,
-              qCtx.db as unknown as D1Database,
-              assetId,
-              {
-                overwrite,
-                jobId,
-                skipFailureRecord: !qCtx.isFinalAttempt,
-              },
-            );
-            if (!res.ok && !res.skipped && !qCtx.isFinalAttempt) {
-              throw new Error("Media compression failed");
+        queue.register(
+          "media-compress",
+          async (data, qCtx) => {
+            if (qCtx.job && (await qCtx.job.isCancelled())) {
+              return;
             }
-          }
-        }),
+            const assetId = Number(data.assetId);
+            const overwrite = data.overwrite === true;
+            const jobId = typeof data.jobId === "string" ? data.jobId : undefined;
+            if (Number.isFinite(assetId) && assetId > 0) {
+              const { compressAssetWithImagesBinding } = await import(
+                "./lib/media-compress-images.ts"
+              );
+              const res = await compressAssetWithImagesBinding(
+                qCtx.env as unknown as RinEnv,
+                qCtx.db as unknown as D1Database,
+                assetId,
+                {
+                  overwrite,
+                  jobId,
+                  skipFailureRecord: !qCtx.isFinalAttempt,
+                },
+              );
+              if (!res.ok && !res.skipped && !qCtx.isFinalAttempt) {
+                throw new Error("Media compression failed");
+              }
+              if (qCtx.job) {
+                if (res.skipped) await qCtx.job.advance("skipped");
+                else if (res.ok) await qCtx.job.advance("completed");
+                else await qCtx.job.advance("failed", { error: "Media compression failed" });
+              }
+            }
+          },
+          {
+            pluginId: "media",
+            title: "adminMedia.taskCompress",
+            permission: "media:upload",
+            cacheScope: "none",
+            retryable: false,
+          },
+        ),
       );
       qPluginCtx.onDispose(
-        queue.register("media:backfill-refs", async (data, qCtx) => {
-          const offset = Number(data.offset);
-          const rawAfterId = data.afterId;
-          const afterId =
-            typeof rawAfterId === "number" && Number.isFinite(rawAfterId) && rawAfterId >= 0
-              ? rawAfterId
-              : undefined;
-          const batchSize = Number(data.batchSize);
-          const rawStage = typeof data.stage === "string" ? data.stage : "light";
-          const { runMediaRefsBackfillChunk } = await import("./lib/media-usage-backfill.ts");
-          await runMediaRefsBackfillChunk(
-            qCtx.db as unknown as D1Database,
-            qCtx.env as unknown as RinEnv,
-            Number.isFinite(offset) ? offset : 0,
-            Number.isFinite(batchSize) && batchSize > 0 ? batchSize : 10,
-            rawStage,
-            afterId,
-          );
-        }),
+        queue.register(
+          "media:backfill-refs",
+          async (data, qCtx) => {
+            const offset = Number(data.offset);
+            const rawAfterId = data.afterId;
+            const afterId =
+              typeof rawAfterId === "number" && Number.isFinite(rawAfterId) && rawAfterId >= 0
+                ? rawAfterId
+                : undefined;
+            const batchSize = Number(data.batchSize);
+            const rawStage = typeof data.stage === "string" ? data.stage : "light";
+            const { runMediaRefsBackfillChunk } = await import("./lib/media-usage-backfill.ts");
+            await runMediaRefsBackfillChunk(
+              qCtx.db as unknown as D1Database,
+              qCtx.env as unknown as RinEnv,
+              Number.isFinite(offset) ? offset : 0,
+              Number.isFinite(batchSize) && batchSize > 0 ? batchSize : 10,
+              rawStage,
+              afterId,
+            );
+          },
+          {
+            pluginId: "media",
+            title: "adminMedia.taskBackfillRefs",
+            permission: "site:manage",
+            cacheScope: "none",
+            retryable: false,
+          },
+        ),
       );
       qPluginCtx.onDispose(
-        queue.register("media:rewrite-urls", async (data, qCtx) => {
-          const { runMediaUrlRewriteChunk } = await import("./lib/media-url-rewrite.ts");
-          await runMediaUrlRewriteChunk(
-            qCtx.db as unknown as D1Database,
-            qCtx.env as unknown as RinEnv,
-            data as Record<string, unknown>,
-            { isFinalAttempt: qCtx.isFinalAttempt, emit: ctx.emit },
-          );
-        }),
+        queue.register(
+          "media:rewrite-urls",
+          async (data, qCtx) => {
+            const { runMediaUrlRewriteChunk } = await import("./lib/media-url-rewrite.ts");
+            await runMediaUrlRewriteChunk(
+              qCtx.db as unknown as D1Database,
+              qCtx.env as unknown as RinEnv,
+              data as Record<string, unknown>,
+              { isFinalAttempt: qCtx.isFinalAttempt, emit: ctx.emit, job: qCtx.job },
+            );
+          },
+          {
+            pluginId: "media",
+            title: "adminMedia.taskRewriteUrls",
+            permission: "site:manage",
+            retryable: false,
+          },
+        ),
       );
       qPluginCtx.onDispose(
-        queue.register("media:batch-delete", async (data, qCtx) => {
-          const rawIds = Array.isArray(data.assetIds) ? data.assetIds : [];
-          const assetIds = rawIds
-            .map((id) => Number(id))
-            .filter((id) => Number.isInteger(id) && id > 0);
-          if (assetIds.length === 0) return;
-          const uploaderId =
-            typeof data.uploaderId === "number" && Number.isInteger(data.uploaderId)
-              ? data.uploaderId
-              : undefined;
-          const { deleteMediaAssetsChunk } = await import("./lib/media-batch-delete.ts");
-          await deleteMediaAssetsChunk(
-            qCtx.db as unknown as D1Database,
-            qCtx.env as unknown as RinEnv,
-            assetIds,
-            uploaderId !== undefined ? { uploaderId } : undefined,
-          );
-        }),
+        queue.register(
+          "media:batch-delete",
+          async (data, qCtx) => {
+            const rawIds = Array.isArray(data.assetIds) ? data.assetIds : [];
+            const assetIds = rawIds
+              .map((id) => Number(id))
+              .filter((id) => Number.isInteger(id) && id > 0);
+            if (assetIds.length === 0) return;
+            const uploaderId =
+              typeof data.uploaderId === "number" && Number.isInteger(data.uploaderId)
+                ? data.uploaderId
+                : undefined;
+            const { deleteMediaAssetsChunk } = await import("./lib/media-batch-delete.ts");
+            await deleteMediaAssetsChunk(
+              qCtx.db as unknown as D1Database,
+              qCtx.env as unknown as RinEnv,
+              assetIds,
+              uploaderId !== undefined ? { uploaderId } : undefined,
+            );
+          },
+          {
+            pluginId: "media",
+            title: "adminMedia.taskBatchDelete",
+            permission: "site:manage",
+            cacheScope: "none",
+            retryable: false,
+          },
+        ),
       );
     });
 

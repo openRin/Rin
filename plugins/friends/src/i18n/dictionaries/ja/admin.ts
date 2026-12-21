@@ -70,6 +70,8 @@ export const friendsAdmin = {
     moveConfirm: "移動",
     movedToPosition: "{{position}} 番目へ移動しました",
     visitPage: "リンクページを表示",
+    taskLocalizeAvatars: "相互リンクのアバターをローカル化",
+    taskRecompressAvatars: "相互リンクのアバターを再圧縮",
   },
   adminSettings: {
     friendsAutoAccept: "リンク申請を自動承認する",

@@ -1,4 +1,5 @@
 import { type RinEnv, resolveMirrorBucket } from "@openrin/server";
+import { findActiveJobByDedupeKey } from "@openrin/server/task-manager";
 import { collectPurgeUrls } from "./paths.ts";
 import type { PreparedMirrorPlan } from "./plan.ts";
 import { runBounded } from "./render.ts";
@@ -11,6 +12,7 @@ import {
   writeMirrorManifest,
   writeMirrorSyncProgress,
 } from "./storage.ts";
+import { finishMirrorTaskIfLive, isMirrorTaskSuperseded } from "./task-job-sync.ts";
 import {
   type MirrorChunkReceipt,
   type MirrorJobPlan,
@@ -94,6 +96,8 @@ async function finalizeMirrorManifestAndCleanup(
     failedKeys: readonly string[];
     hashes: Readonly<Record<string, string>>;
     cleanupKeys?: readonly string[];
+    taskJobId?: string;
+    taskGeneration?: number;
   },
 ): Promise<{ deleted: number; purged: number; durationMs: number }> {
   await deleteR2KeysBulk(bucket, plan.keysToDelete);
@@ -116,7 +120,22 @@ async function finalizeMirrorManifestAndCleanup(
     ...(Object.keys(finalHashes).length > 0 ? { hashes: finalHashes } : {}),
   });
   if (plan.scope === "full" && outcome.failedKeys.length === 0) {
-    await clearMirrorDirty(bucket, outcome.startedAt);
+    let supersededByNewer = false;
+    if (env.DB) {
+      const activeFull = await findActiveJobByDedupeKey(env.DB, "mirror:full");
+      if (
+        activeFull &&
+        activeFull.status === "scheduled" &&
+        (!outcome.taskJobId ||
+          activeFull.id !== outcome.taskJobId ||
+          (outcome.taskGeneration !== undefined && activeFull.generation > outcome.taskGeneration))
+      ) {
+        supersededByNewer = true;
+      }
+    }
+    if (!supersededByNewer) {
+      await clearMirrorDirty(bucket, outcome.startedAt);
+    }
   }
   const purgeUrls = collectPurgeUrls(origin, [...outcome.writtenKeys, ...plan.keysToDelete]);
   const purged = await purgeCloudflareZoneUrls(env, purgeUrls);
@@ -144,6 +163,30 @@ async function finalizeMirrorManifestAndCleanup(
         : {}),
     }).catch(() => {});
   }
+  if (outcome.taskJobId && env.DB) {
+    const failedCount = outcome.failedKeys.length;
+    await finishMirrorTaskIfLive(
+      env.DB,
+      outcome.taskJobId,
+      outcome.taskGeneration,
+      failedCount > 0 ? "failed" : "completed",
+      {
+        ...(failedCount > 0
+          ? {
+              error: `Failed to render ${failedCount} page(s): ${outcome.failedKeys.slice(0, 5).join(", ")}`,
+            }
+          : {}),
+        metaPatch: {
+          scope: plan.scope,
+          written: outcome.writtenKeys.length,
+          unchanged: outcome.unchangedKeys.length,
+          deleted: plan.keysToDelete.length,
+          purged,
+          durationMs,
+        },
+      },
+    );
+  }
   return { deleted: plan.keysToDelete.length, purged, durationMs };
 }
 
@@ -159,6 +202,8 @@ export async function finalizeSmallMirrorPlan(
     unchangedKeys?: string[];
     failedKeys?: string[];
     hashes?: Record<string, string>;
+    taskJobId?: string;
+    taskGeneration?: number;
   },
 ): Promise<{ deleted: number; purged: number; durationMs: number }> {
   return finalizeMirrorManifestAndCleanup(bucket, env, origin, plan, {
@@ -168,12 +213,20 @@ export async function finalizeSmallMirrorPlan(
     unchangedKeys: options.unchangedKeys ?? [],
     failedKeys: options.failedKeys ?? [],
     hashes: options.hashes ?? {},
+    taskJobId: options.taskJobId,
+    taskGeneration: options.taskGeneration,
   });
 }
 
 export async function processMirrorFinalize(
   env: RinEnv,
-  data: { jobId: string; origin: string; trackProgress?: boolean },
+  data: {
+    jobId: string;
+    origin: string;
+    trackProgress?: boolean;
+    taskJobId?: string;
+    taskGeneration?: number;
+  },
 ): Promise<void> {
   const mirror = resolveMirrorBucket(env);
   if (!mirror) return;
@@ -182,6 +235,14 @@ export async function processMirrorFinalize(
   const obj = await mirror.bucket.get(planKey);
   if (!obj) return;
   const plan = JSON.parse(await obj.text()) as MirrorJobPlan;
+  const resolvedTaskJobId = data.taskJobId ?? plan.taskJobId;
+  const resolvedTaskGeneration = data.taskGeneration ?? plan.taskGeneration;
+  if (await isMirrorTaskSuperseded(env.DB, resolvedTaskJobId, resolvedTaskGeneration)) {
+    await deleteR2KeysBulk(mirror.bucket, [planKey, mirrorJobFinalizeLockKey(data.jobId)]).catch(
+      () => {},
+    );
+    return;
+  }
 
   let allWrittenKeys = [...plan.writtenKeys];
   let allUnchangedKeys: string[] = [];
@@ -247,5 +308,7 @@ export async function processMirrorFinalize(
     failedKeys: allFailedKeys,
     hashes: mergedHashes,
     cleanupKeys: [planKey, lockKey, ...receiptKeys],
+    taskJobId: resolvedTaskJobId,
+    taskGeneration: resolvedTaskGeneration,
   });
 }

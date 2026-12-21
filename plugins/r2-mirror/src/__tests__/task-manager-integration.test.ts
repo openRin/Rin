@@ -1,0 +1,429 @@
+import { Database } from "bun:sqlite";
+import { describe, expect, test } from "bun:test";
+import type { CacheNoticeDTO } from "@openrin/contracts";
+import { BUNDLED_MIGRATIONS } from "@openrin/db/migrations";
+import type { RinEnv } from "@openrin/server";
+import {
+  createBackgroundJob,
+  findActiveJobByDedupeKey,
+  getJobById,
+  scheduleDebouncedBackgroundJob,
+} from "@openrin/server/task-manager";
+import { createSqliteD1Mock } from "../../../../tests/server/d1-mock.ts";
+import { prepareMirrorPlan } from "../mirror/plan.ts";
+import { finishMirrorTaskIfLive } from "../mirror/task-job-sync.ts";
+import { DEPLOY_NONCE_HEADER, DEPLOY_NONCE_KEY, MANIFEST_KEY } from "../mirror/types.ts";
+import { collectMirrorCacheNotices, handleMirrorRunNow } from "../server/cache-notices.ts";
+import { handleMirrorAfterApiMutation, handleMirrorQueueBatch } from "../server/mirror-hooks.ts";
+import { createPublicMirrorRoutes } from "../server/routes.ts";
+
+function createRealTestDb() {
+  const sqlite = new Database(":memory:");
+  for (const mig of BUNDLED_MIGRATIONS) {
+    sqlite.exec(mig.sql);
+  }
+  sqlite.exec(`
+    CREATE TABLE IF NOT EXISTS entries (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      slug TEXT NOT NULL UNIQUE,
+      type TEXT NOT NULL DEFAULT 'post',
+      status TEXT NOT NULL DEFAULT 'draft',
+      author_id INTEGER NOT NULL DEFAULT 1,
+      cover_image TEXT,
+      pinned INTEGER NOT NULL DEFAULT 0,
+      pinned_at TEXT,
+      listed INTEGER NOT NULL DEFAULT 1,
+      password_hash TEXT,
+      password_hint TEXT,
+      published_at TEXT,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE TABLE IF NOT EXISTS entry_translations (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      entry_id INTEGER NOT NULL,
+      locale TEXT NOT NULL,
+      title TEXT NOT NULL,
+      summary TEXT NOT NULL DEFAULT '',
+      ai_summary TEXT,
+      content_md TEXT NOT NULL DEFAULT '',
+      rendered_html TEXT NOT NULL DEFAULT '',
+      toc_json TEXT NOT NULL DEFAULT '[]',
+      features_json TEXT NOT NULL DEFAULT '{}',
+      render_version INTEGER NOT NULL DEFAULT 0,
+      render_mode TEXT NOT NULL DEFAULT 'edge-fallback',
+      plain_text TEXT NOT NULL DEFAULT '',
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE TABLE IF NOT EXISTS tags (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      slug TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS entry_tags (
+      entry_id INTEGER NOT NULL,
+      tag_id INTEGER NOT NULL
+    );
+  `);
+  return { sqlite, db: createSqliteD1Mock(sqlite) as unknown as D1Database };
+}
+
+function createMemoryR2(initial?: Record<string, string>) {
+  const stored = new Map<string, string>(Object.entries(initial ?? {}));
+  const bucket = {
+    get: async (key: string) => {
+      const val = stored.get(key);
+      return val !== undefined ? { text: async () => val } : null;
+    },
+    put: async (key: string, val: string) => {
+      stored.set(key, String(val));
+    },
+    delete: async (key: string) => {
+      stored.delete(key);
+    },
+    head: async () => null,
+    list: async () => ({ objects: [], truncated: false, delimitedPrefixes: [] }),
+  } as unknown as R2Bucket;
+  return { bucket, stored };
+}
+
+describe("r2-mirror unified task manager integration", () => {
+  test("tiered entry sync dispatches hot immediately and coalesces tail with delaySeconds", async () => {
+    const { sqlite, db } = createRealTestDb();
+    const { bucket } = createMemoryR2({
+      [MANIFEST_KEY]: JSON.stringify({
+        epoch: 1,
+        keys: ["index.html", "post/alpha/index.html", "post/beta/index.html"],
+        entryKeys: { "1": ["post/alpha/index.html"], "2": ["post/beta/index.html"] },
+      }),
+    });
+    sqlite.exec(`
+      INSERT INTO site_settings (key, value_json, is_public) VALUES
+        ('i18n.config', '{"defaultLocale":"en","enabledLocales":["en","zh-CN"]}', 1),
+        ('site.initialized', 'true', 0);
+      INSERT INTO entries (id, slug, type, status, listed, published_at) VALUES
+        (1, 'alpha', 'post', 'published', 1, '2026-01-01T00:00:00.000Z'),
+        (2, 'beta', 'post', 'published', 1, '2026-01-02T00:00:00.000Z');
+    `);
+    const sent: Array<{ body: unknown; options?: { delaySeconds?: number } }> = [];
+    const env = {
+      DB: db,
+      SITE_BUCKET: bucket,
+      SITE_ORIGIN: "https://blog.example.com",
+      TASK_QUEUE: {
+        send: async (body: unknown, options?: { delaySeconds?: number }) => {
+          sent.push({ body, options });
+        },
+      },
+    } as unknown as RinEnv;
+
+    await handleMirrorAfterApiMutation({
+      request: new Request("https://blog.example.com/api/v1/admin/entries/1", { method: "PUT" }),
+      env,
+      pathname: "/api/v1/admin/entries/1",
+      method: "PUT",
+      origin: "https://blog.example.com",
+      cacheScopeHeader: "entry:1",
+      parsedBody: null,
+      response: new Response("{}", { status: 200 }),
+    });
+    await handleMirrorAfterApiMutation({
+      request: new Request("https://blog.example.com/api/v1/admin/entries/2", { method: "PUT" }),
+      env,
+      pathname: "/api/v1/admin/entries/2",
+      method: "PUT",
+      origin: "https://blog.example.com",
+      cacheScopeHeader: "entry:2",
+      parsedBody: null,
+      response: new Response("{}", { status: 200 }),
+    });
+
+    // Hot messages go out immediately (no delaySeconds); tail messages coalesce via mirror:tail
+    const hotMsgs = sent.filter(
+      (m) => (m.body as { data?: { tier?: string } }).data?.tier === "hot",
+    );
+    const tailMsgs = sent.filter(
+      (m) => (m.body as { data?: { tier?: string } }).data?.tier === "tail",
+    );
+    expect(hotMsgs).toHaveLength(2);
+    expect(hotMsgs[0]!.options?.delaySeconds).toBeUndefined();
+    expect(tailMsgs).toHaveLength(2);
+    expect(tailMsgs[0]!.options?.delaySeconds).toBe(20);
+
+    const activeTail = await findActiveJobByDedupeKey(db, "mirror:tail");
+    expect(activeTail).not.toBeNull();
+    expect(activeTail!.status).toBe("scheduled");
+    expect(activeTail!.generation).toBe(2);
+    expect(activeTail!.meta?.entryIds).toEqual([1, 2]);
+
+    // Hot mirror plan renders ONLY target post localized paths + localized home
+    const hotPlan = await prepareMirrorPlan(env, { scope: "entry", entryId: 1, tier: "hot" });
+    expect(hotPlan).not.toBeNull();
+    expect(hotPlan!.pathsToWrite).toEqual(["/post/alpha", "/zh-cn/post/alpha", "/", "/zh-cn/"]);
+    expect(hotPlan!.pathsToWrite.some((p) => p.includes("/archive") || p.includes("rss.xml"))).toBe(
+      false,
+    );
+  });
+
+  test("site-wide changes debounce mirror:full and handleMirrorRunNow dispatches immediately", async () => {
+    const { db } = createRealTestDb();
+    const { bucket } = createMemoryR2({
+      [MANIFEST_KEY]: JSON.stringify({ epoch: 1, keys: ["index.html"], entryKeys: {} }),
+    });
+    const sent: Array<{ body: unknown; options?: { delaySeconds?: number } }> = [];
+    const env = {
+      DB: db,
+      SITE_BUCKET: bucket,
+      SITE_ORIGIN: "https://blog.example.com",
+      TASK_QUEUE: {
+        send: async (body: unknown, options?: { delaySeconds?: number }) => {
+          sent.push({ body, options });
+        },
+      },
+    } as unknown as RinEnv;
+
+    await handleMirrorAfterApiMutation({
+      request: new Request("https://blog.example.com/api/v1/admin/theme", { method: "PATCH" }),
+      env,
+      pathname: "/api/v1/admin/theme",
+      method: "PATCH",
+      origin: "https://blog.example.com",
+      cacheScopeHeader: "full",
+      parsedBody: null,
+      response: new Response("{}", { status: 200 }),
+    });
+
+    const scheduled = await findActiveJobByDedupeKey(db, "mirror:full");
+    expect(scheduled).not.toBeNull();
+    expect(scheduled!.status).toBe("scheduled");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.options?.delaySeconds).toBe(20);
+
+    // Triggering handleMirrorRunNow dispatches immediately without delaySeconds
+    const handled = await handleMirrorRunNow({
+      env,
+      job: scheduled!,
+      origin: "https://blog.example.com",
+    });
+    expect(handled).toBe(true);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]!.options?.delaySeconds).toBeUndefined();
+    expect((sent[1]!.body as { _job?: { id: string } })._job?.id).toBe(scheduled!.id);
+  });
+
+  test("4-layer R2 Mirror 404 defenses auto-bootstrap initialized sites and skip uninitialized sites", async () => {
+    const { sqlite, db } = createRealTestDb();
+    const { bucket, stored } = createMemoryR2();
+    const sent: Array<{ body: unknown; options?: { delaySeconds?: number } }> = [];
+    const env = {
+      DB: db,
+      SITE_BUCKET: bucket,
+      SITE_ORIGIN: "https://blog.example.com",
+      TASK_QUEUE: {
+        send: async (body: unknown, options?: { delaySeconds?: number }) => {
+          sent.push({ body, options });
+        },
+      },
+    } as unknown as RinEnv;
+
+    // Layer 2: deploy-refresh bootstrap skips when site.initialized is false
+    const app = createPublicMirrorRoutes();
+    const nonce1 = "a".repeat(64);
+    stored.set(DEPLOY_NONCE_KEY, JSON.stringify({ nonce: nonce1, expiresAt: Date.now() + 60_000 }));
+    const res1 = await app.fetch(
+      new Request("https://blog.example.com/deploy-refresh", {
+        method: "POST",
+        headers: { [DEPLOY_NONCE_HEADER]: nonce1, "X-Rin-Mirror-Bootstrap": "1" },
+      }),
+      env,
+    );
+    expect(res1.status).toBe(200);
+    expect(await res1.json()).toEqual({ ok: true, queued: false, skipped: "site-uninitialized" });
+
+    // Layer 3: prepareMirrorPlan skips missing manifest on uninitialized site
+    expect(await prepareMirrorPlan(env, { scope: "entry", entryId: 1 })).toBeNull();
+
+    // Mark site initialized
+    sqlite.exec(`
+      INSERT INTO site_settings (key, value_json, is_public) VALUES
+        ('site.initialized', 'true', 1),
+        ('i18n.config', '{"defaultLocale":"en","enabledLocales":["en"]}', 1),
+        ('modules.states', '{"moments":false,"friends":false,"categories":false}', 1);
+      INSERT INTO entries (id, slug, type, status, listed, published_at) VALUES
+        (1, 'hello', 'post', 'published', 1, '2026-01-01T00:00:00.000Z');
+    `);
+
+    // Layer 3: prepareMirrorPlan upgrades missing manifest to full with home-first ordering
+    const upgraded = await prepareMirrorPlan(env, { scope: "entry", entryId: 1 });
+    expect(upgraded).not.toBeNull();
+    expect(upgraded!.scope).toBe("full");
+    expect(upgraded!.pathsToWrite[0]).toBe("/");
+
+    // Layer 4: collectMirrorCacheNotices auto-bootstraps mirror:full idempotently and emits blocking notice
+    const notices: CacheNoticeDTO[] = [];
+    await collectMirrorCacheNotices({
+      db,
+      env,
+      origin: "https://blog.example.com",
+      notices,
+    });
+    expect(notices).toHaveLength(1);
+    expect(notices[0]!.blocking).toBe(true);
+    expect(notices[0]!.id).toBe("r2-mirror:uninitialized");
+    expect(sent).toHaveLength(1);
+    const bootstrappedJob = await findActiveJobByDedupeKey(db, "mirror:full");
+    expect(bootstrappedJob).not.toBeNull();
+
+    // Second call is idempotent (does not enqueue a duplicate job)
+    const notices2: CacheNoticeDTO[] = [];
+    await collectMirrorCacheNotices({
+      db,
+      env,
+      origin: "https://blog.example.com",
+      notices: notices2,
+    });
+    expect(sent).toHaveLength(1);
+    expect(notices2).toHaveLength(1);
+    expect(notices2[0]!.progress).toBeDefined();
+
+    // Layer 1: POST /api/v1/setup triggers immediate mirror:full bootstrap
+    await handleMirrorAfterApiMutation({
+      request: new Request("https://blog.example.com/api/v1/setup", { method: "POST" }),
+      env,
+      pathname: "/api/v1/setup",
+      method: "POST",
+      origin: "https://blog.example.com",
+      cacheScopeHeader: null,
+      parsedBody: null,
+      response: new Response("{}", { status: 201 }),
+    });
+    expect(sent).toHaveLength(2);
+    const setupJobId = (sent[1]!.body as { _job?: { id: string } })._job?.id;
+    expect(setupJobId).toBeTruthy();
+    const setupJob = await getJobById(db, setupJobId!);
+    expect(setupJob?.status).toBe("queued");
+  });
+
+  test("handleMirrorQueueBatch propagates generic plugin cacheScopes with debounced job", async () => {
+    const { db } = createRealTestDb();
+    const { bucket } = createMemoryR2({
+      [MANIFEST_KEY]: JSON.stringify({ epoch: 1, keys: ["index.html"], entryKeys: {} }),
+    });
+    const sent: Array<{ body: unknown; options?: { delaySeconds?: number } }> = [];
+    const env = {
+      DB: db,
+      SITE_BUCKET: bucket,
+      SITE_ORIGIN: "https://blog.example.com",
+      TASK_QUEUE: {
+        send: async (body: unknown, options?: { delaySeconds?: number }) => {
+          sent.push({ body, options });
+        },
+      },
+    } as unknown as RinEnv;
+
+    const batch = {
+      messages: [
+        {
+          body: { type: "friend-circle:sync-source", data: { sourceId: 3 } },
+          ack() {},
+          retry() {},
+        },
+      ],
+    } as unknown as MessageBatch<unknown>;
+
+    await handleMirrorQueueBatch(batch, env, async () => ({
+      invalidated: true,
+      cacheScopes: ["plugin:friend-circle"],
+    }));
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.options?.delaySeconds).toBe(15);
+    expect((sent[0]!.body as { data?: { cacheScopeHeader?: string } }).data?.cacheScopeHeader).toBe(
+      "plugin:friend-circle",
+    );
+    const pluginJob = await findActiveJobByDedupeKey(db, "mirror:plugin:friend-circle");
+    expect(pluginJob).not.toBeNull();
+    expect(pluginJob!.status).toBe("scheduled");
+  });
+
+  test("generation-guarded finalize does not overwrite a newer scheduled generation and hot tier preserves entryTags for tail", async () => {
+    const { sqlite, db } = createRealTestDb();
+    const { bucket } = createMemoryR2({
+      [MANIFEST_KEY]: JSON.stringify({
+        epoch: 1,
+        keys: ["index.html", "post/alpha/index.html", "tags/old-tag/index.html"],
+        entryKeys: { "1": ["post/alpha/index.html"] },
+        entryTags: { "1": ["old-tag"] },
+      }),
+    });
+    sqlite.exec(`
+      INSERT INTO site_settings (key, value_json, is_public) VALUES
+        ('i18n.config', '{"defaultLocale":"en","enabledLocales":["en"]}', 1),
+        ('site.initialized', 'true', 1);
+      INSERT INTO entries (id, slug, type, status, listed, published_at) VALUES
+        (1, 'alpha', 'post', 'published', 1, '2026-01-01T00:00:00.000Z');
+    `);
+    const env = {
+      DB: db,
+      SITE_BUCKET: bucket,
+      SITE_ORIGIN: "https://blog.example.com",
+      TASK_QUEUE: { send: async () => {} },
+    } as unknown as RinEnv;
+
+    // Hot plan must preserve manifest entryTags & prev entryKeys so tail computes accurate tag removals
+    const hotPlan = await prepareMirrorPlan(env, { scope: "entry", entryId: 1, tier: "hot" });
+    expect(hotPlan).not.toBeNull();
+    expect(hotPlan!.entryTags).toEqual({ "1": ["old-tag"] });
+    expect(hotPlan!.keysToDelete).toEqual([]);
+
+    // Generation-guarded finish must not clobber a newer bumped scheduled generation
+    const job1 = (
+      await scheduleDebouncedBackgroundJob(db, env, {
+        type: "mirror:sync",
+        data: { origin: "https://blog.example.com" },
+        dedupeKey: "mirror:full",
+        delaySeconds: 20,
+        pluginId: "r2-mirror",
+      })
+    ).job!;
+    const job2 = (
+      await scheduleDebouncedBackgroundJob(db, env, {
+        type: "mirror:sync",
+        data: { origin: "https://blog.example.com" },
+        dedupeKey: "mirror:full",
+        delaySeconds: 20,
+        pluginId: "r2-mirror",
+      })
+    ).job!;
+    expect(job2.id).toBe(job1.id);
+    expect(job2.generation).toBe(2);
+
+    await finishMirrorTaskIfLive(db, job1.id, 1, "completed");
+    const afterStaleFinish = await getJobById(db, job1.id);
+    expect(afterStaleFinish?.status).toBe("scheduled");
+    expect(afterStaleFinish?.generation).toBe(2);
+
+    // Recent failed mirror:full suppresses infinite auto-bootstrap in collectMirrorCacheNotices
+    const emptyR2 = createMemoryR2();
+    const sent: unknown[] = [];
+    const failedEnv = {
+      DB: db,
+      SITE_BUCKET: emptyR2.bucket,
+      SITE_ORIGIN: "https://blog.example.com",
+      TASK_QUEUE: { send: async (m: unknown) => sent.push(m) },
+    } as unknown as RinEnv;
+    await finishMirrorTaskIfLive(db, job2.id, 2, "failed", { error: "R2 timeout" });
+    const failedNotices: CacheNoticeDTO[] = [];
+    await collectMirrorCacheNotices({
+      db,
+      env: failedEnv,
+      origin: "https://blog.example.com",
+      notices: failedNotices,
+    });
+    expect(sent).toHaveLength(0);
+    expect(failedNotices).toHaveLength(1);
+    expect(failedNotices[0]!.action?.kind).toBe("sync");
+    void createBackgroundJob;
+  });
+});

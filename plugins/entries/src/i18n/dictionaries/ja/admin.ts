@@ -56,6 +56,11 @@ export const entriesAdmin = {
     staleRendersDone: "{{count}} 件の翻訳を再描画しました",
     staleRendersDoneWithErrors: "再描画完了：成功 {{completed}} 件、失敗 {{failed}} 件",
     staleRendersFailed: "再描画に失敗しました",
+    staleRendersQueued:
+      "バックグラウンドでの再描画を開始しました。タスクパネルで進捗を確認できます。",
+    taskCompile: "記事の Markdown をコンパイル",
+    taskAiTranslate: "AI 一括翻訳",
+    taskRerenderStale: "旧形式の記事を再描画",
   },
   adminEditor: {
     newEntry: "新規作成",

@@ -156,6 +156,26 @@ async function runBatchWithOptionalTables(
   }
 }
 
+function prioritizeFullPaths(
+  paths: readonly string[],
+  locales: readonly string[],
+  defaultLocale: string,
+): string[] {
+  const priority = new Set<string>([
+    buildLocalizedPath("/", defaultLocale as never, defaultLocale as never),
+    ...locales.map((loc) => buildLocalizedPath("/", loc as never, defaultLocale as never)),
+    buildLocalizedPath("/archive", defaultLocale as never, defaultLocale as never),
+    buildLocalizedPath("/tags", defaultLocale as never, defaultLocale as never),
+  ]);
+  const head: string[] = [];
+  const rest: string[] = [];
+  for (const p of paths) {
+    if (priority.has(p)) head.push(p);
+    else rest.push(p);
+  }
+  return [...head, ...rest];
+}
+
 export async function prepareMirrorPlan(
   env: RinEnv,
   hint: MirrorMutationHint,
@@ -168,15 +188,14 @@ export async function prepareMirrorPlan(
   const db = resolveMirrorDb(env.DB, d1Bookmark);
   const manifest = hint.scope === "full" ? null : await readMirrorManifest(mirror.bucket);
 
-  if (hint.scope !== "full" && !manifest) {
-    return null;
-  }
-
   if (hint.scope === "full" || !manifest) {
     const [prev, site] = await Promise.all([
       hint.scope === "full" ? readMirrorManifest(mirror.bucket) : Promise.resolve(null),
       fetchSiteContextFast(db),
     ]);
+    if (hint.scope !== "full" && !site.initialized) {
+      return null;
+    }
     const permalinkFormat = getPostPermalinkFormatFromSite(site);
     const optionalStmts: Array<{ key: OptionalMirrorTable; stmt: D1PreparedStatement }> = [];
     if (site.modules.moments) {
@@ -308,7 +327,7 @@ export async function prepareMirrorPlan(
     return {
       scope: "full",
       epoch: site.cacheEpoch,
-      pathsToWrite: [...paths],
+      pathsToWrite: prioritizeFullPaths([...paths], enabledLocales, defaultLocale),
       keysToDelete,
       baseKeys: [],
       ...(prevKeys ? { prevKeys } : {}),
@@ -561,6 +580,7 @@ export async function prepareMirrorPlan(
     let hadPrevPostKey = false;
     let tagsChanged = false;
     const allNewEntryPaths: string[] = [];
+    const isHotTier = hint.tier === "hot";
     for (const id of targetEntryIds) {
       const entryIdStr = String(id);
       const prevEntryKeys = entryKeys[entryIdStr] ?? [];
@@ -576,6 +596,15 @@ export async function prepareMirrorPlan(
         ? entryToLocalizedPaths(entry, enabledLocales, defaultLocale, permalinkFormat)
         : [];
       const newEntryKeys = newEntryPaths.map(publicPathToR2Key);
+      if (isHotTier) {
+        if (newEntryKeys.length > 0) {
+          entryKeys[entryIdStr] = [...new Set([...prevEntryKeys, ...newEntryKeys])];
+          allNewEntryPaths.push(...newEntryPaths);
+        } else {
+          hasMissingEntry = true;
+        }
+        continue;
+      }
       for (const oldKey of prevEntryKeys) {
         if (!newEntryKeys.includes(oldKey)) keysToDelete.add(oldKey);
       }
@@ -604,7 +633,15 @@ export async function prepareMirrorPlan(
       entries.every((e) => e.type === "page") &&
       !hadPrevPostKey &&
       prevTagSlugs.size === 0;
-    if (isPureStaticPageUpdate) {
+    if (isHotTier) {
+      for (const p of allNewEntryPaths) pathsToWrite.add(p);
+      if (!isPureStaticPageUpdate) {
+        pathsToWrite.add(lp("/", defaultLocale));
+        for (const loc of enabledLocales) {
+          if (loc !== defaultLocale) pathsToWrite.add(lp("/", loc));
+        }
+      }
+    } else if (isPureStaticPageUpdate) {
       for (const p of allNewEntryPaths) pathsToWrite.add(p);
       pathsToWrite.add("/sitemap.xml");
     } else {

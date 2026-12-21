@@ -2,19 +2,28 @@ import type { Kernel } from "@openrin/plugin-kernel";
 import type { RinEnv } from "@openrin/server";
 import { resolveMirrorBucket, resolveTaskQueue } from "@openrin/server/bindings";
 import { isStaticSyncDeferred } from "@openrin/server/cache-scope";
+import { createBackgroundJob, scheduleDebouncedBackgroundJob } from "@openrin/server/task-manager";
 import type { WorkerAfterApiMutationContext } from "@openrin/web-host";
+import { finishMirrorTaskIfLive } from "../mirror/task-job-sync.ts";
+import { MIRROR_DEBOUNCE_PLUGIN_SECONDS } from "../mirror/types.ts";
 import {
   classifyMirrorMutation,
   createInitialMirrorJob,
   dispatchMirrorSyncChunked,
   isNoOpMirrorHint,
-  markMirrorDirty,
   parseCacheScopeHeader,
   processMirrorFinalize,
   processMirrorRenderBatch,
 } from "./mirror.ts";
+import {
+  dispatchQueueCacheScopes,
+  dispatchTieredEntryMirrorSync,
+  enqueueMirrorFullDebounced,
+} from "./mirror-dispatch.ts";
 import { type MirrorSyncTaskData, processMirrorSyncMessages } from "./mirror-queue.ts";
 import type { MirrorSyncHandler } from "./types.ts";
+
+export { dispatchTieredEntryMirrorSync, enqueueMirrorFullDebounced } from "./mirror-dispatch.ts";
 
 export const runMirrorFullSync: MirrorSyncHandler = async (origin, env, options) => {
   const mirror = resolveMirrorBucket(env);
@@ -31,12 +40,49 @@ export const runMirrorFullSync: MirrorSyncHandler = async (origin, env, options)
   }
   const t0 = Date.now();
   const job = createInitialMirrorJob();
-  const res = await dispatchMirrorSyncChunked(
-    env,
-    origin,
-    { scope: "full" },
-    { trackProgress: Boolean(options?.background ?? true), startedAt: job.startedAt },
-  );
+  const bgJob = env.DB
+    ? await createBackgroundJob(env.DB, {
+        type: "mirror:sync",
+        pluginId: "r2-mirror",
+        title: "adminSettings.mirrorTaskFull",
+        permission: "site:manage",
+        dedupeKey: "mirror:full",
+        total: 1,
+        status: "running",
+        retryable: true,
+        retryPayload: {
+          origin,
+          pathname: "/api/v1/admin/mirror/sync",
+          method: "POST",
+          cacheScopeHeader: "full",
+          tier: "full",
+          trackProgress: true,
+        },
+        meta: { scope: "full" },
+        supersedeActive: true,
+      })
+    : null;
+  let res: Awaited<ReturnType<typeof dispatchMirrorSyncChunked>>;
+  try {
+    res = await dispatchMirrorSyncChunked(
+      env,
+      origin,
+      { scope: "full", tier: "full" },
+      {
+        trackProgress: Boolean(options?.background ?? true),
+        startedAt: job.startedAt,
+        taskJobId: bgJob?.id,
+        taskGeneration: bgJob?.generation,
+      },
+    );
+  } catch (err) {
+    if (bgJob && env.DB) {
+      await finishMirrorTaskIfLive(env.DB, bgJob.id, bgJob.generation, "failed", {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+    throw err;
+  }
   if (!res.queued) {
     return {
       ok: true,
@@ -72,42 +118,79 @@ export async function handleMirrorAfterApiMutation(
   ctx: WorkerAfterApiMutationContext,
 ): Promise<Response> {
   const { env, pathname, method, origin, cacheScopeHeader, parsedBody } = ctx;
-  let res = ctx.response;
+  const res = ctx.response;
   const mirror = resolveMirrorBucket(env);
   if (!mirror || isStaticSyncDeferred(res.headers)) {
+    return res;
+  }
+  const d1Bookmark = res.headers.get("X-D1-Bookmark")?.trim() || undefined;
+  if (pathname === "/api/v1/setup") {
+    await enqueueMirrorFullDebounced(env, origin, "setup:initialized", {
+      immediate: true,
+      pathname,
+      method,
+      d1Bookmark,
+    }).catch((err) => console.warn("[mirror] setup initial sync failed:", err));
     return res;
   }
   const hint =
     parseCacheScopeHeader(cacheScopeHeader) ?? classifyMirrorMutation(pathname, method, parsedBody);
   if (hint.scope === "full" && pathname !== "/api/v1/admin/mirror/sync") {
-    await markMirrorDirty(mirror.bucket, `${method} ${pathname}`).catch(() => {});
-    const headers = new Headers(res.headers);
-    headers.set("X-Rin-Mirror-Rebuild-Required", "1");
-    res = new Response(res.body, {
-      status: res.status,
-      statusText: res.statusText,
-      headers,
-    });
-  } else if (!isNoOpMirrorHint(hint)) {
-    const d1Bookmark = res.headers.get("X-D1-Bookmark")?.trim() || undefined;
-    const queue = resolveTaskQueue(env);
-    if (queue) {
-      await queue.binding
-        .send({
-          type: "mirror:sync",
-          data: {
-            origin,
-            pathname,
-            method,
-            cacheScopeHeader,
-            parsedBody,
-            ...(hint.entryIds?.length ? { entryIds: hint.entryIds } : {}),
-            d1Bookmark,
-          },
-        })
-        .catch(() => {});
-    }
+    await enqueueMirrorFullDebounced(env, origin, `${method} ${pathname}`, {
+      pathname,
+      method,
+      d1Bookmark,
+    }).catch((err) => console.warn("[mirror] debounced full sync failed:", err));
+    return res;
   }
+  if (isNoOpMirrorHint(hint)) {
+    return res;
+  }
+  if (hint.scope === "entry") {
+    const ids = hint.entryIds?.length ? hint.entryIds : hint.entryId ? [hint.entryId] : [];
+    await dispatchTieredEntryMirrorSync(env, origin, ids, {
+      pathname,
+      method,
+      d1Bookmark,
+    }).catch((err) => console.warn("[mirror] tiered entry sync failed:", err));
+    return res;
+  }
+  const queue = resolveTaskQueue(env);
+  if (!queue) return res;
+  if (hint.scope === "plugin" && hint.pluginId && env.DB) {
+    await scheduleDebouncedBackgroundJob(env.DB, env, {
+      type: "mirror:sync",
+      data: {
+        origin,
+        pathname,
+        method,
+        cacheScopeHeader,
+        d1Bookmark,
+      },
+      dedupeKey: `mirror:plugin:${hint.pluginId}`,
+      delaySeconds: MIRROR_DEBOUNCE_PLUGIN_SECONDS,
+      pluginId: "r2-mirror",
+      title: "adminSettings.mirrorTaskPlugin",
+      permission: "site:manage",
+      retryable: true,
+      meta: { scope: "plugin", pluginId: hint.pluginId },
+    }).catch((err) => console.warn("[mirror] plugin debounced sync failed:", err));
+    return res;
+  }
+  await queue.binding
+    .send({
+      type: "mirror:sync",
+      data: {
+        origin,
+        pathname,
+        method,
+        cacheScopeHeader,
+        parsedBody,
+        ...(hint.entryIds?.length ? { entryIds: hint.entryIds } : {}),
+        d1Bookmark,
+      },
+    })
+    .catch((err) => console.warn("[mirror] incremental sync enqueue failed:", err));
   return res;
 }
 
@@ -116,7 +199,7 @@ export async function handleMirrorQueueBatch(
   env: RinEnv,
   runDefault: (
     messages: Message<unknown>[],
-  ) => Promise<{ invalidated: boolean; cacheEpoch?: number }>,
+  ) => Promise<{ invalidated: boolean; cacheEpoch?: number; cacheScopes?: string[] }>,
 ): Promise<void> {
   const mirrorSyncMessages: Array<Message<unknown>> = [];
   const mirrorBatchMessages: Array<Message<unknown>> = [];
@@ -132,37 +215,23 @@ export async function handleMirrorQueueBatch(
 
   if (otherMessages.length > 0) {
     const result = await runDefault(otherMessages);
-    if (result.invalidated && env.SITE_ORIGIN && resolveMirrorBucket(env)) {
-      const compiledEntryIds = new Set<number>();
-      let hasMediaUrlRewrite = false;
-      for (const msg of otherMessages) {
-        const body = msg.body as { type?: string; data?: { entryId?: unknown } } | null;
-        if (body?.type === "entries:compile-translation") {
-          const id = Number(body.data?.entryId);
-          if (Number.isInteger(id) && id > 0) compiledEntryIds.add(id);
-        } else if (body?.type === "media:rewrite-urls") {
-          hasMediaUrlRewrite = true;
+    if (
+      (result.invalidated || result.cacheScopes?.length) &&
+      env.SITE_ORIGIN &&
+      resolveMirrorBucket(env)
+    ) {
+      const scopes = new Set<string>(result.cacheScopes ?? []);
+      if (scopes.size === 0) {
+        for (const msg of otherMessages) {
+          const body = msg.body as { type?: string; data?: { entryId?: unknown } } | null;
+          if (body?.type === "entries:compile-translation") {
+            const id = Number(body.data?.entryId);
+            if (Number.isInteger(id) && id > 0) scopes.add(`entry:${id}`);
+          }
         }
       }
-      const mirror = resolveMirrorBucket(env);
-      const queue = resolveTaskQueue(env);
-      if (hasMediaUrlRewrite && mirror) {
-        await markMirrorDirty(mirror.bucket, "media:rewrite-urls").catch(() => {});
-      }
-      if (queue && compiledEntryIds.size > 0) {
-        const ids = [...compiledEntryIds].sort((a, b) => a - b);
-        await queue.binding
-          .send({
-            type: "mirror:sync",
-            data: {
-              origin: env.SITE_ORIGIN,
-              pathname: "/api/v1/admin/entries",
-              method: "PUT",
-              cacheScopeHeader: `entry:${ids.join(",")}`,
-              entryIds: ids,
-            },
-          })
-          .catch(() => {});
+      if (scopes.size > 0) {
+        await dispatchQueueCacheScopes(env, env.SITE_ORIGIN, [...scopes]);
       }
     }
   }
@@ -194,12 +263,16 @@ export async function handleMirrorQueueBatch(
             : { offset: Number(data.offset ?? 0) }),
           d1Bookmark: data.d1Bookmark,
           trackProgress: data.trackProgress,
+          taskJobId: data.taskJobId,
+          taskGeneration: data.taskGeneration,
         });
       } else if (body?.type === "mirror:finalize") {
         await processMirrorFinalize(env, {
           jobId: data.jobId,
           origin,
           trackProgress: data.trackProgress,
+          taskJobId: data.taskJobId,
+          taskGeneration: data.taskGeneration,
         });
       }
       msg.ack();

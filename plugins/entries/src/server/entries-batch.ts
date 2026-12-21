@@ -12,6 +12,7 @@ import { resolveTaskQueue, resolveWorkersAi } from "@openrin/server/bindings";
 import { resourceCacheScope, setCacheScope } from "@openrin/server/cache-scope";
 import { AppError, resolveRequestLocaleFromContext, validateJson } from "@openrin/server/errors";
 import type { StoredAiConfig } from "@openrin/server/settings-store";
+import { finishJob } from "@openrin/server/task-manager";
 import {
   type BackgroundTaskPayload,
   enqueueTaskBatch,
@@ -24,6 +25,10 @@ import {
   startBatchTranslateJob,
   translateEntryToLocale,
 } from "../ai/translate-entry.ts";
+import {
+  cancelAuthorizedTranslateBackgroundJob,
+  createBatchTranslateBackgroundJob,
+} from "../ai/translate-job.ts";
 
 import { assertCanManageEntries, createStaleRendersRouter } from "./entries-stale-renders.ts";
 
@@ -194,13 +199,31 @@ export function createTranslateBatchRouter(): Router<ServerEnv> {
       }
 
       requireTaskQueue(c.env);
+      const bgJob = await createBatchTranslateBackgroundJob(rawDb, {
+        jobId,
+        userId: user.id,
+        isAny,
+        total: tasks.length,
+        entryCount: distinctEntryIds.size,
+        targetLocales,
+      });
 
       const payloadTasks: BackgroundTaskPayload[] = tasks.map((t) => ({
         type: "ai-translate-entry",
         data: { ...t, jobId },
+        ...(bgJob ? { _job: { id: bgJob.id, generation: bgJob.generation, managed: true } } : {}),
       }));
 
-      await enqueueTaskBatch(c.env, payloadTasks);
+      try {
+        await enqueueTaskBatch(c.env, payloadTasks);
+      } catch (err) {
+        if (bgJob) {
+          await finishJob(rawDb, bgJob.id, "failed", {
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+        throw err;
+      }
       const mode = "queue" as const;
 
       return c.json(
@@ -257,7 +280,9 @@ export function createTranslateBatchRouter(): Router<ServerEnv> {
   );
 
   app.post("/cancel", async (c) => {
-    assertCanManageEntries(c.get("user")!.role);
+    const user = c.get("user")!;
+    assertCanManageEntries(user.role);
+    const isAny = hasPermission(user.role, "entries:manage:any");
     let jobId: string | undefined;
     try {
       const body = (await c.req.json()) as { jobId?: unknown };
@@ -268,6 +293,13 @@ export function createTranslateBatchRouter(): Router<ServerEnv> {
       // Optional JSON body
     }
     const job = await cancelBatchTranslateJob(c.get("rawDb"), jobId);
+    const targetId = jobId || job?.id;
+    if (targetId) {
+      await cancelAuthorizedTranslateBackgroundJob(c.get("rawDb"), targetId, {
+        id: user.id,
+        isAny,
+      });
+    }
     setCacheScope(c, "none");
     return c.json({ ok: true, job });
   });

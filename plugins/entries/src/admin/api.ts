@@ -200,12 +200,14 @@ export const entriesApi = {
 
   rerenderStaleEntries(
     payload: RerenderStaleEntriesInput = {},
-  ): Promise<RerenderStaleEntriesResponse> {
-    return mutateJson<RerenderStaleEntriesResponse>(
-      "POST",
-      "/api/v1/admin/entries/stale-renders/rerender",
-      payload,
-    );
+    opts?: { background?: boolean },
+  ): Promise<RerenderStaleEntriesResponse & { queued?: boolean; jobId?: string; total?: number }> {
+    const path = opts?.background
+      ? "/api/v1/admin/entries/stale-renders/rerender?background=1"
+      : "/api/v1/admin/entries/stale-renders/rerender";
+    return mutateJson<
+      RerenderStaleEntriesResponse & { queued?: boolean; jobId?: string; total?: number }
+    >("POST", path, payload);
   },
 
   generateAiSummary(

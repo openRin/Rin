@@ -146,37 +146,57 @@ export const friendsServerPlugin = defineServerPlugin({
     ctx.inject(["queue"], (qCtx) => {
       const queue = qCtx.require("queue");
       qCtx.onDispose(
-        queue.register("friends:localize-avatars", async (data, taskCtx) => {
-          const payload = parseAvatarQueuePayload(data);
-          if (!payload) return;
-          const { localizeFriendAvatarsByIds } = await import("./server/friends-avatars.ts");
-          await localizeFriendAvatarsByIds(
-            {
-              db: taskCtx.db as unknown as D1Database,
-              env: taskCtx.env as unknown as RinEnv,
-              selfOrigin: payload.selfOrigin,
-              uploaderId: payload.uploaderId,
-            },
-            payload.ids,
-            { emit: ctx.emit },
-          );
-        }),
+        queue.register(
+          "friends:localize-avatars",
+          async (data, taskCtx) => {
+            const payload = parseAvatarQueuePayload(data);
+            if (!payload) return;
+            const { localizeFriendAvatarsByIds } = await import("./server/friends-avatars.ts");
+            await localizeFriendAvatarsByIds(
+              {
+                db: taskCtx.db as unknown as D1Database,
+                env: taskCtx.env as unknown as RinEnv,
+                selfOrigin: payload.selfOrigin,
+                uploaderId: payload.uploaderId,
+              },
+              payload.ids,
+              { emit: ctx.emit },
+            );
+          },
+          {
+            pluginId: "friends",
+            title: "adminFriends.taskLocalizeAvatars",
+            permission: "friends:manage",
+            cacheScope: "friends",
+            retryable: true,
+          },
+        ),
       );
       qCtx.onDispose(
-        queue.register("friends:recompress-avatars", async (data, taskCtx) => {
-          const payload = parseAvatarQueuePayload(data);
-          if (!payload) return;
-          const { recompressFriendAvatarsByIds } = await import("./server/friends-recompress.ts");
-          await recompressFriendAvatarsByIds(
-            {
-              db: taskCtx.db as unknown as D1Database,
-              env: taskCtx.env as unknown as RinEnv,
-              selfOrigin: payload.selfOrigin,
-              uploaderId: payload.uploaderId,
-            },
-            { ids: payload.ids, force: data.force === true, allowQueue: false, emit: ctx.emit },
-          );
-        }),
+        queue.register(
+          "friends:recompress-avatars",
+          async (data, taskCtx) => {
+            const payload = parseAvatarQueuePayload(data);
+            if (!payload) return;
+            const { recompressFriendAvatarsByIds } = await import("./server/friends-recompress.ts");
+            await recompressFriendAvatarsByIds(
+              {
+                db: taskCtx.db as unknown as D1Database,
+                env: taskCtx.env as unknown as RinEnv,
+                selfOrigin: payload.selfOrigin,
+                uploaderId: payload.uploaderId,
+              },
+              { ids: payload.ids, force: data.force === true, allowQueue: false, emit: ctx.emit },
+            );
+          },
+          {
+            pluginId: "friends",
+            title: "adminFriends.taskRecompressAvatars",
+            permission: "friends:manage",
+            cacheScope: "friends",
+            retryable: true,
+          },
+        ),
       );
     });
   },
