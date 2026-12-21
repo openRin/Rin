@@ -104,4 +104,31 @@ describe("computeBlockPatchPlan", () => {
     expect(plan.unmatchedOldIndices).toEqual([2]);
     expect(plan.unmatchedNextIndices).toEqual([2, 3]);
   });
+
+  test("preserves unchanged embed placeholders across surrounding edits and isolates key edits", () => {
+    const embedA =
+      '<div class="rin-embed" data-rin-embed="download" data-rin-embed-key="kit"></div>';
+    const embedB =
+      '<div class="rin-embed" data-rin-embed="poll" data-rin-embed-key="vote-1"></div>';
+    const embedBUpdated =
+      '<div class="rin-embed" data-rin-embed="poll" data-rin-embed-key="vote-2"></div>';
+
+    const editAround = computeBlockPatchPlan(
+      ["<p>Intro</p>", embedA, "<p>Mid</p>", embedB],
+      ["<p>Intro edited</p>", embedA, "<p>Mid</p>", embedB],
+    );
+    expect(editAround.prefix).toBe(0);
+    expect(editAround.oldEnd).toBe(1);
+    expect(editAround.nextEnd).toBe(1);
+    expect(editAround.unmatchedOldIndices).toEqual([0]);
+    expect(editAround.unmatchedNextIndices).toEqual([0]);
+
+    const editKey = computeBlockPatchPlan(
+      ["<p>Intro</p>", embedA, embedB],
+      ["<p>Intro</p>", embedA, embedBUpdated],
+    );
+    expect(editKey.prefix).toBe(2);
+    expect(editKey.unmatchedOldIndices).toEqual([2]);
+    expect(editKey.unmatchedNextIndices).toEqual([2]);
+  });
 });

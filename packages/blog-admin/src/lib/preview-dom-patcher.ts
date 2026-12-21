@@ -23,9 +23,9 @@ interface ParsedBlock {
 const ENHANCE_SELECTOR =
   "img, pre[data-language], table, [data-rin-math], .rin-math-inline, .rin-math-block, .katex";
 const PROTECTED_IN_PLACE_SELECTOR =
-  "img, pre, table, svg, .katex, [data-rin-math], .rin-mermaid, .rin-blurhash-wrap";
+  "img, pre, table, svg, .katex, [data-rin-math], .rin-mermaid, .rin-blurhash-wrap, .rin-embed";
 const HEIGHT_LOCK_SELECTOR =
-  "pre, .rin-mermaid, .rin-table-block, [data-rin-math], .rin-math-block";
+  "pre, .rin-mermaid, .rin-table-block, [data-rin-math], .rin-math-block, .rin-embed";
 
 export function computeBlockPatchPlan(
   oldKeys: readonly string[],

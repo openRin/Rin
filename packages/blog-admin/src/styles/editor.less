@@ -90,6 +90,41 @@
   overflow-y: auto;
   padding: 1.25rem;
   background: var(--rin-surface);
+
+  .rin-embed[data-rin-embed-state="ready"] {
+    margin: 1.25rem 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    border-radius: 0;
+
+    & > .rin-embed-preview-shell {
+      pointer-events: none;
+      user-select: none;
+
+      & > :first-child {
+        margin-top: 0;
+      }
+
+      & > :last-child {
+        margin-bottom: 0;
+      }
+    }
+  }
+
+  .rin-embed[data-rin-embed-state="missing"] {
+    margin: 1.25rem 0;
+    padding: 0.75rem 1rem;
+    border: 1px dashed var(--rin-border);
+    border-radius: var(--rin-radius-md);
+    background: var(--rin-surface);
+    color: var(--rin-text-muted);
+    font-size: 0.8125rem;
+
+    &:empty::after {
+      content: attr(data-rin-embed) ":" attr(data-rin-embed-key) " · " attr(data-rin-embed-missing);
+    }
+  }
 }
 
 .admin-locale-tab {

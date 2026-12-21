@@ -3,7 +3,8 @@ import { onBeforeUnmount, type Ref } from "vue";
 export type MarkdownAnchor =
   | { readonly kind: "heading"; readonly level: number; readonly line: number }
   | { readonly kind: "code"; readonly line: number }
-  | { readonly kind: "image"; readonly line: number };
+  | { readonly kind: "image"; readonly line: number }
+  | { readonly kind: "embed"; readonly line: number };
 
 export interface ScrollAnchorPair {
   readonly editorY: number;
@@ -25,6 +26,7 @@ export interface EditorScrollSyncOptions {
 const FENCE_RE = /^ {0,3}(`{3,}|~{3,})/;
 const ATX_HEADING_RE = /^ {0,3}(#{1,6})(?:\s+|$)/;
 const STANDALONE_IMAGE_RE = /^ {0,3}!\[[^\]]*\]\([^)]+\)\s*$/;
+const STANDALONE_EMBED_RE = /^ {0,3}\[\[[a-z][a-z0-9_-]{0,31}:[a-zA-Z0-9._-]{1,128}\]\]\s*$/;
 const DRIVER_RELEASE_MS = 140;
 const BOTTOM_PIN_THRESHOLD_PX = 36;
 
@@ -61,6 +63,11 @@ export function extractMarkdownAnchors(source: string): MarkdownAnchor[] {
 
     if (STANDALONE_IMAGE_RE.test(line)) {
       anchors.push({ kind: "image", line: i });
+      continue;
+    }
+
+    if (STANDALONE_EMBED_RE.test(line)) {
+      anchors.push({ kind: "embed", line: i });
     }
   }
   return anchors;
@@ -239,8 +246,9 @@ export function useEditorScrollSync(options: EditorScrollSyncOptions) {
       preview.querySelectorAll<HTMLElement>("pre[data-language], .rin-mermaid"),
     );
     const imgPool = Array.from(preview.querySelectorAll<HTMLImageElement>("img")).filter(
-      (img) => !img.closest(".rin-mermaid, .katex"),
+      (img) => !img.closest(".rin-mermaid, .katex, .rin-embed"),
     );
+    const embedPool = Array.from(preview.querySelectorAll<HTMLElement>(".rin-embed"));
 
     const pairs: ScrollAnchorPair[] = [];
     for (const anchor of mdAnchors) {
@@ -249,6 +257,8 @@ export function useEditorScrollSync(options: EditorScrollSyncOptions) {
         el = headingPools.get(anchor.level)?.shift();
       } else if (anchor.kind === "code") {
         el = codePool.shift();
+      } else if (anchor.kind === "embed") {
+        el = embedPool.shift();
       } else {
         el = imgPool.shift();
       }
