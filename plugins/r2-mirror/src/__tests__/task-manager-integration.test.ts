@@ -572,7 +572,9 @@ describe("r2-mirror unified task manager integration", () => {
       },
     } as unknown as RinEnv;
 
-    const { dispatchQueueProvenance } = await import("../server/mirror-dispatch.ts");
+    const { dispatchQueueProvenance, enqueueMirrorFullDebounced } = await import(
+      "../server/mirror-dispatch.ts"
+    );
 
     // 1. First queue provenance call schedules mirror:queue:deps with mirrorTaskDeps title
     await dispatchQueueProvenance(env, "https://blog.example.com", ["entry:1"], []);
