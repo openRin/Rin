@@ -3,7 +3,7 @@ import { buildLocalizedPath } from "@openrin/i18n/routing";
 import { RawHtml } from "@openrin/jsx";
 import { Avatar, type ThemePageProps } from "@openrin/theme-sdk";
 import { Column, Icon, Row, Text } from "@openrin/ui/ssr";
-import { Folder, Lock } from "lucide";
+import { Eye, EyeOff, Folder, Lock } from "lucide";
 import { ClassicToc } from "../components/ClassicToc.tsx";
 import { getClassicLabels } from "../labels.ts";
 import { BaseLayout } from "../layouts/BaseLayout.tsx";
@@ -138,7 +138,7 @@ export function Entry({
                   data-locale={site.locale}
                 >
                   <div class="classic-entry-lock-icon" aria-hidden="true">
-                    <Icon icon={Lock} size={22} />
+                    <Icon icon={Lock} size={20} />
                   </div>
                   <h2 class="classic-entry-lock-title">{labels.protectedTitle}</h2>
                   <p class="classic-entry-lock-desc">{labels.protectedDesc}</p>
@@ -149,15 +149,34 @@ export function Entry({
                     </p>
                   ) : null}
                   <form class="classic-entry-lock-form" data-rin-unlock-form="">
-                    <input
-                      type="password"
-                      class="classic-entry-lock-input"
-                      autocomplete="current-password"
-                      placeholder={labels.passwordPlaceholder}
-                      aria-label={labels.passwordPlaceholder}
-                      required
-                    />
-                    <button type="submit" class="classic-pill-btn classic-entry-lock-btn">
+                    <div class="classic-entry-lock-field">
+                      <input
+                        type="password"
+                        class="classic-entry-lock-input"
+                        data-rin-unlock-input=""
+                        autocomplete="current-password"
+                        placeholder={labels.passwordPlaceholder}
+                        aria-label={labels.passwordPlaceholder}
+                        required
+                      />
+                      <button
+                        type="button"
+                        class="classic-entry-lock-toggle"
+                        data-rin-unlock-toggle=""
+                        data-show-label={labels.showPassword}
+                        data-hide-label={labels.hidePassword}
+                        aria-label={labels.showPassword}
+                        aria-pressed="false"
+                      >
+                        <span class="classic-entry-lock-eye-show" aria-hidden="true">
+                          <Icon icon={Eye} size={17} />
+                        </span>
+                        <span class="classic-entry-lock-eye-hide" aria-hidden="true">
+                          <Icon icon={EyeOff} size={17} />
+                        </span>
+                      </button>
+                    </div>
+                    <button type="submit" class="classic-entry-lock-btn">
                       {labels.unlockButton}
                     </button>
                   </form>

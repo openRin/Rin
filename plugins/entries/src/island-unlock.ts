@@ -158,7 +158,11 @@ export async function mountEntryUnlockIsland(
   };
 
   const form = q<HTMLFormElement>("[data-rin-unlock-form]", box);
-  const input = form && q<HTMLInputElement>('input[type="password"]', form);
+  const input =
+    form &&
+    (q<HTMLInputElement>("[data-rin-unlock-input]", form) ??
+      q<HTMLInputElement>('input[type="password"]', form));
+  const toggleBtn = form && q<HTMLButtonElement>("[data-rin-unlock-toggle]", form);
   const btn = form && q<HTMLButtonElement>('button[type="submit"]', form);
   const errEl = q("[data-rin-unlock-error]", box);
   const btnText = btn?.textContent ?? "";
@@ -167,6 +171,7 @@ export async function mountEntryUnlockIsland(
   const setBusy = (next: boolean) => {
     busy = next;
     if (input) input.disabled = next;
+    if (toggleBtn) toggleBtn.disabled = next;
     if (btn) {
       btn.disabled = next;
       btn.textContent = next ? tBusy : btnText;
@@ -179,14 +184,38 @@ export async function mountEntryUnlockIsland(
     errEl.hidden = !msg;
   };
 
+  const clearInvalid = () => {
+    input?.removeAttribute("aria-invalid");
+    form?.removeAttribute("data-rin-unlock-shake");
+  };
+
   // Bind submit listener synchronously before any async auto-unlock so native GET never fires.
   if (form && input && btn) {
+    if (toggleBtn) {
+      toggleBtn.addEventListener("mousedown", (ev) => {
+        ev.preventDefault();
+      });
+      toggleBtn.addEventListener("click", () => {
+        const nextShow = input.type === "password";
+        input.type = nextShow ? "text" : "password";
+        toggleBtn.setAttribute("aria-pressed", nextShow ? "true" : "false");
+        const label = toggleBtn.getAttribute(nextShow ? "data-hide-label" : "data-show-label");
+        if (label) toggleBtn.setAttribute("aria-label", label);
+      });
+    }
+
+    input.addEventListener("input", () => {
+      clearInvalid();
+      showErr("");
+    });
+
     form.addEventListener("submit", async (ev) => {
       ev.preventDefault();
       if (busy) return;
       const pw = input.value;
       if (!pw) return input.focus();
       setBusy(true);
+      clearInvalid();
       showErr("");
 
       const r = await post({ password: pw });
@@ -200,6 +229,10 @@ export async function mountEntryUnlockIsland(
         return applyUnlocked(box, slug, r.data);
       }
       setBusy(false);
+      input.setAttribute("aria-invalid", "true");
+      form.removeAttribute("data-rin-unlock-shake");
+      if ("offsetWidth" in form) void form.offsetWidth;
+      form.setAttribute("data-rin-unlock-shake", "1");
       showErr(r.error || tErr);
       input.focus();
       input.select();

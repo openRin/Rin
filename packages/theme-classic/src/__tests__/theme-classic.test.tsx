@@ -1450,11 +1450,29 @@ describe("@openrin/theme-classic settings and palette", () => {
     expect(entryHtml).toContain('data-locale="en"');
     expect(entryHtml).toContain("Ask the author");
     expect(entryHtml).toContain('type="password"');
+    expect(entryHtml).toContain('data-rin-unlock-input=""');
+    expect(entryHtml).toContain('data-rin-unlock-toggle=""');
+    expect(entryHtml).toContain('aria-pressed="false"');
+    expect(entryHtml).toContain('class="classic-entry-lock-btn"');
+    expect(entryHtml).not.toContain("classic-pill-btn classic-entry-lock-btn");
     expect(entryHtml).not.toContain('name="password"');
     expect(entryHtml).toContain('id="rin-toc"');
     expect(entryHtml).toContain('data-rin-comments-toc-anchor=""');
     expect(entryHtml).toContain('data-rin-toc-list=""');
     expect(entryHtml).not.toContain('class="rin-prose classic-prose"');
+
+    const entryDetailLess = await Bun.file(
+      new URL("../styles/_entry-detail.less", import.meta.url),
+    ).text();
+    const lockBlock = entryDetailLess.match(/\.classic-entry-lock\s*\{([\s\S]*?)\n\}/)?.[1] ?? "";
+    expect(lockBlock).toContain("background: var(--classic-surface);");
+    expect(lockBlock).toContain("max-width: 24rem;");
+    const iconBlock =
+      entryDetailLess.match(/\.classic-entry-lock-icon\s*\{([\s\S]*?)\n\}/)?.[1] ?? "";
+    expect(iconBlock).not.toContain("var(--classic-theme)");
+    const formBlock =
+      entryDetailLess.match(/\.classic-entry-lock-form\s*\{([\s\S]*?)\n\}/)?.[1] ?? "";
+    expect(formBlock).toContain("flex-direction: column;");
 
     const aiSite = { ...site, modules: { ...site.modules, "ai-summary": true } };
     const aiProtectedHtml = await renderHtmlDocument(

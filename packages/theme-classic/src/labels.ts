@@ -17,6 +17,8 @@ export interface ClassicLabels {
   protectedDesc: string;
   passwordHintLabel: string;
   passwordPlaceholder: string;
+  showPassword: string;
+  hidePassword: string;
   unlockButton: string;
   postCount: (count: number) => string;
   tagsCount: (count: number) => string;
@@ -39,9 +41,11 @@ const LABELS: Record<SupportedLocale, ClassicLabels> = {
     rssHeading: "RSS 订阅",
     protectedBadge: "加密",
     protectedTitle: "此文章已加密",
-    protectedDesc: "请输入访问密码以解锁完整内容。",
+    protectedDesc: "输入访问密码即可查看完整内容",
     passwordHintLabel: "密码提示",
     passwordPlaceholder: "输入访问密码",
+    showPassword: "显示密码",
+    hidePassword: "隐藏密码",
     unlockButton: "解锁阅读",
     postCount: (count) => `共 ${count} 篇文章`,
     tagsCount: (count) => `共 ${count} 个标签`,
@@ -62,9 +66,11 @@ const LABELS: Record<SupportedLocale, ClassicLabels> = {
     rssHeading: "RSS 訂閱",
     protectedBadge: "加密",
     protectedTitle: "此文章已加密",
-    protectedDesc: "請輸入存取密碼以解鎖完整內容。",
+    protectedDesc: "輸入存取密碼即可查看完整內容",
     passwordHintLabel: "密碼提示",
     passwordPlaceholder: "輸入存取密碼",
+    showPassword: "顯示密碼",
+    hidePassword: "隱藏密碼",
     unlockButton: "解鎖閱讀",
     postCount: (count) => `共 ${count} 篇文章`,
     tagsCount: (count) => `共 ${count} 個標籤`,
@@ -85,9 +91,11 @@ const LABELS: Record<SupportedLocale, ClassicLabels> = {
     rssHeading: "RSS Feed",
     protectedBadge: "Protected",
     protectedTitle: "Password Protected",
-    protectedDesc: "Enter the password to unlock and read this post.",
+    protectedDesc: "Enter the password to view the full post",
     passwordHintLabel: "Hint",
     passwordPlaceholder: "Enter password",
+    showPassword: "Show password",
+    hidePassword: "Hide password",
     unlockButton: "Unlock",
     postCount: (count) => `${count} posts`,
     tagsCount: (count) => `${count} tags`,
@@ -108,9 +116,11 @@ const LABELS: Record<SupportedLocale, ClassicLabels> = {
     rssHeading: "RSS フィード",
     protectedBadge: "保護済み",
     protectedTitle: "パスワード保護された記事",
-    protectedDesc: "閲覧するにはパスワードを入力してください。",
+    protectedDesc: "閲覧するにはパスワードを入力してください",
     passwordHintLabel: "ヒント",
     passwordPlaceholder: "パスワードを入力",
+    showPassword: "パスワードを表示",
+    hidePassword: "パスワードを隠す",
     unlockButton: "ロック解除",
     postCount: (count) => `${count} 件の記事`,
     tagsCount: (count) => `${count} 件のタグ`,

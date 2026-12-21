@@ -57,6 +57,12 @@ class MiniEl {
     }
   }
 
+  dispatch(type: string): void {
+    for (const fn of this.listeners.get(type) ?? []) {
+      fn({ preventDefault() {} });
+    }
+  }
+
   focus(): void {
     this.focused = true;
   }
@@ -104,6 +110,8 @@ class MiniEl {
 
 function matchesSelector(el: MiniEl, selector: string): boolean {
   if (selector === "[data-rin-unlock-form]") return el.attributes.has("data-rin-unlock-form");
+  if (selector === "[data-rin-unlock-input]") return el.attributes.has("data-rin-unlock-input");
+  if (selector === "[data-rin-unlock-toggle]") return el.attributes.has("data-rin-unlock-toggle");
   if (selector === 'input[type="password"]')
     return el.tagName === "input" && el.type === "password";
   if (selector === 'button[type="submit"]') return el.tagName === "button" && el.type === "submit";
@@ -125,6 +133,7 @@ function installUnlockDom(options: {
   cookie?: string;
   initialSession?: Record<string, string>;
   withEnhanceHook?: boolean;
+  withToggle?: boolean;
 }) {
   const container = new MiniEl("div");
   container.dataset.slug = options.slug;
@@ -134,6 +143,18 @@ function installUnlockDom(options: {
   form.setAttribute("data-rin-unlock-form", "");
   const input = new MiniEl("input");
   input.type = "password";
+  input.setAttribute("data-rin-unlock-input", "");
+  let toggleBtn: MiniEl | null = null;
+  if (options.withToggle) {
+    toggleBtn = new MiniEl("button");
+    toggleBtn.type = "button";
+    toggleBtn.setAttribute("data-rin-unlock-toggle", "");
+    toggleBtn.setAttribute("data-show-label", "Show password");
+    toggleBtn.setAttribute("data-hide-label", "Hide password");
+    toggleBtn.setAttribute("aria-label", "Show password");
+    toggleBtn.setAttribute("aria-pressed", "false");
+    form.append(toggleBtn);
+  }
   const btn = new MiniEl("button");
   btn.type = "submit";
   btn.textContent = "Unlock";
@@ -231,6 +252,7 @@ function installUnlockDom(options: {
     container,
     form,
     input,
+    toggleBtn,
     btn,
     errorEl,
     tocAside,
@@ -480,5 +502,54 @@ describe("entry-unlock island", () => {
     await mountEntryUnlockIsland(dom.container as unknown as HTMLElement);
     expect(bodies).toEqual([{ autoUnlock: true }]);
     expect(dom.container.replacedWith?.innerHTML).toBe("<p>Admin auto-unlocked</p>");
+  });
+
+  test("toggles password visibility, sets invalid/shake on failure, and clears on input", async () => {
+    const dom = installUnlockDom({ slug: "toggle-post", locale: "en", withToggle: true });
+    let resolveFetch!: (res: Response) => void;
+    globalThis.fetch = (() =>
+      new Promise<Response>((resolve) => {
+        resolveFetch = resolve;
+      })) as unknown as typeof fetch;
+
+    await mountEntryUnlockIsland(dom.container as unknown as HTMLElement);
+    expect(dom.toggleBtn).not.toBeNull();
+    const toggleBtn = dom.toggleBtn!;
+
+    // Toggle show -> hide
+    toggleBtn.dispatch("click");
+    expect(dom.input.type).toBe("text");
+    expect(toggleBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(toggleBtn.getAttribute("aria-label")).toBe("Hide password");
+
+    toggleBtn.dispatch("click");
+    expect(dom.input.type).toBe("password");
+    expect(toggleBtn.getAttribute("aria-pressed")).toBe("false");
+    expect(toggleBtn.getAttribute("aria-label")).toBe("Show password");
+
+    // Busy state disables toggle while request is in flight
+    dom.input.value = "wrong-pass";
+    const pendingSubmit = dom.form.submit();
+    expect(toggleBtn.disabled).toBe(true);
+
+    resolveFetch(
+      new Response(
+        JSON.stringify({ error: { code: "FORBIDDEN", message: "Incorrect password" } }),
+        { status: 403, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    await pendingSubmit;
+
+    expect(toggleBtn.disabled).toBe(false);
+    expect(dom.input.getAttribute("aria-invalid")).toBe("true");
+    expect(dom.form.getAttribute("data-rin-unlock-shake")).toBe("1");
+    expect(dom.errorEl.hidden).toBe(false);
+
+    // Typing clears invalid state, shake attribute, and error message
+    dom.input.dispatch("input");
+    expect(dom.input.getAttribute("aria-invalid")).toBeNull();
+    expect(dom.form.getAttribute("data-rin-unlock-shake")).toBeNull();
+    expect(dom.errorEl.hidden).toBe(true);
+    expect(dom.errorEl.textContent).toBe("");
   });
 });
