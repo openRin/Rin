@@ -125,13 +125,24 @@ useTopbarPublicLink(() =>
               currentContentMd: currentTranslation?.contentMd ?? '',
             }"
           />
-          <RinButton variant="secondary" size="sm" :disabled="saving" @click="handleSave()">
+          <RinButton
+            v-if="status === 'published'"
+            size="sm"
+            :disabled="saving"
+            @click="handleSave()"
+          >
             <Save :size="14" />
             <span>{{ t("common.save") }}</span>
           </RinButton>
-          <RinButton size="sm" :disabled="saving" @click="handleSave('published')">
-            {{ t("adminEditor.publish") }}
-          </RinButton>
+          <template v-else>
+            <RinButton variant="secondary" size="sm" :disabled="saving" @click="handleSave()">
+              <Save :size="14" />
+              <span>{{ status === "draft" ? t("adminEditor.saveDraft") : t("common.save") }}</span>
+            </RinButton>
+            <RinButton size="sm" :disabled="saving" @click="handleSave('published')">
+              {{ t("adminEditor.publish") }}
+            </RinButton>
+          </template>
           <RinDropdownMenu
             v-if="editorMoreMenuItems.length > 0"
             :items="editorMoreMenuItems"

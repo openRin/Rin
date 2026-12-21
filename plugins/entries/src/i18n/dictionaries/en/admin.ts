@@ -66,6 +66,7 @@ export const entriesAdmin = {
     viewEntry: "View Page",
     aiSummary: "AI Summary",
     summarizing: "Summarizing...",
+    saveDraft: "Save Draft",
     publish: "Publish",
     slug: "Slug",
     slugPlaceholder: "Leave blank to use entry ID",

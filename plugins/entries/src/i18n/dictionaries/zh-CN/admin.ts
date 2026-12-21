@@ -64,6 +64,7 @@ export const entriesAdmin = {
     viewEntry: "查看页面",
     aiSummary: "AI 摘要",
     summarizing: "生成中...",
+    saveDraft: "保存草稿",
     publish: "发布",
     slug: "Slug",
     slugPlaceholder: "留空默认使用文章 ID",

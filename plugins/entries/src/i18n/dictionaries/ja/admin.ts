@@ -68,6 +68,7 @@ export const entriesAdmin = {
     viewEntry: "ページを見る",
     aiSummary: "AI 要約",
     summarizing: "生成中...",
+    saveDraft: "下書き保存",
     publish: "公開",
     slug: "Slug",
     slugPlaceholder: "空欄の場合は記事 ID を使用",

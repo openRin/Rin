@@ -64,6 +64,7 @@ export const entriesAdmin = {
     viewEntry: "檢視頁面",
     aiSummary: "AI 摘要",
     summarizing: "生成中...",
+    saveDraft: "儲存草稿",
     publish: "發佈",
     slug: "Slug",
     slugPlaceholder: "留空預設使用文章 ID",
