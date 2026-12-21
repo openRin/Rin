@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { ThemeSettingValues } from "@openrin/contracts/lite";
 import { createTranslator, registerTranslations } from "@openrin/i18n";
@@ -1981,5 +1981,39 @@ describe("@openrin/theme-classic settings and palette", () => {
     expect(NAV_OVERFLOW_SOURCE).toContain("clampMenu");
     expect(BODY_ENHANCE_SCRIPT).toContain("data-rin-nav-overflow");
     expect(BODY_ENHANCE_SCRIPT).toContain("data-rin-nav-auto-slot");
+  });
+
+  test("guards against white/inverted dark-mode shadows and hardcoded rgb box-shadows", () => {
+    const stylesDir = resolve(import.meta.dir, "../styles");
+    for (const file of readdirSync(stylesDir)) {
+      if (!file.endsWith(".less")) continue;
+      const content = readFileSync(resolve(stylesDir, file), "utf8");
+      for (const match of content.matchAll(/box-shadow\s*:\s*([^;]+);/gi)) {
+        const val = match[1] ?? "";
+        expect(val).not.toContain("--classic-border-rgb");
+        if (file !== "_tokens-base.less") {
+          expect(val).not.toMatch(/rgba?\(/i);
+        }
+      }
+    }
+
+    const tokensLess = readFileSync(resolve(stylesDir, "_tokens-base.less"), "utf8");
+    const darkBlock =
+      tokensLess.match(/&\.dark,\s*&\[data-color-mode="dark"\]\s*\{([\s\S]*?)\n {2}\}/)?.[1] ?? "";
+    const requiredDarkTokens = [
+      "--classic-shadow-sm",
+      "--classic-shadow-md",
+      "--classic-shadow-elevated",
+      "--classic-shadow-pill",
+      "--classic-shadow-editorial",
+      "--classic-shadow-editorial-hover",
+      "--classic-focus-ring",
+    ];
+    for (const token of requiredDarkTokens) {
+      expect(darkBlock).toContain(`${token}:`);
+    }
+    for (const match of darkBlock.matchAll(/--classic-shadow-[a-z-]+\s*:\s*([^;]+);/gi)) {
+      expect(match[1] ?? "").not.toContain("255 255 255");
+    }
   });
 });

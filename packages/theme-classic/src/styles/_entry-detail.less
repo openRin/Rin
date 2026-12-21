@@ -140,7 +140,7 @@
   border-radius: 0.875rem;
   border: 1px solid rgb(var(--classic-border-rgb) / 0.1);
   background: var(--classic-surface);
-  box-shadow: 0 1px 2px rgb(var(--classic-border-rgb) / 0.04);
+  box-shadow: var(--classic-shadow-sm);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -258,7 +258,7 @@
   &:focus {
     outline: none;
     border-color: var(--classic-theme);
-    box-shadow: 0 0 0 3px rgb(var(--classic-theme-rgb) / 0.15);
+    box-shadow: 0 0 0 3px var(--classic-focus-ring);
   }
 
   &[aria-invalid="true"] {

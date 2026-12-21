@@ -28,6 +28,13 @@ html.theme-classic {
   --rin-ai-summary-title: #9333ea;
   --classic-entry-lock-error: var(--rin-danger, #dc2626);
   --classic-entry-lock-error-ring: rgb(220 38 38 / 0.14);
+  --classic-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.05);
+  --classic-shadow-md: 0 10px 24px rgb(0 0 0 / 0.1);
+  --classic-shadow-elevated: 0 20px 25px -5px rgb(0 0 0 / 0.06), 0 8px 10px -6px rgb(0 0 0 / 0.06);
+  --classic-shadow-pill: 0 2px 6px rgb(0 0 0 / 0.08), 0 1px 2px rgb(0 0 0 / 0.06);
+  --classic-shadow-editorial: 0 24px 60px rgb(15 23 42 / 0.08);
+  --classic-shadow-editorial-hover: 0 28px 70px rgb(15 23 42 / 0.12);
+  --classic-focus-ring: rgb(var(--classic-theme-rgb) / 0.16);
   --header-scroll-offset: 6rem;
   --classic-sticky-top: 5rem;
 
@@ -45,6 +52,8 @@ html.theme-classic {
   --rin-text-muted: var(--classic-text-muted);
   --rin-accent: var(--rin-accent-solid);
   --rin-accent-foreground: #ffffff;
+  --rin-shadow-sm: var(--classic-shadow-sm);
+  --rin-shadow-lg: var(--classic-shadow-md);
   --rin-radius-sm: 0.5rem;
   --rin-radius-md: 0.75rem;
   --rin-radius-lg: 1rem;
@@ -71,6 +80,14 @@ html.theme-classic {
     --rin-ai-summary-title: #c084fc;
     --classic-entry-lock-error: #f87171;
     --classic-entry-lock-error-ring: rgb(248 113 113 / 0.22);
+    --classic-shadow-sm: 0 1px 3px rgb(0 0 0 / 0.28);
+    --classic-shadow-md: 0 12px 28px rgb(0 0 0 / 0.42);
+    --classic-shadow-elevated:
+      0 20px 28px -6px rgb(0 0 0 / 0.42), 0 8px 12px -6px rgb(0 0 0 / 0.3);
+    --classic-shadow-pill: 0 2px 6px rgb(0 0 0 / 0.36), 0 1px 2px rgb(0 0 0 / 0.24);
+    --classic-shadow-editorial: 0 24px 60px rgb(0 0 0 / 0.36);
+    --classic-shadow-editorial-hover: 0 28px 70px rgb(0 0 0 / 0.48);
+    --classic-focus-ring: rgb(var(--classic-theme-rgb) / 0.26);
 
     --rin-bg: var(--classic-bg);
     --rin-surface: var(--classic-surface);
@@ -82,6 +99,8 @@ html.theme-classic {
     --rin-text-muted: var(--classic-text-muted);
     --rin-accent: var(--rin-accent-solid);
     --rin-accent-foreground: #171717;
+    --rin-shadow-sm: var(--classic-shadow-sm);
+    --rin-shadow-lg: var(--classic-shadow-md);
     color-scheme: dark;
   }
 
@@ -151,9 +170,7 @@ html.theme-classic :focus-visible {
 }
 
 .classic-shadow {
-  box-shadow:
-    0 20px 25px -5px rgb(var(--classic-border-rgb) / 0.06),
-    0 8px 10px -6px rgb(var(--classic-border-rgb) / 0.06);
+  box-shadow: var(--classic-shadow-elevated);
 }
 
 @keyframes rinClassicAnvil {
