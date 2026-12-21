@@ -137,6 +137,7 @@ export interface AnalyticsEventInput {
   pagePath: string;
   ip: string;
   region: string;
+  referer?: string;
   nowSec?: number;
   entryId?: number;
 }
@@ -187,10 +188,11 @@ export function prepareAnalyticsEventStatement(
   env?: RinEnv,
 ): D1PreparedStatement {
   const nowSec = input.nowSec ?? Math.floor(Date.now() / 1000);
-  const bucketTs = floorToStep(nowSec, TIER_STEP[TIER.FINE_5M]);
   const normalizedPath = normalizePagePath(input.pagePath);
   const normalizedRegion = input.region || "unknown";
   const normalizedIp = normalizeIpKey(input.ip);
+
+  const normalizedReferer = (input.referer ?? "").trim().slice(0, 256);
 
   writeAnalyticsEnginePoint(env, {
     metric: input.metric === METRIC.COMMENT ? "comment" : "visit",
@@ -200,34 +202,33 @@ export function prepareAnalyticsEventStatement(
     resourceId: input.entryId,
   });
 
+  return db
+    .prepare(
+      "INSERT INTO analytics_events (ts, metric, path, region, ip, referer) VALUES (?, ?, ?, ?, ?, ?)",
+    )
+    .bind(nowSec, input.metric, normalizedPath, normalizedRegion, normalizedIp, normalizedReferer);
+}
+
+function prepareLegacyBucketStatement(
+  db: D1Database,
+  input: AnalyticsEventInput,
+): D1PreparedStatement {
+  const bucketTs = floorToStep(input.nowSec ?? Math.floor(Date.now() / 1000), TIER_STEP[TIER.FINE_5M]);
+  const p = normalizePagePath(input.pagePath);
+  const r = input.region || "unknown";
+  const ip = normalizeIpKey(input.ip);
+  const m = input.metric;
   const sql =
     "INSERT INTO analytics_buckets (tier, dimension, bucket_ts, metric, dim_key, count) VALUES " +
     "(?, ?, ?, ?, ?, 1), (?, ?, ?, ?, ?, 1), (?, ?, ?, ?, ?, 1), (?, ?, ?, ?, ?, 1) " +
     "ON CONFLICT(tier, dimension, bucket_ts, metric, dim_key) DO UPDATE SET count = analytics_buckets.count + 1";
-
   return db
     .prepare(sql)
     .bind(
-      TIER.FINE_5M,
-      DIMENSION.TOTAL,
-      bucketTs,
-      input.metric,
-      "all",
-      TIER.FINE_5M,
-      DIMENSION.PAGE,
-      bucketTs,
-      input.metric,
-      normalizedPath,
-      TIER.FINE_5M,
-      DIMENSION.REGION,
-      bucketTs,
-      input.metric,
-      normalizedRegion,
-      TIER.FINE_5M,
-      DIMENSION.IP,
-      bucketTs,
-      input.metric,
-      normalizedIp,
+      TIER.FINE_5M, DIMENSION.TOTAL, bucketTs, m, "all",
+      TIER.FINE_5M, DIMENSION.PAGE, bucketTs, m, p,
+      TIER.FINE_5M, DIMENSION.REGION, bucketTs, m, r,
+      TIER.FINE_5M, DIMENSION.IP, bucketTs, m, ip,
     );
 }
 
@@ -241,7 +242,16 @@ export async function recordAnalyticsEvent(
     await stmt.run();
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    if (message.includes("no such table: analytics_buckets")) {
+    if (message.includes("no such table: analytics_events")) {
+      try {
+        await prepareLegacyBucketStatement(db, input).run();
+      } catch (legacyErr) {
+        const legacyMsg = legacyErr instanceof Error ? legacyErr.message : String(legacyErr);
+        if (legacyMsg.includes("no such table: analytics_buckets")) {
+          return;
+        }
+        throw legacyErr;
+      }
       return;
     }
     throw error;
@@ -252,6 +262,7 @@ export interface InsightsVisitSinkInput {
   pagePath: string;
   ip: string;
   region: string;
+  referer?: string;
   entryId?: number;
 }
 

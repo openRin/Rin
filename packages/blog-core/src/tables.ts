@@ -146,5 +146,26 @@ declare module "@openrin/db" {
       dim_key: string;
       count: number;
     };
+    analytics_events: {
+      id: number;
+      ts: number;
+      metric: number;
+      path: string;
+      region: string;
+      ip: string;
+      referer: string;
+    };
+    analytics_dict: {
+      id: number;
+      dim: number;
+      val: string;
+    };
+    analytics_rollups: {
+      tier: number;
+      bucket_ts: number;
+      visits: number;
+      comments: number;
+      payload: Uint8Array | number[];
+    };
   }
 }

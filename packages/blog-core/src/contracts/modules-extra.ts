@@ -37,6 +37,10 @@ export interface AnalyticsStorageStatsDTO {
     hourly1h: number;
     daily1d: number;
   };
+  dictEntries?: number;
+  rawEvents?: number;
+  uncompactedEvents?: number;
+  legacyRows?: number;
   lastCompactedAt: string | null;
   lastPrunedRows: number;
 }

@@ -58,6 +58,13 @@ export const MAX_QUERY_BUCKETS = 366;
 export const MAX_SERIES_PER_CHART = 24;
 export const ESTIMATED_BYTES_PER_ROW = 48;
 
+export const MAX_RECENT_RAW_EVENTS = 500;
+export const RETENTION_RAW_SEC = 7 * 86400;
+export const COMPACT_EVENTS_BATCH_LIMIT = 5_000;
+export const COMPACT_LEGACY_BATCH_LIMIT = 20_000;
+export const COMPACT_LOCK_KEY = "analytics.insights.compact_lock";
+export const COMPACT_LOCK_TTL_MS = 60_000;
+
 export const OPPORTUNISTIC_CHECK_INTERVAL_MS = 3_600_000;
 export const COMPACT_MIN_INTERVAL_SEC = 6 * 3600;
 
@@ -71,6 +78,12 @@ export interface AnalyticsCompactionState {
   lastCompactedAt: string | null;
   lastPrunedRows: number;
   tierCounts?: AnalyticsCompactionTierCounts;
+  compactedUpToId?: number;
+  legacyMigrated?: boolean;
+  storageBytes?: number;
+  dictEntries?: number;
+  rawEvents?: number;
+  legacyRows?: number;
 }
 
 export function floorToStep(timestampSec: number, stepSeconds: number): number {

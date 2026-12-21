@@ -34,6 +34,7 @@ const ROOT_MIGRATIONS = [
   "0011_entry_password.sql",
   "0012_entry_pinned_at.sql",
   "0014_media_analytics_perf_indexes.sql",
+  "0016_analytics_compact_storage.sql",
 ];
 
 function explainDetails(sqlite: Database, sql: string, params: unknown[] = []): string[] {
@@ -214,14 +215,14 @@ describe("media, analytics, analytics-insights, and r2-mirror SQL plans", () => 
       nowSec: nowSec - 600,
     });
     const compactRes = await compactAnalyticsBuckets(d1, { nowSec });
-    expect(compactRes.storage.totalRows).toBe(4);
-    expect(compactRes.storage.tiers.fine5m).toBe(4);
+    expect(compactRes.storage.totalRows).toBe(1);
+    expect(compactRes.storage.tiers.fine5m).toBe(1);
 
     const stateRow = sqlite
       .prepare("SELECT value_json FROM site_settings WHERE key = ?")
       .get(BLOG_SETTING_KEYS.ANALYTICS_INSIGHTS_STATE) as { value_json: string } | null;
     const parsedState = parseCompactionStateJson(stateRow?.value_json);
-    expect(parsedState.tierCounts).toEqual({ fine5m: 4, hourly1h: 0, daily1d: 0 });
+    expect(parsedState.tierCounts).toEqual({ fine5m: 1, hourly1h: 0, daily1d: 0 });
 
     const seenSql: string[] = [];
     const wrappedD1 = {
@@ -239,8 +240,19 @@ describe("media, analytics, analytics-insights, and r2-mirror SQL plans", () => 
       groupBy: "page",
       nowSec,
     });
-    expect(ts.storage.totalRows).toBe(4);
+    expect(ts.storage.totalRows).toBe(1);
     expect(seenSql.some((s) => /GROUP BY tier/i.test(s))).toBe(false);
+  });
+
+  test("analytics_rollups WITHOUT ROWID uses PK range scan with no temp B-tree", () => {
+    const sqlite = setupFullSchema();
+    const plan = explainDetails(
+      sqlite,
+      "SELECT bucket_ts, visits, comments FROM analytics_rollups WHERE tier IN (0, 1, 2) AND bucket_ts >= ? AND bucket_ts < ?",
+      [1_700_000_000, 1_700_086_400],
+    ).join("\n");
+    expect(plan).toMatch(/PRIMARY KEY|analytics_rollups/);
+    expect(plan).not.toContain("TEMP B-TREE");
   });
 
   test("backfill chunk supports keyset afterId pagination", async () => {

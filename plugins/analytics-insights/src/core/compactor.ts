@@ -1,7 +1,26 @@
 import type { AnalyticsCompactResponseDTO } from "@openrin/blog-core/contracts";
+import { BLOG_SETTING_KEYS } from "@openrin/blog-core/contracts";
+import { decodeRollupAll, mergeSectionMaps, splitSectionTag } from "./codec.ts";
+import {
+  type DictKeyEntry,
+  drainLegacyBucketsBatch,
+  gcOrphanDictKeys,
+  getOrCreateDelta,
+  internDictKeys,
+  type PendingBucketDelta,
+  resolveTargetTierAndBucket,
+} from "./compactor-dict.ts";
+import {
+  acquireCompactLock,
+  buildRollupUpsertStatements,
+  foldRawEventsIntoDeltas,
+  loadExistingRollups,
+  type RawEventRow,
+  releaseCompactLock,
+  type RollupRow,
+} from "./compactor-merge.ts";
 import {
   buildStorageStatsFromRows,
-  extractTierCountsFromRows,
   isMissingTableError,
   parseCompactionStateJson,
   readBucketStorageStats,
@@ -10,18 +29,17 @@ import {
 } from "./compactor-stats.ts";
 import {
   type AnalyticsCompactionState,
-  CARDINALITY_CAP,
+  COMPACT_EVENTS_BATCH_LIMIT,
+  COMPACT_LEGACY_BATCH_LIMIT,
   COMPACT_MIN_INTERVAL_SEC,
-  DIMENSION,
   floorToStep,
-  MAX_TOTAL_ROWS,
+  MAX_RECENT_RAW_EVENTS,
   OPPORTUNISTIC_CHECK_INTERVAL_MS,
-  OTHER_KEY,
   RETENTION_1D_SEC,
   RETENTION_1H_SEC,
   RETENTION_5M_SEC,
+  RETENTION_RAW_SEC,
   TIER,
-  TIGHT_IP_CAP,
 } from "./constants.ts";
 
 export {
@@ -31,53 +49,206 @@ export {
   readCompactionState,
 };
 
-const ALL_DIMENSIONS_SQL = `${DIMENSION.TOTAL}, ${DIMENSION.PAGE}, ${DIMENSION.REGION}, ${DIMENSION.IP}`;
-
 let lastOpportunisticCheckMs = 0;
 
-function prepareCardinalityFoldStatements(
+function emptyCompactResult(
+  storage: AnalyticsCompactResponseDTO["storage"],
+): AnalyticsCompactResponseDTO {
+  return {
+    ok: true,
+    rolled5mTo1h: 0,
+    rolled1hTo1d: 0,
+    prunedExpired: 0,
+    foldedTailRows: 0,
+    prunedOverflowRows: 0,
+    storage,
+  };
+}
+
+async function runCompactionInner(
   db: D1Database,
-  tiers: readonly number[],
-  dimensions: readonly number[],
-  cap5m: number,
-  cap1h: number,
-  cap1d: number,
-): [D1PreparedStatement, D1PreparedStatement] {
-  const tierPlaceholders = tiers.map(() => "?").join(", ");
-  const dimPlaceholders = dimensions.map(() => "?").join(", ");
-  const insertStmt = db
-    .prepare(
-      `WITH ranked AS (
-         SELECT tier, dimension, bucket_ts, metric, count,
-                ROW_NUMBER() OVER (PARTITION BY tier, dimension, bucket_ts, metric ORDER BY count DESC, dim_key ASC) AS rn
-         FROM analytics_buckets
-         WHERE tier IN (${tierPlaceholders}) AND dimension IN (${dimPlaceholders}) AND dim_key != ?
-       )
-       INSERT INTO analytics_buckets (tier, dimension, bucket_ts, metric, dim_key, count)
-       SELECT tier, dimension, bucket_ts, metric, ?, SUM(count)
-       FROM ranked
-       WHERE rn > CASE tier WHEN 0 THEN ? WHEN 1 THEN ? ELSE ? END
-       GROUP BY tier, dimension, bucket_ts, metric
-       ON CONFLICT(tier, dimension, bucket_ts, metric, dim_key) DO UPDATE SET count = analytics_buckets.count + excluded.count`,
-    )
-    .bind(...tiers, ...dimensions, OTHER_KEY, OTHER_KEY, cap5m, cap1h, cap1d);
+  nowSec: number,
+  nowMs: number,
+  cutoff5m: number,
+  cutoff1h: number,
+  cutoff1d: number,
+): Promise<AnalyticsCompactResponseDTO> {
+  const state = await readCompactionState(db);
+  let deltas = new Map<string, PendingBucketDelta>();
+  const deleteStmts: D1PreparedStatement[] = [];
+  let legacyMigrated = Boolean(state.legacyMigrated);
+  let drainedLegacyRows = 0;
+  let expiredLegacyRows = 0;
+  if (!legacyMigrated) {
+    const legacy = await drainLegacyBucketsBatch(
+      db,
+      nowSec,
+      cutoff5m,
+      cutoff1h,
+      cutoff1d,
+      COMPACT_LEGACY_BATCH_LIMIT,
+    );
+    deltas = legacy.deltas;
+    deleteStmts.push(...legacy.deleteStatements);
+    legacyMigrated = legacy.migratedAll;
+    drainedLegacyRows = legacy.drainedRows;
+    expiredLegacyRows = legacy.expiredRows;
+  }
 
-  const deleteStmt = db
+  const compactedUpToId = state.compactedUpToId ?? 0;
+  const eventsRes = await db
     .prepare(
-      `WITH ranked AS (
-         SELECT rowid, tier,
-                ROW_NUMBER() OVER (PARTITION BY tier, dimension, bucket_ts, metric ORDER BY count DESC, dim_key ASC) AS rn
-         FROM analytics_buckets
-         WHERE tier IN (${tierPlaceholders}) AND dimension IN (${dimPlaceholders}) AND dim_key != ?
-       )
-       DELETE FROM analytics_buckets
-       WHERE rowid IN (
-         SELECT rowid FROM ranked WHERE rn > CASE tier WHEN 0 THEN ? WHEN 1 THEN ? ELSE ? END
-       )`,
+      "SELECT id, ts, metric, path, region, ip, referer FROM analytics_events WHERE id > ? ORDER BY id ASC LIMIT ?",
     )
-    .bind(...tiers, ...dimensions, OTHER_KEY, cap5m, cap1h, cap1d);
+    .bind(compactedUpToId, COMPACT_EVENTS_BATCH_LIMIT)
+    .all<RawEventRow>();
+  const nextCompactedUpToId = foldRawEventsIntoDeltas(
+    eventsRes.results ?? [],
+    deltas,
+    compactedUpToId,
+    nowSec,
+    cutoff5m,
+    cutoff1h,
+    cutoff1d,
+  );
 
-  return [insertStmt, deleteStmt];
+  const [old5mRes, old1hRes, exp1dRes] = await db.batch([
+    db
+      .prepare(
+        "SELECT tier, bucket_ts, visits, comments, payload FROM analytics_rollups WHERE tier = ? AND bucket_ts < ?",
+      )
+      .bind(TIER.FINE_5M, cutoff5m),
+    db
+      .prepare(
+        "SELECT tier, bucket_ts, visits, comments, payload FROM analytics_rollups WHERE tier = ? AND bucket_ts < ?",
+      )
+      .bind(TIER.HOURLY_1H, cutoff1h),
+    db
+      .prepare("SELECT COUNT(*) AS cnt FROM analytics_rollups WHERE tier = ? AND bucket_ts < ?")
+      .bind(TIER.DAILY_1D, cutoff1d),
+  ]);
+  const old5mRows = (old5mRes?.results ?? []) as RollupRow[];
+  const old1hRows = (old1hRes?.results ?? []) as RollupRow[];
+  const prunedExpired =
+    expiredLegacyRows +
+    Number((exp1dRes?.results?.[0] as { cnt?: number } | undefined)?.cnt ?? 0);
+
+  for (const row of [...old5mRows, ...old1hRows]) {
+    const target = resolveTargetTierAndBucket(
+      Number(row.bucket_ts),
+      nowSec,
+      cutoff5m,
+      cutoff1h,
+      cutoff1d,
+    );
+    if (!target) continue;
+    const delta = getOrCreateDelta(deltas, target.tier, target.bucketTs);
+    delta.visits += Number(row.visits ?? 0);
+    delta.comments += Number(row.comments ?? 0);
+    mergeSectionMaps(delta.sectionDeltas, decodeRollupAll(row.payload));
+  }
+
+  const keysToIntern: DictKeyEntry[] = [];
+  for (const delta of deltas.values()) {
+    for (const mapKey of delta.stringCounts.keys()) {
+      const sep = mapKey.indexOf("\0");
+      keysToIntern.push({
+        dim: splitSectionTag(Number(mapKey.slice(0, sep))).dimension,
+        val: mapKey.slice(sep + 1),
+      });
+    }
+  }
+  const [dictMap, existingMap] = await Promise.all([
+    internDictKeys(db, keysToIntern),
+    loadExistingRollups(
+      db,
+      [...deltas.values()].map((d) => ({ tier: d.tier, bucketTs: d.bucketTs })),
+    ),
+  ]);
+  const { upsertStmts, foldedTailRows } = buildRollupUpsertStatements(
+    db,
+    deltas,
+    dictMap,
+    existingMap,
+  );
+
+  const rolled5mTo1h = old5mRows.length;
+  const rolled1hTo1d = old1hRows.length;
+  const totalPruned = prunedExpired + foldedTailRows;
+  const interimState: AnalyticsCompactionState = {
+    ...state,
+    lastCompactedAt: new Date(nowMs).toISOString(),
+    lastPrunedRows: totalPruned,
+    compactedUpToId: nextCompactedUpToId,
+    legacyMigrated,
+  };
+
+  await db.batch([
+    ...upsertStmts,
+    db
+      .prepare("DELETE FROM analytics_rollups WHERE tier = ? AND bucket_ts < ?")
+      .bind(TIER.FINE_5M, cutoff5m),
+    db
+      .prepare("DELETE FROM analytics_rollups WHERE tier = ? AND bucket_ts < ?")
+      .bind(TIER.HOURLY_1H, cutoff1h),
+    db
+      .prepare("DELETE FROM analytics_rollups WHERE tier = ? AND bucket_ts < ?")
+      .bind(TIER.DAILY_1D, cutoff1d),
+    ...deleteStmts,
+    db
+      .prepare(
+        "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, 0, ?) " +
+          "ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at",
+      )
+      .bind(
+        BLOG_SETTING_KEYS.ANALYTICS_INSIGHTS_STATE,
+        JSON.stringify(interimState),
+        new Date(nowMs).toISOString(),
+      ),
+  ]);
+
+  let prunedOverflowRows = 0;
+  if (nextCompactedUpToId > 0) {
+    const pruneRes = await db
+      .prepare(
+        "DELETE FROM analytics_events WHERE id <= ? AND (" +
+          "ts < ? OR id <= COALESCE((SELECT id FROM analytics_events WHERE id <= ? ORDER BY id DESC LIMIT 1 OFFSET ?), 0))",
+      )
+      .bind(
+        nextCompactedUpToId,
+        nowSec - RETENTION_RAW_SEC,
+        nextCompactedUpToId,
+        MAX_RECENT_RAW_EVENTS,
+      )
+      .run();
+    prunedOverflowRows = Number(pruneRes?.meta?.changes ?? 0);
+  }
+  if (rolled5mTo1h > 0 || rolled1hTo1d > 0 || prunedExpired > 0 || drainedLegacyRows > 0) {
+    await gcOrphanDictKeys(db);
+  }
+
+  const storage = await readBucketStorageStats(db);
+  await writeCompactionState(db, {
+    lastCompactedAt: interimState.lastCompactedAt,
+    lastPrunedRows: totalPruned + prunedOverflowRows,
+    compactedUpToId: nextCompactedUpToId,
+    legacyMigrated,
+    tierCounts: storage.tiers,
+    storageBytes: storage.estimatedBytes,
+    dictEntries: storage.dictEntries,
+    rawEvents: storage.rawEvents,
+    legacyRows: storage.legacyRows ?? 0,
+  });
+
+  return {
+    ok: true,
+    rolled5mTo1h,
+    rolled1hTo1d,
+    prunedExpired,
+    foldedTailRows,
+    prunedOverflowRows,
+    storage,
+  };
 }
 
 export async function compactAnalyticsBuckets(
@@ -85,153 +256,21 @@ export async function compactAnalyticsBuckets(
   options?: { nowSec?: number },
 ): Promise<AnalyticsCompactResponseDTO> {
   const nowSec = options?.nowSec ?? Math.floor(Date.now() / 1000);
+  const nowMs = nowSec * 1000;
   const cutoff5m = floorToStep(nowSec - RETENTION_5M_SEC, 3600);
   const cutoff1h = floorToStep(nowSec - RETENTION_1H_SEC, 86400);
   const cutoff1d = floorToStep(nowSec - RETENTION_1D_SEC, 86400);
 
-  let rolled5mTo1h = 0;
-  let rolled1hTo1d = 0;
-  let prunedExpired = 0;
-  let foldedTailRows = 0;
-  let prunedOverflowRows = 0;
-
+  let lockAcquired = false;
   try {
-    const [foldInsertStmt, foldDeleteStmt] = prepareCardinalityFoldStatements(
-      db,
-      [TIER.FINE_5M, TIER.HOURLY_1H],
-      [DIMENSION.PAGE, DIMENSION.IP],
-      CARDINALITY_CAP[TIER.FINE_5M],
-      CARDINALITY_CAP[TIER.HOURLY_1H],
-      CARDINALITY_CAP[TIER.DAILY_1D],
-    );
-
-    const batch1Results = await db.batch([
-      db
-        .prepare(
-          "INSERT INTO analytics_buckets (tier, dimension, bucket_ts, metric, dim_key, count) " +
-            "SELECT ?, dimension, (CAST(bucket_ts AS INTEGER) / 3600) * 3600, metric, dim_key, SUM(count) " +
-            `FROM analytics_buckets WHERE tier = ? AND dimension IN (${ALL_DIMENSIONS_SQL}) AND bucket_ts < ? ` +
-            "GROUP BY dimension, (CAST(bucket_ts AS INTEGER) / 3600) * 3600, metric, dim_key " +
-            "ON CONFLICT(tier, dimension, bucket_ts, metric, dim_key) DO UPDATE SET count = analytics_buckets.count + excluded.count",
-        )
-        .bind(TIER.HOURLY_1H, TIER.FINE_5M, cutoff5m),
-      db
-        .prepare(
-          `DELETE FROM analytics_buckets WHERE tier = ? AND dimension IN (${ALL_DIMENSIONS_SQL}) AND bucket_ts < ?`,
-        )
-        .bind(TIER.FINE_5M, cutoff5m),
-      db
-        .prepare(
-          "INSERT INTO analytics_buckets (tier, dimension, bucket_ts, metric, dim_key, count) " +
-            "SELECT ?, dimension, (CAST(bucket_ts AS INTEGER) / 86400) * 86400, metric, dim_key, SUM(count) " +
-            `FROM analytics_buckets WHERE tier = ? AND dimension IN (${ALL_DIMENSIONS_SQL}) AND bucket_ts < ? ` +
-            "GROUP BY dimension, (CAST(bucket_ts AS INTEGER) / 86400) * 86400, metric, dim_key " +
-            "ON CONFLICT(tier, dimension, bucket_ts, metric, dim_key) DO UPDATE SET count = analytics_buckets.count + excluded.count",
-        )
-        .bind(TIER.DAILY_1D, TIER.HOURLY_1H, cutoff1h),
-      db
-        .prepare(
-          `DELETE FROM analytics_buckets WHERE tier = ? AND dimension IN (${ALL_DIMENSIONS_SQL}) AND bucket_ts < ?`,
-        )
-        .bind(TIER.HOURLY_1H, cutoff1h),
-      db
-        .prepare(
-          `DELETE FROM analytics_buckets WHERE tier = ? AND dimension IN (${ALL_DIMENSIONS_SQL}) AND bucket_ts < ?`,
-        )
-        .bind(TIER.DAILY_1D, cutoff1d),
-      foldInsertStmt,
-      foldDeleteStmt,
-      db.prepare("SELECT tier, COUNT(*) AS cnt FROM analytics_buckets GROUP BY tier"),
-    ]);
-
-    rolled5mTo1h = Number(batch1Results[1]?.meta?.changes ?? 0);
-    rolled1hTo1d = Number(batch1Results[3]?.meta?.changes ?? 0);
-    prunedExpired = Number(batch1Results[4]?.meta?.changes ?? 0);
-    foldedTailRows = Number(batch1Results[6]?.meta?.changes ?? 0);
-
-    let tierRows = (batch1Results[7]?.results ?? []) as Array<{ tier: number; cnt: number }>;
-    let totalRows = tierRows.reduce((sum, r) => sum + Number(r.cnt ?? 0), 0);
-
-    if (rolled1hTo1d > 0) {
-      const [fold1dInsertStmt, fold1dDeleteStmt] = prepareCardinalityFoldStatements(
-        db,
-        [TIER.DAILY_1D],
-        [DIMENSION.PAGE, DIMENSION.IP],
-        CARDINALITY_CAP[TIER.FINE_5M],
-        CARDINALITY_CAP[TIER.HOURLY_1H],
-        CARDINALITY_CAP[TIER.DAILY_1D],
-      );
-      const dailyFoldRes = await db.batch([
-        fold1dInsertStmt,
-        fold1dDeleteStmt,
-        db.prepare("SELECT tier, COUNT(*) AS cnt FROM analytics_buckets GROUP BY tier"),
-      ]);
-      foldedTailRows += Number(dailyFoldRes[1]?.meta?.changes ?? 0);
-      tierRows = (dailyFoldRes[2]?.results ?? []) as Array<{ tier: number; cnt: number }>;
-      totalRows = tierRows.reduce((sum, r) => sum + Number(r.cnt ?? 0), 0);
-    }
-
-    if (totalRows > MAX_TOTAL_ROWS) {
-      const [tightInsertStmt, tightDeleteStmt] = prepareCardinalityFoldStatements(
-        db,
-        [TIER.FINE_5M, TIER.HOURLY_1H, TIER.DAILY_1D],
-        [DIMENSION.IP],
-        TIGHT_IP_CAP,
-        TIGHT_IP_CAP,
-        TIGHT_IP_CAP,
-      );
-      const excess = totalRows - MAX_TOTAL_ROWS;
-      const overflowRes = await db.batch([
-        tightInsertStmt,
-        tightDeleteStmt,
-        db
-          .prepare(
-            "DELETE FROM analytics_buckets WHERE rowid IN (" +
-              "SELECT rowid FROM analytics_buckets WHERE tier = ? AND dimension = ? ORDER BY bucket_ts ASC, count ASC LIMIT ?" +
-              ")",
-          )
-          .bind(TIER.DAILY_1D, DIMENSION.IP, excess),
-        db.prepare("SELECT tier, COUNT(*) AS cnt FROM analytics_buckets GROUP BY tier"),
-      ]);
-      foldedTailRows += Number(overflowRes[1]?.meta?.changes ?? 0);
-      prunedOverflowRows = Number(overflowRes[2]?.meta?.changes ?? 0);
-      tierRows = (overflowRes[3]?.results ?? []) as Array<{ tier: number; cnt: number }>;
-      totalRows = tierRows.reduce((sum, r) => sum + Number(r.cnt ?? 0), 0);
-    }
-
-    const totalPruned = prunedExpired + foldedTailRows + prunedOverflowRows;
-    const tierCounts = extractTierCountsFromRows(tierRows);
-    const nextState: AnalyticsCompactionState = {
-      lastCompactedAt: new Date(nowSec * 1000).toISOString(),
-      lastPrunedRows: totalPruned,
-      tierCounts,
-    };
-    await writeCompactionState(db, nextState);
-
-    const storage = buildStorageStatsFromRows(tierRows, nextState);
-    return {
-      ok: true,
-      rolled5mTo1h,
-      rolled1hTo1d,
-      prunedExpired,
-      foldedTailRows,
-      prunedOverflowRows,
-      storage,
-    };
+    lockAcquired = await acquireCompactLock(db, nowMs);
+    if (!lockAcquired) return emptyCompactResult(await readBucketStorageStats(db));
+    return await runCompactionInner(db, nowSec, nowMs, cutoff5m, cutoff1h, cutoff1d);
   } catch (error) {
-    if (isMissingTableError(error)) {
-      const storage = await readBucketStorageStats(db);
-      return {
-        ok: true,
-        rolled5mTo1h: 0,
-        rolled1hTo1d: 0,
-        prunedExpired: 0,
-        foldedTailRows: 0,
-        prunedOverflowRows: 0,
-        storage,
-      };
-    }
+    if (isMissingTableError(error)) return emptyCompactResult(await readBucketStorageStats(db));
     throw error;
+  } finally {
+    if (lockAcquired) await releaseCompactLock(db);
   }
 }
 
@@ -240,18 +279,13 @@ export async function maybeRunOpportunisticCompaction(
   nowSec = Math.floor(Date.now() / 1000),
 ): Promise<void> {
   const nowMs = nowSec * 1000;
-  if (nowMs - lastOpportunisticCheckMs < OPPORTUNISTIC_CHECK_INTERVAL_MS) {
-    return;
-  }
+  if (nowMs - lastOpportunisticCheckMs < OPPORTUNISTIC_CHECK_INTERVAL_MS) return;
   lastOpportunisticCheckMs = nowMs;
-
   try {
     const state = await readCompactionState(db);
     if (state.lastCompactedAt) {
       const lastSec = Math.floor(Date.parse(state.lastCompactedAt) / 1000);
-      if (Number.isFinite(lastSec) && nowSec - lastSec < COMPACT_MIN_INTERVAL_SEC) {
-        return;
-      }
+      if (Number.isFinite(lastSec) && nowSec - lastSec < COMPACT_MIN_INTERVAL_SEC) return;
     }
     await compactAnalyticsBuckets(db, { nowSec });
   } catch {
