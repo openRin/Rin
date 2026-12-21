@@ -47,9 +47,35 @@ function groupVisibleSeries(visible: VisibleChartSeries[]): BarGroup[] {
   return groups;
 }
 
+export interface XTickDrawBox {
+  left: number;
+  right: number;
+  drawX: number;
+  align: "left" | "center" | "right";
+}
+
+export const MIN_X_TICK_GAP = 14;
+
+export function resolveXTickDrawBox(
+  x: number,
+  width: number,
+  plotLeft: number,
+  plotRight: number,
+): XTickDrawBox {
+  const halfW = width / 2;
+  if (x - halfW < plotLeft) {
+    return { left: plotLeft, right: plotLeft + width, drawX: plotLeft, align: "left" };
+  }
+  if (x + halfW > plotRight) {
+    return { left: plotRight - width, right: plotRight, drawX: plotRight, align: "right" };
+  }
+  return { left: x - halfW, right: x + halfW, drawX: x, align: "center" };
+}
+
 function buildXTicks(
   timestamps: readonly number[],
   columns: readonly ChartBucketColumn[],
+  plot: ChartRect,
   locale: string,
   measureText: MeasureTextFn,
 ): ChartXTick[] {
@@ -68,19 +94,37 @@ function buildXTicks(
         : { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" },
   );
   const labels = timestamps.map((ts) => fmt.format(ts * 1000));
-  const maxLabelW = labels.reduce((acc, lbl) => Math.max(acc, measureText(lbl)), 0);
+  const widths = labels.map((lbl) => measureText(lbl));
+  const maxLabelW = widths.reduce((acc, w) => Math.max(acc, w), 0);
   const minSpacing = maxLabelW + 16;
   const colWidth = columns[0]?.width ?? 1;
-  const step = Math.max(1, Math.ceil(minSpacing / Math.max(colWidth, 1)));
+  let step = Math.max(1, Math.ceil(minSpacing / Math.max(colWidth, 1)));
+
+  const firstCol = columns[0];
+  const firstWidth = widths[0] ?? 0;
+  if (firstCol && timestamps.length > 1) {
+    const box0 = resolveXTickDrawBox(firstCol.centerX, firstWidth, plot.left, plot.right);
+    while (step < timestamps.length) {
+      const nextCol = columns[step];
+      const nextWidth = widths[step] ?? 0;
+      if (!nextCol) break;
+      const boxNext = resolveXTickDrawBox(nextCol.centerX, nextWidth, plot.left, plot.right);
+      if (boxNext.left >= box0.right + MIN_X_TICK_GAP) break;
+      step += 1;
+    }
+  }
+
   const ticks: ChartXTick[] = [];
-  let lastX = -Infinity;
+  let lastRight = -Infinity;
   for (let i = 0; i < timestamps.length; i += step) {
     const col = columns[i];
     const label = labels[i];
+    const width = widths[i] ?? 0;
     if (!col || label === undefined) continue;
-    if (col.centerX - lastX >= minSpacing || ticks.length === 0) {
+    const box = resolveXTickDrawBox(col.centerX, width, plot.left, plot.right);
+    if (ticks.length === 0 || box.left >= lastRight + MIN_X_TICK_GAP) {
       ticks.push({ index: i, timestamp: col.timestamp, label, x: col.centerX });
-      lastX = col.centerX;
+      lastRight = box.right;
     }
   }
   return ticks;
@@ -240,7 +284,7 @@ export function computeChartLayout(
     yMax,
     logScale,
     yTicks,
-    xTicks: buildXTicks(chart.timestamps, columns, options.locale, measureText),
+    xTicks: buildXTicks(chart.timestamps, columns, plot, options.locale, measureText),
     columns,
     bars: buildBars(groups, columns, plot, logScale, highlightedId, valueToY),
     visibleSeries,

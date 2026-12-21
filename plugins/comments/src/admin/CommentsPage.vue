@@ -27,6 +27,7 @@ const {
   t,
   siteTimeZone,
   filter,
+  pendingCount,
   page,
   total,
   selectedEntryId,
@@ -123,6 +124,9 @@ const {
             (['', 'pending', 'approved', 'rejected'] as const).map((tab) => ({
               value: tab,
               label: tab ? statusLabel(tab) : t('common.all'),
+              ...(tab === 'pending' && pendingCount > 0
+                ? { count: pendingCount, countTone: 'warning' as const }
+                : {}),
             }))
           "
           @update:model-value="selectFilter($event as '' | CommentStatus)"

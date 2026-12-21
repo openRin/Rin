@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { beforeEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { AdminSettingsResponse, HealthResponse } from "@openrin/contracts";
@@ -18,7 +18,7 @@ import {
 } from "@openrin/server/bindings";
 import { hashPassword } from "@openrin/server/crypto";
 import { createPublicMetaApp } from "@openrin/server/meta";
-import { checkRateLimit, resetFallbackRateLimiter } from "@openrin/server/rate-limit";
+import { checkRateLimit } from "@openrin/server/rate-limit";
 import { handleQueue } from "@openrin/server/runtime";
 import { enqueueTask } from "@openrin/server/task-queue";
 import { generateAiSummaryForEntry } from "../../plugins/ai-summary/src/server/generate.ts";
@@ -27,8 +27,6 @@ import { createSqliteD1Mock } from "./d1-mock.ts";
 import { createMockTaskQueue, drainMockTaskQueue, TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";
 
 async function createTestApp(extraEnv: Partial<RinEnv> = {}) {
-  resetFallbackRateLimiter();
-
   const sqlite = new Database(":memory:");
   sqlite.exec(readFileSync(resolve(import.meta.dir, "../../migrations/0000_init.sql"), "utf8"));
   sqlite.exec(
@@ -234,10 +232,6 @@ function createFakeEmailSender() {
 }
 
 describe("Cloudflare bindings auto-detection and fallbacks", () => {
-  beforeEach(() => {
-    resetFallbackRateLimiter();
-  });
-
   test("auto-detects preferred and arbitrary Dashboard binding names without cross-contamination", () => {
     const fakeR2 = createFakeR2();
     const fakeQueue = createFakeQueue();
@@ -597,7 +591,7 @@ describe("Cloudflare bindings auto-detection and fallbacks", () => {
     expect(updatedRow.mime_type).toBe("image/gif");
   });
 
-  test("Rate Limiter uses CF binding when present and falls back to memory limiter when unbound or failing", async () => {
+  test("Rate Limiter uses CF binding when present and disables rate limiting when unbound or failing", async () => {
     const calls: string[] = [];
     const { app, env } = await createTestApp({
       CUSTOM_LIMITER: createFakeRateLimiter(false, calls) as unknown as RateLimit,
@@ -614,40 +608,21 @@ describe("Cloudflare bindings auto-detection and fallbacks", () => {
     expect(blockedRes.headers.get("Retry-After")).toBe("60");
     expect(calls).toEqual(["search:query:1.2.3.4"]);
 
-    // Memory fallback when unbound
-    const mem1 = await checkRateLimit(
-      { DB: env.DB },
-      {
-        scope: "test:mem",
-        key: "client-1",
-        limit: 2,
-        windowSec: 60,
-      },
-    );
-    const mem2 = await checkRateLimit(
-      { DB: env.DB },
-      {
-        scope: "test:mem",
-        key: "client-1",
-        limit: 2,
-        windowSec: 60,
-      },
-    );
-    const mem3 = await checkRateLimit(
-      { DB: env.DB },
-      {
-        scope: "test:mem",
-        key: "client-1",
-        limit: 2,
-        windowSec: 60,
-      },
-    );
-    expect(mem1.allowed).toBe(true);
-    expect(mem1.backend).toBe("memory-fallback");
-    expect(mem2.allowed).toBe(true);
-    expect(mem3.allowed).toBe(false);
+    // Disabled when unbound (no isolate-local memory fallback)
+    for (let i = 0; i < 3; i += 1) {
+      const unbound = await checkRateLimit(
+        { DB: env.DB },
+        {
+          scope: "test:unbound",
+          key: "client-1",
+          limit: 1,
+          windowSec: 60,
+        },
+      );
+      expect(unbound).toEqual({ allowed: true, backend: "disabled", retryAfterSec: 0 });
+    }
 
-    // Fallback to memory when CF binding throws
+    // Fail open with disabled backend when CF binding throws
     const throwingEnv = {
       DB: env.DB,
       RATE_LIMITER: {
@@ -662,8 +637,7 @@ describe("Cloudflare bindings auto-detection and fallbacks", () => {
       limit: 1,
       windowSec: 60,
     });
-    expect(afterErr.allowed).toBe(true);
-    expect(afterErr.backend).toBe("memory-fallback");
+    expect(afterErr).toEqual({ allowed: true, backend: "disabled", retryAfterSec: 0 });
   });
 
   test("Queue auto-detects arbitrary binding names and throws 503 when unbound", async () => {

@@ -22,7 +22,7 @@ const { t } = useAdminI18n();
     :open="open"
     :title="t('adminComments.editTitle')"
     size="md"
-    @close="emit('close')"
+    @update:open="(val) => { if (!val) emit('close'); }"
   >
     <RinColumn :gap="3">
       <label for="admin-comment-edit-content" class="rin-text" data-size="xs" data-weight="medium">

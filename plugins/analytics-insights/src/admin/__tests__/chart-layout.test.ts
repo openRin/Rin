@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { computeChartLayout, hitTestChart } from "../chart-layout.ts";
+import {
+  computeChartLayout,
+  hitTestChart,
+  MIN_X_TICK_GAP,
+  resolveXTickDrawBox,
+} from "../chart-layout.ts";
 import {
   buildTooltipData,
   chartSeriesColor,
@@ -134,8 +139,60 @@ describe("analytics-insights canvas chart layout & hit-testing", () => {
     for (let i = 1; i < layout.xTicks.length; i += 1) {
       const prev = layout.xTicks[i - 1]!;
       const curr = layout.xTicks[i]!;
-      const minDist = (fixedMeasure(prev.label) + fixedMeasure(curr.label)) / 2;
-      expect(curr.x - prev.x).toBeGreaterThanOrEqual(minDist);
+      const prevBox = resolveXTickDrawBox(
+        prev.x,
+        fixedMeasure(prev.label),
+        layout.plot.left,
+        layout.plot.right,
+      );
+      const currBox = resolveXTickDrawBox(
+        curr.x,
+        fixedMeasure(curr.label),
+        layout.plot.left,
+        layout.plot.right,
+      );
+      expect(currBox.left).toBeGreaterThanOrEqual(prevBox.right + MIN_X_TICK_GAP);
+    }
+  });
+
+  test("never overlaps edge-clamped cross-day X-axis labels across widths", () => {
+    // Starts at 21:00 UTC to mirror cross-day hourly labels like "12/20 21:00" & "12/21 02:00"
+    const startTs = BASE_TS + 21 * 3600;
+    const measure = (text: string) => text.length * 7;
+    for (const bucketCount of [24, 48]) {
+      const timestamps = Array.from({ length: bucketCount }, (_, i) => startTs + i * 3600);
+      const chart: DashboardChart = {
+        timestamps,
+        series: [{ id: "v", name: "Visits", values: timestamps.map((_, i) => (i % 7) + 1) }],
+      };
+      for (const width of [240, 320, 400, 480, 560, 640, 800]) {
+        const layout = computeChartLayout(
+          chart,
+          new Set(),
+          "light",
+          { locale: "zh-CN", scale: "linear" },
+          { width, height: 220 },
+          measure,
+        );
+        expect(layout.xTicks.length).toBeGreaterThan(0);
+        for (let i = 1; i < layout.xTicks.length; i += 1) {
+          const prev = layout.xTicks[i - 1]!;
+          const curr = layout.xTicks[i]!;
+          const prevBox = resolveXTickDrawBox(
+            prev.x,
+            measure(prev.label),
+            layout.plot.left,
+            layout.plot.right,
+          );
+          const currBox = resolveXTickDrawBox(
+            curr.x,
+            measure(curr.label),
+            layout.plot.left,
+            layout.plot.right,
+          );
+          expect(currBox.left).toBeGreaterThanOrEqual(prevBox.right + MIN_X_TICK_GAP);
+        }
+      }
     }
   });
 

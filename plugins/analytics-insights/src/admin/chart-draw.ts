@@ -1,4 +1,4 @@
-import type { ChartLayout } from "./chart-layout.ts";
+import { type ChartLayout, resolveXTickDrawBox } from "./chart-layout.ts";
 import type { ChartTheme } from "./chart-scale.ts";
 
 export interface ChartDrawColors {
@@ -114,17 +114,14 @@ export function drawBarChart(
   ctx.textBaseline = "top";
   const labelY = plot.bottom + 7;
   for (const tick of xTicks) {
-    const halfW = ctx.measureText(tick.label).width / 2;
-    if (tick.x - halfW < plot.left) {
-      ctx.textAlign = "left";
-      ctx.fillText(tick.label, plot.left, labelY);
-    } else if (tick.x + halfW > plot.right) {
-      ctx.textAlign = "right";
-      ctx.fillText(tick.label, plot.right, labelY);
-    } else {
-      ctx.textAlign = "center";
-      ctx.fillText(tick.label, tick.x, labelY);
-    }
+    const box = resolveXTickDrawBox(
+      tick.x,
+      ctx.measureText(tick.label).width,
+      plot.left,
+      plot.right,
+    );
+    ctx.textAlign = box.align;
+    ctx.fillText(tick.label, box.drawX, labelY);
   }
 
   ctx.restore();

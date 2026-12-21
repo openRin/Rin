@@ -43,6 +43,8 @@ export const analyticsInsightsAdmin = {
     scaleLinear: "線性座標",
     scaleLog: "對數座標",
     toggleScale: "切換對數 / 線性座標",
+    enterFullscreen: "全螢幕檢視",
+    exitFullscreen: "退出全螢幕",
     legendSelected: "已選 {{count}} / {{total}}",
     legendTopN: "前 {{count}} 項",
     legendSelectAll: "全選",

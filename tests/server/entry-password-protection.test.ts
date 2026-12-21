@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { afterEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fetchEntryPageFast, fetchPublishedEntriesBatchFast } from "@openrin/blog-core";
@@ -15,12 +15,11 @@ import type { ApiErrorResponse, AuthTokenResponse } from "@openrin/contracts";
 import { Router } from "@openrin/contracts/router";
 import { registerFeedRoutes } from "@openrin/plugin-entries/feeds";
 import { createApiApp, type RinEnv, type ServerEnv } from "@openrin/server";
-import { resetFallbackRateLimiter } from "@openrin/server/rate-limit";
 import { searchEntriesFast } from "../../plugins/search/src/server/fast-search.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
 import { createMockTaskQueue, drainMockTaskQueue, TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";
 
-function createTestEnv() {
+function createTestEnv(extraEnv?: Partial<RinEnv>) {
   const sqlite = new Database(":memory:");
   sqlite.exec("PRAGMA foreign_keys = ON;");
   for (const file of [
@@ -38,6 +37,7 @@ function createTestEnv() {
   const env: RinEnv = {
     DB: d1,
     TASK_QUEUE: mockQueue.binding,
+    ...extraEnv,
   };
   const api = createApiApp({ plugins: TEST_BUILTIN_PLUGINS });
 
@@ -56,9 +56,17 @@ function createTestEnv() {
     return res;
   };
 
+  const reqWithEnv = async (overrideEnv: RinEnv, path: string, init?: RequestInit) => {
+    const res = await api.fetch(new Request(`https://rin.example${path}`, init), overrideEnv);
+    if (mockQueue.messages.length > 0) {
+      await drainMockTaskQueue(mockQueue, overrideEnv);
+    }
+    return res;
+  };
+
   const feedReq = (path: string) => feedApp.fetch(new Request(`https://rin.example${path}`), env);
 
-  return { sqlite, d1, env, req, feedReq };
+  return { sqlite, d1, env, req, reqWithEnv, feedReq };
 }
 
 async function setupAdmin(req: (path: string, init?: RequestInit) => Promise<Response>) {
@@ -78,13 +86,9 @@ async function setupAdmin(req: (path: string, init?: RequestInit) => Promise<Res
   return { token: data.accessToken!, userId: data.user.id };
 }
 
-afterEach(() => {
-  resetFallbackRateLimiter();
-});
-
 describe("Post password protection (#516)", () => {
   test("zero-leak masking across public API, fast-reader, feeds, and search + unlock & admin lifecycle", async () => {
-    const { sqlite, d1, req, feedReq } = createTestEnv();
+    const { sqlite, d1, env, req, reqWithEnv, feedReq } = createTestEnv();
     const { token } = await setupAdmin(req);
     const authHeaders = {
       "Content-Type": "application/json",
@@ -308,30 +312,52 @@ describe("Post password protection (#516)", () => {
     });
     expect(otherAutoRes.status).toBe(403);
 
-    // 9. Rate limit per IP + slug (10 attempts allowed per 60s window, 11th -> 429)
+    // 9. Rate limit per IP + slug when RATE_LIMITER is bound; disabled when unbound
+    const rateCounts = new Map<string, number>();
+    const limitedEnv = {
+      ...env,
+      RATE_LIMITER: {
+        limit: async ({ key }: { key: string }) => {
+          const next = (rateCounts.get(key) ?? 0) + 1;
+          rateCounts.set(key, next);
+          return { success: next <= 10 };
+        },
+      },
+    } as unknown as RinEnv;
     for (let i = 0; i < 10; i++) {
-      const r = await req("/v1/entries/locked-diary/unlock", {
+      const r = await reqWithEnv(limitedEnv, "/v1/entries/locked-diary/unlock", {
         method: "POST",
         headers: { "Content-Type": "application/json", "CF-Connecting-IP": "203.0.113.55" },
         body: JSON.stringify({ password: "bad" }),
       });
       expect(r.status).toBe(403);
+      expect(r.headers.get("X-Rin-RateLimit-Backend")).toBe("cf-rate-limiter");
     }
-    const limitedRes = await req("/v1/entries/locked-diary/unlock", {
+    const limitedRes = await reqWithEnv(limitedEnv, "/v1/entries/locked-diary/unlock", {
       method: "POST",
       headers: { "Content-Type": "application/json", "CF-Connecting-IP": "203.0.113.55" },
       body: JSON.stringify({ password: "diary-pass-123" }),
     });
     expect(limitedRes.status).toBe(429);
+    expect(limitedRes.headers.get("X-Rin-RateLimit-Backend")).toBe("cf-rate-limiter");
     expect(Number(limitedRes.headers.get("Retry-After"))).toBeGreaterThan(0);
 
     // Different IP is unaffected
-    const otherIpRes = await req("/v1/entries/locked-diary/unlock", {
+    const otherIpRes = await reqWithEnv(limitedEnv, "/v1/entries/locked-diary/unlock", {
       method: "POST",
       headers: { "Content-Type": "application/json", "CF-Connecting-IP": "203.0.113.99" },
       body: JSON.stringify({ password: "diary-pass-123" }),
     });
     expect(otherIpRes.status).toBe(200);
+
+    // Unbound env disables rate limiting instead of falling back to per-isolate memory
+    const unboundUnlockRes = await req("/v1/entries/locked-diary/unlock", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "CF-Connecting-IP": "203.0.113.55" },
+      body: JSON.stringify({ password: "diary-pass-123" }),
+    });
+    expect(unboundUnlockRes.status).toBe(200);
+    expect(unboundUnlockRes.headers.get("X-Rin-RateLimit-Backend")).toBe("disabled");
 
     // 10. Update leaving password undefined preserves existing password
     const preserveRes = await req(`/v1/admin/entries/${createdProtected.id}`, {

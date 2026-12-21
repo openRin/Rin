@@ -43,6 +43,8 @@ export const analyticsInsightsAdmin = {
     scaleLinear: "Linear",
     scaleLog: "Log",
     toggleScale: "Toggle linear / log scale",
+    enterFullscreen: "Expand chart",
+    exitFullscreen: "Exit fullscreen",
     legendSelected: "{{count}} / {{total}} selected",
     legendTopN: "Top {{count}}",
     legendSelectAll: "All",

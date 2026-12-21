@@ -30,6 +30,7 @@ export function useCommentsActions(params: {
   ) => Promise<boolean>;
   loadEntrySummaries: (force?: boolean) => Promise<void>;
   onAfterListShrink?: (removedCount: number) => Promise<void> | void;
+  onPendingCountDelta?: (delta: number) => void;
 }) {
   const {
     t,
@@ -40,6 +41,7 @@ export function useCommentsActions(params: {
     optimisticRemove,
     loadEntrySummaries,
     onAfterListShrink,
+    onPendingCountDelta,
   } = params;
 
   async function moderate(id: number, status: CommentStatus) {
@@ -47,6 +49,12 @@ export function useCommentsActions(params: {
     if (idx === -1) return;
     const prev = items.value[idx];
     if (!prev) return;
+    const pendingDelta =
+      prev.status === "pending" && status !== "pending"
+        ? -1
+        : prev.status !== "pending" && status === "pending"
+          ? 1
+          : 0;
     const removedFromView = Boolean(filter.value && filter.value !== status);
     if (removedFromView) {
       items.value.splice(idx, 1);
@@ -54,6 +62,7 @@ export function useCommentsActions(params: {
     } else {
       items.value[idx] = { ...prev, status };
     }
+    if (pendingDelta !== 0) onPendingCountDelta?.(pendingDelta);
     try {
       await commentsApi.moderateComment(id, status);
       if (selectedEntryId.value !== null) void loadEntrySummaries(true);
@@ -64,11 +73,14 @@ export function useCommentsActions(params: {
       else if (!filter.value || filter.value === prev.status) {
         items.value.splice(Math.min(idx, items.value.length), 0, prev);
       }
+      if (pendingDelta !== 0) onPendingCountDelta?.(-pendingDelta);
       toastApiError(err, t("common.error"));
     }
   }
 
   async function remove(id: number) {
+    const target = items.value.find((item) => item.id === id);
+    const wasPending = target?.status === "pending";
     let detachedChildIds: number[] = [];
     const ok = await optimisticRemove(id, () => commentsApi.deleteComment(id), {
       fallbackError: t("common.error"),
@@ -81,11 +93,13 @@ export function useCommentsActions(params: {
           }
         }
         batch.removeFromSelection(id);
+        if (wasPending) onPendingCountDelta?.(-1);
       },
       onRollback: () => {
         for (const child of items.value) {
           if (detachedChildIds.includes(child.id)) child.parentId = id;
         }
+        if (wasPending) onPendingCountDelta?.(1);
       },
     });
     if (ok) {
@@ -107,6 +121,11 @@ export function useCommentsActions(params: {
       batch,
       execute: (ids) => commentsApi.batchComments({ ids, action }),
       applyResult: (res, affected) => {
+        const pendingAffected = items.value.reduce(
+          (sum, item) => sum + (affected.has(item.id) && item.status === "pending" ? 1 : 0),
+          0,
+        );
+        if (pendingAffected > 0) onPendingCountDelta?.(-pendingAffected);
         if (action === "delete") {
           items.value = items.value
             .filter((item) => !affected.has(item.id))

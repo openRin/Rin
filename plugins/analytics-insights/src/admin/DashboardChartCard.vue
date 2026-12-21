@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { useAdminI18n } from "@openrin/admin-runtime";
 import { RinButton, RinCard, RinColumn, RinRow } from "@openrin/ui";
-import { computed, ref, watch } from "vue";
+import { Maximize2, Minimize2 } from "lucide-vue-next";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import {
   buildInitialHiddenSeries,
   DEFAULT_VISIBLE_SERIES,
@@ -27,6 +28,8 @@ const tooltipRef = ref<HTMLElement | null>(null);
 const hidden = ref<ReadonlySet<string>>(new Set());
 const highlightedId = ref<string | null>(null);
 const scale = ref<ChartScaleMode>("linear");
+const expanded = ref(false);
+let savedBodyOverflow: string | null = null;
 
 const seriesSignature = computed(() => props.chart.series.map((s) => s.id).join("\0"));
 
@@ -58,30 +61,97 @@ const { theme, tooltip, tooltipPos, handlePointer, clearHover } = useCanvasChart
     hasData: props.hasData,
   }),
 );
+
+function restoreBodyScroll() {
+  if (typeof document === "undefined" || savedBodyOverflow === null) return;
+  document.body.style.overflow = savedBodyOverflow;
+  savedBodyOverflow = null;
+}
+
+function handleFullscreenKeydown(event: KeyboardEvent) {
+  if (event.key === "Escape" && expanded.value) {
+    expanded.value = false;
+  }
+}
+
+function toggleFullscreen() {
+  clearHover();
+  expanded.value = !expanded.value;
+}
+
+function closeFullscreen() {
+  if (!expanded.value) return;
+  clearHover();
+  expanded.value = false;
+}
+
+watch(expanded, (isOpen) => {
+  clearHover();
+  if (typeof document === "undefined" || typeof window === "undefined") return;
+  if (isOpen) {
+    savedBodyOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", handleFullscreenKeydown);
+  } else {
+    restoreBodyScroll();
+    window.removeEventListener("keydown", handleFullscreenKeydown);
+  }
+});
+
+onBeforeUnmount(() => {
+  restoreBodyScroll();
+  if (typeof window !== "undefined") {
+    window.removeEventListener("keydown", handleFullscreenKeydown);
+  }
+});
 </script>
 
 <template>
-  <RinCard variant="elevated" padding="md" class="rin-insights-chart-card">
-    <RinColumn :gap="3">
-      <RinRow align="start" justify="between" :gap="3">
-        <RinColumn :gap="1">
-          <span class="rin-text" data-size="xs" data-tone="muted">{{ title }}</span>
-          <span class="rin-insights-kpi rin-insights-numeric">{{ totalLabel }}</span>
-        </RinColumn>
+  <Teleport to="body" :disabled="!expanded">
+    <div
+      :class="expanded ? 'rin-insights-fullscreen-overlay' : 'rin-insights-chart-shell'"
+      @click.self="closeFullscreen"
+    >
+      <RinCard
+        variant="elevated"
+        padding="md"
+        class="rin-insights-chart-card"
+        :data-fullscreen="expanded ? 'true' : undefined"
+        :role="expanded ? 'dialog' : undefined"
+        :aria-modal="expanded ? 'true' : undefined"
+        :aria-label="expanded ? title : undefined"
+      >
+        <RinColumn :gap="3" class="rin-insights-chart-inner">
+          <RinRow align="start" justify="between" :gap="3">
+            <RinColumn :gap="1">
+              <span class="rin-text" data-size="xs" data-tone="muted">{{ title }}</span>
+              <span class="rin-insights-kpi rin-insights-numeric">{{ totalLabel }}</span>
+            </RinColumn>
 
-        <RinRow :gap="2" align="center">
-          <span class="rin-text" data-size="xs" data-tone="muted">{{ bucketLabel }}</span>
-          <RinButton
-            v-if="canUseLog"
-            variant="ghost"
-            size="sm"
-            :title="t('adminInsights.toggleScale')"
-            @click="scale = scale === 'linear' ? 'log' : 'linear'"
-          >
-            {{ scale === "log" ? t("adminInsights.scaleLog") : t("adminInsights.scaleLinear") }}
-          </RinButton>
-        </RinRow>
-      </RinRow>
+            <RinRow :gap="2" align="center" class="rin-insights-chart-actions">
+              <span class="rin-text" data-size="xs" data-tone="muted">{{ bucketLabel }}</span>
+              <RinButton
+                v-if="canUseLog"
+                variant="ghost"
+                size="sm"
+                :title="t('adminInsights.toggleScale')"
+                @click="scale = scale === 'linear' ? 'log' : 'linear'"
+              >
+                {{ scale === "log" ? t("adminInsights.scaleLog") : t("adminInsights.scaleLinear") }}
+              </RinButton>
+              <RinButton
+                variant="ghost"
+                size="sm"
+                :title="expanded ? t('adminInsights.exitFullscreen') : t('adminInsights.enterFullscreen')"
+                :aria-label="expanded ? t('adminInsights.exitFullscreen') : t('adminInsights.enterFullscreen')"
+                :aria-pressed="expanded"
+                @click="toggleFullscreen"
+              >
+                <Minimize2 v-if="expanded" :size="14" />
+                <Maximize2 v-else :size="14" />
+              </RinButton>
+            </RinRow>
+          </RinRow>
 
       <div class="rin-insights-chart-body" :data-layout="legendLayout">
         <div ref="wrapRef" class="rin-insights-canvas-wrap">
@@ -145,5 +215,7 @@ const { theme, tooltip, tooltipPos, handlePointer, clearHover } = useCanvasChart
         </RinColumn>
       </RinCard>
     </Teleport>
-  </RinCard>
+      </RinCard>
+    </div>
+  </Teleport>
 </template>

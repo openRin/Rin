@@ -26,7 +26,7 @@ interface AdminCommentEntriesParams {
   offset?: number;
 }
 
-type AdminCommentsListCache = { items: AdminCommentDTO[]; total?: number };
+type AdminCommentsListCache = { items: AdminCommentDTO[]; total?: number; pendingCount?: number };
 type AdminCommentEntriesCache = { items: AdminCommentEntrySummaryDTO[]; total?: number };
 
 const LIST_PREFIX = "/api/v1/admin/comments";
@@ -70,19 +70,41 @@ function invalidateSummaryAndOverview(): void {
   invalidateCache("/api/v1/admin/analytics/overview");
 }
 
+function adjustPendingCount(
+  prev: AdminCommentsListCache,
+  delta: number | undefined,
+): { pendingCount?: number } {
+  if (prev.pendingCount === undefined) return {};
+  if (delta === undefined) return {};
+  return { pendingCount: Math.max(0, prev.pendingCount + delta) };
+}
+
 function applyStatusToListCache(affected: ReadonlySet<number>, status: CommentStatus): void {
   patchCommentListCache((prev, key) => {
     const queryStatus = getCacheQueryStatus(key);
+    let pendingDelta = 0;
+    let sawAllAffected = true;
+    let matchedCount = 0;
+    for (const item of prev.items) {
+      if (!affected.has(item.id)) continue;
+      matchedCount += 1;
+      if (item.status === "pending" && status !== "pending") pendingDelta -= 1;
+      else if (item.status !== "pending" && status === "pending") pendingDelta += 1;
+    }
+    if (matchedCount < affected.size) sawAllAffected = false;
+    const nextPending = adjustPendingCount(prev, sawAllAffected ? pendingDelta : undefined);
     if (queryStatus && queryStatus !== status) {
       const items = prev.items.filter((item) => !affected.has(item.id));
       const removed = prev.items.length - items.length;
       return {
         items,
         ...(prev.total !== undefined ? { total: Math.max(0, prev.total - removed) } : {}),
+        ...nextPending,
       };
     }
     return {
       ...(prev.total !== undefined ? { total: prev.total } : {}),
+      ...nextPending,
       items: prev.items.map((item) => (affected.has(item.id) ? { ...item, status } : item)),
     };
   });
@@ -90,15 +112,27 @@ function applyStatusToListCache(affected: ReadonlySet<number>, status: CommentSt
 
 function applyDeleteToListCache(affected: ReadonlySet<number>, fallbackRemoved: number): void {
   patchCommentListCache((prev) => {
+    let pendingDelta = 0;
+    let matchedCount = 0;
+    for (const item of prev.items) {
+      if (!affected.has(item.id)) continue;
+      matchedCount += 1;
+      if (item.status === "pending") pendingDelta -= 1;
+    }
     const items = prev.items
       .filter((item) => !affected.has(item.id))
       .map((item) =>
         item.parentId !== null && affected.has(item.parentId) ? { ...item, parentId: null } : item,
       );
     const removed = fallbackRemoved || prev.items.length - items.length;
+    const nextPending = adjustPendingCount(
+      prev,
+      matchedCount === affected.size ? pendingDelta : undefined,
+    );
     return {
       items,
       ...(prev.total !== undefined ? { total: Math.max(0, prev.total - removed) } : {}),
+      ...nextPending,
     };
   });
 }
@@ -138,6 +172,7 @@ export const commentsApi = {
     );
     patchCommentListCache((prev) => ({
       ...(prev.total !== undefined ? { total: prev.total } : {}),
+      ...(prev.pendingCount !== undefined ? { pendingCount: prev.pendingCount } : {}),
       items: prev.items.map((item) =>
         item.id === id
           ? {
