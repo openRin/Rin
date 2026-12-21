@@ -5,14 +5,14 @@ import { readSetting, SETTING_KEYS } from "@openrin/core";
 import { RENDER_VERSION } from "@openrin/markdown/edge";
 import { Router, resolveMirrorBucket, resolveTaskQueue, type ServerEnv } from "@openrin/server";
 import { requirePermission } from "@openrin/server/auth";
-import { setCacheScope, skipD1Bookmark } from "@openrin/server/cache-scope";
+import { skipD1Bookmark } from "@openrin/server/d1-session";
 import { AppError } from "@openrin/server/errors";
 import { createBackgroundJob } from "@openrin/server/task-manager";
 import {
   createInitialMirrorJob,
   invalidateMirrorStatusCache,
+  readLatestMirrorJob,
   readMirrorStatusSnapshot,
-  writeMirrorSyncProgress,
 } from "../mirror/storage.ts";
 import { finishMirrorTaskIfLive } from "../mirror/task-job-sync.ts";
 import { DEPLOY_NONCE_HEADER, DEPLOY_NONCE_KEY } from "../mirror/types.ts";
@@ -38,7 +38,6 @@ export function createPublicMirrorRoutes() {
   const app = new Router<ServerEnv>();
 
   app.post("/deploy-refresh", async (c) => {
-    setCacheScope(c, "none");
     skipD1Bookmark(c);
 
     const rawNonce = c.req.header(DEPLOY_NONCE_HEADER)?.trim() ?? "";
@@ -101,13 +100,12 @@ export function createPublicMirrorRoutes() {
 
     const origin = c.env.SITE_ORIGIN?.trim() || new URL(c.req.url).origin;
     const job = createInitialMirrorJob();
-    await writeMirrorSyncProgress(mirror.bucket, job).catch(() => {});
     const taskData = {
       origin,
       pathname: "/api/v1/mirror/deploy-refresh",
       method: "POST",
-      cacheScopeHeader: "full",
-      tier: "full",
+      scope: "full" as const,
+      tier: "full" as const,
       trackProgress: true,
       startedAt: job.startedAt,
     };
@@ -169,12 +167,13 @@ export function createAdminMirrorRoutes(getMirrorSync: () => MirrorSyncHandler |
       } satisfies MirrorStatusDTO);
     }
 
-    const [snapshot, staleEntryCount] = await Promise.all([
+    const [snapshot, staleEntryCount, latestJob] = await Promise.all([
       readMirrorStatusSnapshot(mirror.bucket, {
         prefix: mirror.bindingName,
         bypassCache: true,
       }),
       readStaleEntryCount(c.env.DB),
+      readLatestMirrorJob(c.env.DB),
     ]);
     return c.json({
       bound: true,
@@ -183,7 +182,7 @@ export function createAdminMirrorRoutes(getMirrorSync: () => MirrorSyncHandler |
       pageCount: snapshot.pageCount,
       epoch: snapshot.epoch,
       siteOrigin,
-      job: snapshot.job,
+      job: latestJob,
       needsRebuild: snapshot.needsRebuild,
       dirtyUpdatedAt: snapshot.dirtyUpdatedAt,
       staleEntryCount,
@@ -191,7 +190,6 @@ export function createAdminMirrorRoutes(getMirrorSync: () => MirrorSyncHandler |
   });
 
   app.post("/sync", requirePermission("site:manage"), async (c) => {
-    setCacheScope(c, "none");
     const mirror = resolveMirrorBucket(c.env);
     const onMirrorSync = getMirrorSync();
     if (!mirror || !onMirrorSync) {
@@ -202,6 +200,7 @@ export function createAdminMirrorRoutes(getMirrorSync: () => MirrorSyncHandler |
     invalidateMirrorStatusCache(mirror.bucket);
     try {
       const result = await onMirrorSync(origin, c.env, { background });
+      if (result.accepted === true) c.header("X-Rin-Task-Queued", "1");
       return c.json(result, result.accepted === true ? 202 : 200);
     } finally {
       invalidateMirrorStatusCache(mirror.bucket);

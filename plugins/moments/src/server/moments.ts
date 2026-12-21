@@ -26,7 +26,6 @@ import type { MarkdownPluginHooks } from "@openrin/markdown/edge";
 import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
 import { requireAuth } from "@openrin/server/auth";
-import { cacheScopeMiddleware, setCacheScope } from "@openrin/server/cache-scope";
 import { AppError, validateJson } from "@openrin/server/errors";
 import { parseIdParam, parsePagination } from "@openrin/server/utils";
 import { fetchMomentsPageFast } from "./fast-reader.ts";
@@ -74,8 +73,6 @@ export function createMomentsRoutes(
   getMarkdownHooks?: () => MarkdownPluginHooks | undefined,
 ) {
   const app = new Router<ServerEnv>();
-  app.use("*", cacheScopeMiddleware("moments"));
-
   app.get("/", async (c) => {
     const { limit, offset } = parsePagination(c, { defaultLimit: 20, maxLimit: 50 });
     const locale = (normalizeLocaleTag(c.req.query("locale")) ?? undefined) as
@@ -213,7 +210,6 @@ export function createMomentsRoutes(
       const input = c.req.valid<InferOutput<typeof BatchMomentsSchema>>("json");
       const uniqueIds = [...new Set(input.ids)];
       if (uniqueIds.length === 0) {
-        setCacheScope(c, "none");
         return c.json({
           ok: true,
           action: input.action,
@@ -264,7 +260,6 @@ export function createMomentsRoutes(
           if (!msg.includes("no such table")) throw err;
         }
       } else {
-        setCacheScope(c, "none");
       }
 
       return c.json({
@@ -327,7 +322,6 @@ export function createMomentsRoutes(
         nextMediaJson === existing.media_json &&
         translationsUnchanged
       ) {
-        setCacheScope(c, "none");
         return c.json({ ok: true, cacheEpoch: 0 });
       }
       const nowIso = new Date().toISOString();

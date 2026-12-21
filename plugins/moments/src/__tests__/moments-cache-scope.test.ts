@@ -67,7 +67,6 @@ describe("moments cache_epoch gating and public Cache-Control", () => {
       body: JSON.stringify({ ids: [9999], action: "delete" }),
     });
     expect(emptyBatch.status).toBe(200);
-    expect(emptyBatch.headers.get("X-Rin-Cache-Scope")).toBe("none");
     expect(((await emptyBatch.json()) as { cacheEpoch: number }).cacheEpoch).toBe(0);
     expect(readEpoch()).toBe(1);
 
@@ -93,7 +92,6 @@ describe("moments cache_epoch gating and public Cache-Control", () => {
       body: JSON.stringify({ contentMd: "Hello moment", media: [] }),
     });
     expect(noopPatch.status).toBe(200);
-    expect(noopPatch.headers.get("X-Rin-Cache-Scope")).toBe("none");
     expect(((await noopPatch.json()) as { cacheEpoch: number }).cacheEpoch).toBe(0);
     expect(readEpoch()).toBe(2);
   });

@@ -12,7 +12,6 @@ import { queryAll, sql } from "@openrin/db";
 import { type MarkdownPluginHooks, RENDER_VERSION } from "@openrin/markdown/edge";
 import type { ServerEnv } from "@openrin/server";
 import { resolveTaskQueue } from "@openrin/server/bindings";
-import { setCacheScope } from "@openrin/server/cache-scope";
 import { AppError, validationErrorResponse } from "@openrin/server/errors";
 import { createBackgroundJob, finishJob } from "@openrin/server/task-manager";
 import { enqueueTask } from "@openrin/server/task-queue";
@@ -163,7 +162,6 @@ export function createStaleRendersRouter(
             .bind(targetVersion, user.id)
             .first<{ cnt?: number }>();
       const total = Number(countRow?.cnt ?? 0);
-      setCacheScope(c, "none");
       if (total <= 0) {
         return c.json({
           queued: false,
@@ -235,7 +233,6 @@ export function createStaleRendersRouter(
       }
     }
 
-    setCacheScope(c, result.processed > 0 && result.hasPublishedChange ? "full" : "none");
     const payload: RerenderStaleEntriesResponse = {
       processed: result.processed,
       failed: result.failed,

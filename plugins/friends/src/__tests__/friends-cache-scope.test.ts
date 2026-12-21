@@ -60,7 +60,6 @@ describe("friends admin cache_epoch & cache scope gating", () => {
       }),
     });
     expect(pendingRes.status).toBe(201);
-    expect(pendingRes.headers.get("X-Rin-Cache-Scope")).toBe("none");
     const pending = (await pendingRes.json()) as { friend: { id: number }; cacheEpoch: number };
     expect(pending.cacheEpoch).toBe(0);
     expect(readEpoch()).toBe(1);
@@ -72,7 +71,6 @@ describe("friends admin cache_epoch & cache scope gating", () => {
       body: JSON.stringify({ name: "Pending Renamed" }),
     });
     expect(patchPending.status).toBe(200);
-    expect(patchPending.headers.get("X-Rin-Cache-Scope")).toBe("none");
     expect(((await patchPending.json()) as { cacheEpoch: number }).cacheEpoch).toBe(0);
     expect(readEpoch()).toBe(1);
 
@@ -96,7 +94,6 @@ describe("friends admin cache_epoch & cache scope gating", () => {
       body: JSON.stringify({ ids: [pending.friend.id], action: "reject" }),
     });
     expect(batchReject.status).toBe(200);
-    expect(batchReject.headers.get("X-Rin-Cache-Scope")).toBe("none");
     expect(((await batchReject.json()) as { cacheEpoch: number }).cacheEpoch).toBe(0);
     expect(readEpoch()).toBe(1);
 
@@ -107,7 +104,6 @@ describe("friends admin cache_epoch & cache scope gating", () => {
       body: JSON.stringify({ ids: [pending.friend.id], action: "approve" }),
     });
     expect(batchApprove.status).toBe(200);
-    expect(batchApprove.headers.get("X-Rin-Cache-Scope")).toBe("friends");
     expect(((await batchApprove.json()) as { cacheEpoch: number }).cacheEpoch).toBe(2);
     expect(readEpoch()).toBe(2);
 
@@ -118,13 +114,11 @@ describe("friends admin cache_epoch & cache scope gating", () => {
       body: JSON.stringify({ ids: [pending.friend.id], action: "reject" }),
     });
     expect(batchUnapprove.status).toBe(200);
-    expect(batchUnapprove.headers.get("X-Rin-Cache-Scope")).toBe("friends");
     expect(readEpoch()).toBe(3);
 
     // Delete rejected friend -> no bump
     const delRes = await req(`/v1/admin/friends/${pending.friend.id}`, { method: "DELETE" });
     expect(delRes.status).toBe(200);
-    expect(delRes.headers.get("X-Rin-Cache-Scope")).toBe("none");
     expect(readEpoch()).toBe(3);
   });
 });

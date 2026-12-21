@@ -65,6 +65,7 @@ export const r2MirrorServerPlugin = defineServerPlugin({
         db: D1Database;
         env: RinEnv;
         origin: string;
+        activeJobs?: readonly BackgroundJobDTO[];
         notices: CacheNoticeDTO[];
       };
       const { collectMirrorCacheNotices } = await import("./server/cache-notices.ts");
@@ -72,6 +73,7 @@ export const r2MirrorServerPlugin = defineServerPlugin({
         db: payload.db,
         env: payload.env,
         origin: payload.origin,
+        activeJobs: payload.activeJobs,
         notices: payload.notices,
       });
     });

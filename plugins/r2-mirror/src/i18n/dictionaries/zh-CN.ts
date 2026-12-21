@@ -3,7 +3,6 @@ export const r2MirrorAdmin = {
     mirrorRebuildNow: "立即刷新静态缓存",
     mirrorTaskFull: "全量刷新静态缓存",
     mirrorTaskEntryHot: "即时刷新文章与首页缓存",
-    mirrorTaskEntryTail: "合并刷新归档与订阅缓存",
     mirrorTaskPlugin: "刷新插件静态缓存",
     mirrorNoticeInitTitle: "R2 静态缓存正在初始化",
     mirrorNoticeInitDesc: "首次构建完成前，经 R2 Mirror 托管的公开页面可能会暂时返回 404。",

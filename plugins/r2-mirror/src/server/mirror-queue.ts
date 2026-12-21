@@ -3,21 +3,15 @@ import type { RinEnv } from "@openrin/server";
 import { getJobById, markJobRunning } from "@openrin/server/task-manager";
 import type { BackgroundTaskJobEnvelope } from "@openrin/server/task-queue";
 import { finishMirrorTaskIfLive } from "../mirror/task-job-sync.ts";
-import {
-  classifyMirrorMutation,
-  dispatchMirrorSyncChunked,
-  isNoOpMirrorHint,
-  type MirrorMutationHint,
-  parseCacheScopeHeader,
-} from "./mirror.ts";
+import { dispatchMirrorSyncChunked, type MirrorMutationHint } from "./mirror.ts";
 
 export interface MirrorSyncTaskData {
   origin?: string;
   pathname?: string;
   method?: string;
-  cacheScopeHeader?: string | null;
-  parsedBody?: Record<string, unknown> | null;
-  entryIds?: number[];
+  scope?: "full" | "deps";
+  paths?: string[];
+  structuralTables?: string[];
   tier?: "hot" | "tail" | "full";
   d1Bookmark?: string;
   trackProgress?: boolean;
@@ -26,7 +20,6 @@ export interface MirrorSyncTaskData {
   offset?: number;
   chunkIndex?: number;
   totalChunks?: number;
-  paths?: string[];
   prevHashes?: Record<string, string>;
   totalPaths?: number;
   initialOffset?: number;
@@ -49,14 +42,12 @@ interface TrackedJobRef {
 async function resolveLiveTaskEnvelope(
   db: D1Database | undefined,
   envJob: BackgroundTaskJobEnvelope | undefined,
-): Promise<{ skip: boolean; jobId?: string; generation?: number; metaEntryIds?: number[] }> {
+): Promise<{ skip: boolean; jobId?: string; generation?: number; metaPaths?: string[] }> {
   if (!envJob?.id || !db) {
     return { skip: false, jobId: envJob?.id, generation: envJob?.generation };
   }
   const existing = await getJobById(db, envJob.id);
-  if (!existing) {
-    return { skip: false };
-  }
+  if (!existing) return { skip: false };
   if (
     existing.status === "cancelled" ||
     existing.status === "completed" ||
@@ -68,15 +59,13 @@ async function resolveLiveTaskEnvelope(
     return { skip: true };
   }
   await markJobRunning(db, existing.id);
-  const rawIds = Array.isArray(existing.meta?.entryIds) ? existing.meta.entryIds : undefined;
-  const metaEntryIds = rawIds
-    ?.map((n) => Number(n))
-    .filter((n) => Number.isSafeInteger(n) && n > 0);
+  const rawPaths = Array.isArray(existing.meta?.paths) ? existing.meta.paths : undefined;
+  const metaPaths = rawPaths?.filter((p): p is string => typeof p === "string" && Boolean(p));
   return {
     skip: false,
     jobId: existing.id,
     generation: existing.generation,
-    ...(metaEntryIds?.length ? { metaEntryIds } : {}),
+    ...(metaPaths?.length ? { metaPaths } : {}),
   };
 }
 
@@ -103,11 +92,12 @@ export async function processMirrorSyncMessages(
   mirrorSyncMessages: Array<Message<unknown>>,
   env: RinEnv,
 ): Promise<void> {
-  const deduped = new Map<
+  const depsByOrigin = new Map<
     string,
     {
       origin: string;
-      hint: MirrorMutationHint;
+      paths: Set<string>;
+      structuralTables: Set<string>;
       d1Bookmark?: string;
       trackProgress?: boolean;
       startedAt?: string;
@@ -143,25 +133,14 @@ export async function processMirrorSyncMessages(
       continue;
     }
 
-    const parsedHeader = parseCacheScopeHeader(data.cacheScopeHeader ?? null);
-    let hint =
-      parsedHeader ??
-      classifyMirrorMutation(
-        data.pathname ?? "/api",
-        data.method ?? "POST",
-        data.parsedBody ?? null,
-      );
-    const combinedIds = [
-      ...(Array.isArray(data.entryIds) ? data.entryIds : []),
-      ...(liveTask.metaEntryIds ?? []),
-    ].filter((id) => Number.isSafeInteger(id) && id > 0);
-    if (combinedIds.length > 0 && (hint.scope === "entry" || hint.scope === "comment")) {
-      hint = { ...hint, entryIds: [...new Set(combinedIds)] };
-    }
-    if (data.tier) {
-      hint = { ...hint, tier: data.tier };
-    }
-    if (isNoOpMirrorHint(hint)) {
+    const isFull =
+      data.scope === "full" || data.tier === "full" || Boolean(data.structuralTables?.length);
+    const paths = [
+      ...(Array.isArray(data.paths) ? data.paths : []),
+      ...(liveTask.metaPaths ?? []),
+    ].filter(Boolean);
+
+    if (!isFull && paths.length === 0) {
       if (liveTask.jobId) {
         await finishMirrorTaskIfLive(env.DB, liveTask.jobId, liveTask.generation, "completed");
       }
@@ -174,7 +153,7 @@ export async function processMirrorSyncMessages(
       allLiveJobs.push({ id: liveTask.jobId, generation: liveTask.generation });
     }
 
-    if (hint.scope === "full") {
+    if (isFull) {
       hasFull = true;
       fullOrigin = origin;
       if (data.d1Bookmark) fullBookmark = data.d1Bookmark;
@@ -184,15 +163,13 @@ export async function processMirrorSyncMessages(
         fullTaskJobId = liveTask.jobId;
         fullTaskGeneration = liveTask.generation;
       }
+      continue;
     }
-    const normalizedIds = hint.entryIds?.length
-      ? [...new Set(hint.entryIds)].sort((a, b) => a - b)
-      : hint.entryId
-        ? [hint.entryId]
-        : [];
-    const key = `${origin}|${hint.scope}|${hint.tier ?? ""}|${hint.pluginId ?? ""}|${normalizedIds.join(",")}`;
-    const existing = deduped.get(key);
+
+    const existing = depsByOrigin.get(origin);
     if (existing) {
+      for (const p of paths) existing.paths.add(p);
+      for (const st of data.structuralTables ?? []) existing.structuralTables.add(st);
       if (data.d1Bookmark) existing.d1Bookmark = data.d1Bookmark;
       if (data.trackProgress) existing.trackProgress = true;
       if (data.startedAt) existing.startedAt = data.startedAt;
@@ -208,9 +185,10 @@ export async function processMirrorSyncMessages(
       }
       existing.msgs.push(msg);
     } else {
-      deduped.set(key, {
+      depsByOrigin.set(origin, {
         origin,
-        hint,
+        paths: new Set(paths),
+        structuralTables: new Set(data.structuralTables ?? []),
         d1Bookmark: data.d1Bookmark,
         trackProgress: data.trackProgress,
         startedAt: data.startedAt,
@@ -242,17 +220,26 @@ export async function processMirrorSyncMessages(
     } catch (err) {
       console.error("[queue] mirror:sync full failed:", err);
       if (isFinalQueueAttempt(unsettledMessages)) {
-        const errMsg = err instanceof Error ? err.message : String(err);
-        await finishTrackedJobs(env.DB, allLiveJobs, "failed", errMsg);
+        await finishTrackedJobs(
+          env.DB,
+          allLiveJobs,
+          "failed",
+          err instanceof Error ? err.message : String(err),
+        );
       }
       for (const msg of unsettledMessages) msg.retry();
     }
     return;
   }
 
-  for (const group of deduped.values()) {
+  for (const group of depsByOrigin.values()) {
+    const hint: MirrorMutationHint = {
+      scope: "deps",
+      paths: [...group.paths],
+      ...(group.structuralTables.size > 0 ? { structuralTables: [...group.structuralTables] } : {}),
+    };
     try {
-      await dispatchMirrorSyncChunked(env, group.origin, group.hint, {
+      await dispatchMirrorSyncChunked(env, group.origin, hint, {
         d1Bookmark: group.d1Bookmark,
         trackProgress: group.trackProgress,
         startedAt: group.startedAt,
@@ -262,13 +249,17 @@ export async function processMirrorSyncMessages(
       await finishTrackedJobs(env.DB, group.absorbedJobs, "completed");
       for (const msg of group.msgs) msg.ack();
     } catch (err) {
-      console.error("[queue] mirror:sync failed:", err);
+      console.error("[queue] mirror:sync deps failed:", err);
       if (isFinalQueueAttempt(group.msgs)) {
-        const errMsg = err instanceof Error ? err.message : String(err);
         const failedJobs = group.taskJobId
           ? [{ id: group.taskJobId, generation: group.taskGeneration }, ...group.absorbedJobs]
           : group.absorbedJobs;
-        await finishTrackedJobs(env.DB, failedJobs, "failed", errMsg);
+        await finishTrackedJobs(
+          env.DB,
+          failedJobs,
+          "failed",
+          err instanceof Error ? err.message : String(err),
+        );
       }
       for (const msg of group.msgs) msg.retry();
     }

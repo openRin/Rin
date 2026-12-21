@@ -262,7 +262,6 @@ describe("revisions store & routes unit tests", () => {
       { method: "POST" },
     );
     expect(draftRestoreRes.status).toBe(200);
-    expect(draftRestoreRes.headers.get("X-Rin-Cache-Scope")).toBe("none");
     expect(((await draftRestoreRes.json()) as RestoreRevisionResponseDTO).cacheEpoch).toBe(0);
     const epochAfter = (
       sqlite.prepare("SELECT value_json FROM site_settings WHERE key = 'cache.epoch'").get() as {

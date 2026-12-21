@@ -6,7 +6,7 @@ import type { InferOutput } from "@openrin/contracts";
 import { Router } from "@openrin/contracts/router";
 import { parseLockedEnvIds } from "@openrin/core";
 import type { ServerEnv } from "@openrin/server";
-import { setCacheScope, skipD1Bookmark } from "@openrin/server/cache-scope";
+import { skipD1Bookmark } from "@openrin/server/d1-session";
 import {
   AppError,
   handleAppError,
@@ -211,7 +211,6 @@ export function createPublicAnalyticsRoutes(getVisitSink?: AnalyticsVisitSinkPro
     rateLimit({ scope: "analytics:visit", limit: 120, windowSec: 60 }),
     validateJson(RecordVisitSchema, "analytics.invalidVisitPayload"),
     async (c) => {
-      setCacheScope(c, "none");
       skipD1Bookmark(c);
       const db = c.get("rawDb");
       const timing = c.get("timing");

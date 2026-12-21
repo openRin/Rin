@@ -11,16 +11,28 @@ export async function collectMirrorCacheNotices(input: {
   db: D1Database;
   env: RinEnv;
   origin: string;
+  activeJobs?: readonly BackgroundJobDTO[];
   notices: CacheNoticeDTO[];
 }): Promise<void> {
   const mirror = resolveMirrorBucket(input.env);
   if (!mirror) return;
 
-  const [snapshot, siteInitialized, activeFull, activeTail] = await Promise.all([
-    readMirrorStatusSnapshot(mirror.bucket, { prefix: mirror.bindingName, bypassCache: true }),
+  const providedActive = input.activeJobs;
+  const [activeFull, activeTail] = providedActive
+    ? [
+        providedActive.find((j) => j.dedupeKey === "mirror:full") ?? null,
+        providedActive.find((j) => j.dedupeKey === "mirror:tail") ?? null,
+      ]
+    : await Promise.all([
+        findActiveJobByDedupeKey(input.db, "mirror:full"),
+        findActiveJobByDedupeKey(input.db, "mirror:tail"),
+      ]);
+  const [snapshot, siteInitialized] = await Promise.all([
+    readMirrorStatusSnapshot(mirror.bucket, {
+      prefix: mirror.bindingName,
+      bypassCache: !activeFull,
+    }),
     readSetting<boolean>(input.db, SETTING_KEYS.SITE_INITIALIZED, false),
-    findActiveJobByDedupeKey(input.db, "mirror:full"),
-    findActiveJobByDedupeKey(input.db, "mirror:tail"),
   ]);
 
   if (!snapshot.initialized) {
@@ -119,31 +131,24 @@ export async function handleMirrorRunNow(input: {
   if (!queue) return false;
   const meta = input.job.meta ?? {};
   const isFull = input.job.dedupeKey === "mirror:full" || meta.scope === "full";
-  const rawIds = Array.isArray(meta.entryIds) ? meta.entryIds : [];
-  const entryIds = rawIds.map((n) => Number(n)).filter((n) => Number.isSafeInteger(n) && n > 0);
-  const data = isFull
-    ? {
-        origin: input.origin,
-        pathname: "/api/v1/admin/mirror/sync",
-        method: "POST",
-        cacheScopeHeader: "full",
-        tier: "full",
-        trackProgress: true,
-      }
-    : entryIds.length > 0
+  const rawPaths = Array.isArray(meta.paths) ? meta.paths : [];
+  const paths = rawPaths.filter((p): p is string => typeof p === "string" && Boolean(p));
+  const data =
+    !isFull && paths.length > 0
       ? {
           origin: input.origin,
-          pathname: "/api/v1/admin/entries",
-          method: "PUT",
-          cacheScopeHeader: `entry:${entryIds.join(",")}`,
-          entryIds,
-          tier: "tail",
+          pathname: "/api/v1/admin/mirror/sync",
+          method: "POST",
+          scope: "deps" as const,
+          paths,
         }
       : {
           origin: input.origin,
-          pathname: "/api/v1/admin/plugins",
+          pathname: "/api/v1/admin/mirror/sync",
           method: "POST",
-          cacheScopeHeader: typeof meta.pluginId === "string" ? `plugin:${meta.pluginId}` : "full",
+          scope: "full" as const,
+          tier: "full" as const,
+          trackProgress: true,
         };
   await queue.binding.send({
     type: "mirror:sync",

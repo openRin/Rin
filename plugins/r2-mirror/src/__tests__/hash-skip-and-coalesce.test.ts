@@ -84,6 +84,8 @@ describe("r2-mirror hash-skip, failure accuracy, category filter & coalescing", 
     expect(skipped).toEqual({
       status: "unchanged",
       key: "post/same/index.html",
+      pathname: "/post/same",
+      deps: [],
       hash: expectedHash,
     });
     expect(putCalls).toHaveLength(0);
@@ -221,7 +223,12 @@ describe("r2-mirror hash-skip, failure accuracy, category filter & coalescing", 
     spies.push(fetchSpy, ssrSpy, metaSpy);
 
     const mockDb = {
-      prepare: () => ({ bind: () => ({ all: async () => ({ results: [] }) }) }),
+      prepare: () => ({
+        bind: () => ({
+          all: async () => ({ results: [] }),
+          run: async () => ({ success: true, meta: { changes: 0 } }),
+        }),
+      }),
       batch: async () => [{ results: [] }, { results: [] }],
     } as unknown as D1Database;
     const env = {
@@ -349,7 +356,7 @@ describe("r2-mirror hash-skip, failure accuracy, category filter & coalescing", 
     expect(fallbackPlan!.pathsToWrite.some((p) => p.includes("/categories/"))).toBe(false);
   });
 
-  test("handleMirrorQueueBatch coalesces multiple compiled entryIds into tiered hot and tail mirror:sync messages", async () => {
+  test("handleMirrorQueueBatch skips dispatch when queue result has no provenance tags", async () => {
     const sent: unknown[] = [];
     const { bucket } = createMemoryBucket();
     const env = {
@@ -369,42 +376,14 @@ describe("r2-mirror hash-skip, failure accuracy, category filter & coalescing", 
           ack() {},
           retry() {},
         },
-        {
-          body: { type: "entries:compile-translation", data: { entryId: 5 } },
-          ack() {},
-          retry() {},
-        },
-        {
-          body: { type: "entries:compile-translation", data: { entryId: 12 } },
-          ack() {},
-          retry() {},
-        },
       ],
     } as unknown as MessageBatch<unknown>;
 
-    await handleMirrorQueueBatch(batch, env, async () => ({ invalidated: true }));
-    expect(sent).toHaveLength(2);
-    expect(sent[0]).toEqual({
-      type: "mirror:sync",
-      data: {
-        origin: "https://blog.example",
-        pathname: "/api/v1/admin/entries",
-        method: "PUT",
-        cacheScopeHeader: "entry:5,12",
-        entryIds: [5, 12],
-        tier: "hot",
-      },
-    });
-    expect(sent[1]).toEqual({
-      type: "mirror:sync",
-      data: {
-        origin: "https://blog.example",
-        pathname: "/api/v1/admin/entries",
-        method: "PUT",
-        cacheScopeHeader: "entry:5,12",
-        entryIds: [5, 12],
-        tier: "tail",
-      },
-    });
+    await handleMirrorQueueBatch(batch, env, async () => ({
+      invalidated: true,
+      mutatedTags: [],
+      structuralTables: [],
+    }));
+    expect(sent).toHaveLength(0);
   });
 });

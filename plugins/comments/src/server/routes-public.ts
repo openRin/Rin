@@ -18,7 +18,6 @@ import type {
 } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
 import { resolveTaskQueue } from "@openrin/server/bindings";
-import { resourceCacheScope, setCacheScope } from "@openrin/server/cache-scope";
 import { AppError, validateJson } from "@openrin/server/errors";
 import { checkRateLimit, rateLimit } from "@openrin/server/rate-limit";
 import { safeJsonParse } from "@openrin/server/utils";
@@ -295,8 +294,6 @@ export function createPublicCommentsRoutes(
         .catch(() => {});
 
       if (emitPromise) await emitPromise;
-      const scope = status === "approved" ? resourceCacheScope("comment", row.entry_id) : "none";
-      setCacheScope(c, scope);
       return c.json({ comment: dto }, 201);
     },
   );

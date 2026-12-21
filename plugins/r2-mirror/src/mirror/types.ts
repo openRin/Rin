@@ -3,7 +3,6 @@ import type { RinEnv } from "@openrin/server";
 
 export const MANIFEST_KEY = "_rin_mirror_manifest.json";
 export const SUMMARY_KEY = "_rin_mirror_summary.json";
-export const PROGRESS_KEY = "_rin_mirror_progress.json";
 export const MIRROR_DIRTY_KEY = "_rin_mirror_dirty.json";
 export const DEPLOY_NONCE_KEY = "_rin_mirror_deploy_nonce.json";
 export const ASSETS_HASH_KEY = "_rin_mirror_assets_hash.json";
@@ -55,13 +54,24 @@ export interface MirrorSyncResult {
 }
 
 export interface MirrorMutationHint {
-  scope: "none" | "entry" | "comment" | "moments" | "friends" | "plugin" | "embed" | "full";
+  scope:
+    | "none"
+    | "entry"
+    | "comment"
+    | "moments"
+    | "friends"
+    | "plugin"
+    | "embed"
+    | "full"
+    | "deps";
   tier?: "hot" | "tail" | "full";
   entryId?: number;
   entryIds?: number[];
   pluginId?: string;
   embedType?: string;
   embedKey?: string;
+  paths?: string[];
+  structuralTables?: string[];
 }
 
 export interface MirrorManifest {

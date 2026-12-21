@@ -14,7 +14,6 @@ import {
   buildCorePaths,
   buildMomentsPaths,
   entryToLocalizedPaths,
-  isNoOpMirrorHint,
   MOMENTS_PAGE_SIZE,
   publicPathToR2Key,
 } from "./paths.ts";
@@ -183,12 +182,39 @@ export async function prepareMirrorPlan(
   options?: { entriesChunkSize?: number; entryTagsChunkSize?: number },
 ): Promise<PreparedMirrorPlan | null> {
   const mirror = resolveMirrorBucket(env);
-  if (!mirror || isNoOpMirrorHint(hint)) return null;
+  if (!mirror || hint.scope === "none") return null;
 
   const db = resolveMirrorDb(env.DB, d1Bookmark);
   const manifest = hint.scope === "full" ? null : await readMirrorManifest(mirror.bucket);
 
-  if (hint.scope === "full" || !manifest) {
+  if (hint.scope === "deps" && manifest && !hint.structuralTables?.length) {
+    const uniquePaths = [...new Set((hint.paths ?? []).filter(Boolean))];
+    if (uniquePaths.length === 0) return null;
+    const [site, cacheRow] = await Promise.all([
+      fetchSiteContextFast(db),
+      prepareR2CacheStatement(db)
+        .first<{ value_json?: string }>()
+        .catch(() => null),
+    ]);
+    const r2Cache = cacheRow?.value_json
+      ? normalizeR2CacheConfig(safeJsonParse<unknown>(cacheRow.value_json, DEFAULT_R2_CACHE_CONFIG))
+      : DEFAULT_R2_CACHE_CONFIG;
+    return {
+      scope: "deps",
+      epoch: site.cacheEpoch,
+      pathsToWrite: uniquePaths,
+      keysToDelete: [],
+      baseKeys: manifest.keys,
+      entryKeys: manifest.entryKeys,
+      ...(manifest.entryTags ? { entryTags: manifest.entryTags } : {}),
+      ...(manifest.pluginKeys ? { pluginKeys: manifest.pluginKeys } : {}),
+      ...(manifest.hashes ? { prevHashes: manifest.hashes } : {}),
+      preloadedSite: site,
+      r2Cache,
+    };
+  }
+
+  if (hint.scope === "full" || hint.scope === "deps" || !manifest) {
     const [prev, site] = await Promise.all([
       hint.scope === "full" ? readMirrorManifest(mirror.bucket) : Promise.resolve(null),
       fetchSiteContextFast(db),
@@ -390,9 +416,10 @@ export async function prepareMirrorPlan(
       else keysToDelete.add(publicPathToR2Key(p));
     }
   } else if (hint.scope === "plugin") {
+    const pluginId = hint.pluginId?.trim();
+    if (!pluginId && !hint.embedType) return null;
     const cacheRes = await prepareR2CacheStatement(db).all();
     r2Cache = parseR2CacheFromSettingResult(cacheRes);
-    const pluginId = hint.pluginId?.trim();
     if (pluginId) {
       const pluginPaths = await loadPluginMirrorPaths(env, db, site, pluginId);
       if (pluginPaths === null) {

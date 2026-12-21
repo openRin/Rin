@@ -100,7 +100,6 @@ describe("importer RBAC, cache_epoch gating, and zip-native zero-copy bounds", (
       execCtx,
     );
     expect(draftRes.status).toBe(200);
-    expect(draftRes.headers.get("X-Rin-Cache-Scope")).toBe("none");
     expect(readEpoch()).toBe(1);
 
     const pubRes = await app.fetch(
@@ -120,7 +119,6 @@ describe("importer RBAC, cache_epoch gating, and zip-native zero-copy bounds", (
       execCtx,
     );
     expect(pubRes.status).toBe(200);
-    expect(pubRes.headers.get("X-Rin-Cache-Scope")).toBe("full");
     expect(readEpoch()).toBe(2);
   });
 

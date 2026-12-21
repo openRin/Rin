@@ -8,7 +8,6 @@ import type {
 } from "@openrin/blog-core/contracts";
 import { RENDER_VERSION } from "@openrin/markdown/edge";
 import { createApiApp, type RinEnv } from "@openrin/server";
-import { CACHE_SCOPE_HEADER } from "@openrin/server/cache-scope";
 import { createSqliteD1Mock } from "../../../../tests/server/d1-mock.ts";
 import { TEST_BUILTIN_PLUGINS } from "../../../../tests/server/test-plugins.ts";
 import { createEntryRoutes } from "../server/entries.ts";
@@ -184,7 +183,6 @@ describe("stale-renders backend endpoints", () => {
       body: JSON.stringify({ batchSize: 10 }),
     });
     expect(authorRes.status).toBe(200);
-    expect(authorRes.headers.get(CACHE_SCOPE_HEADER)).toBe("full");
     const authorBody = (await authorRes.json()) as RerenderStaleEntriesResponse;
     expect(authorBody).toMatchObject({
       processed: 1,
@@ -264,7 +262,6 @@ describe("stale-renders backend endpoints", () => {
       headers: { Authorization: `Bearer ${adminToken}` },
     });
     expect(idleRes.status).toBe(200);
-    expect(idleRes.headers.get(CACHE_SCOPE_HEADER)).toBe("none");
     const idleBody = (await idleRes.json()) as RerenderStaleEntriesResponse;
     expect(idleBody).toMatchObject({
       processed: 0,

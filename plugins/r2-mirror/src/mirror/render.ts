@@ -5,6 +5,7 @@ import {
   type R2CacheConfig,
 } from "@openrin/contracts";
 import type { RinEnv } from "@openrin/server";
+import type { PageInputDepsEntry } from "@openrin/server/input-provenance";
 import { FEED_OR_META_PATH_RE, publicPathToR2Key } from "./paths.ts";
 import { putR2WithRetry } from "./r2-retry.ts";
 import { readMirrorR2CacheConfig, resolveMirrorDb } from "./storage.ts";
@@ -16,6 +17,8 @@ const HASH_TEXT_ENCODER = new TextEncoder();
 export interface RenderPathResult {
   status: "written" | "unchanged" | "failed";
   key: string;
+  pathname: string;
+  deps: string[];
   hash?: string;
   httpStatus?: number;
   error?: string;
@@ -26,6 +29,7 @@ export interface RenderBatchResult {
   unchangedKeys: string[];
   failedKeys: string[];
   hashes: Record<string, string>;
+  depEntries: PageInputDepsEntry[];
 }
 
 export async function computeMirrorContentHash(
@@ -104,7 +108,8 @@ export async function renderPathToR2Detailed(
     headers: d1Bookmark ? { Cookie: `rin_d1_bm=${d1Bookmark}` } : undefined,
   });
   const isMeta = FEED_OR_META_PATH_RE.test(pathname);
-  const siteOpts = preloadedSite ? { preloadedSite } : undefined;
+  const deps = new Set<string>();
+  const siteOpts = preloadedSite ? { preloadedSite, traceDeps: deps } : { traceDeps: deps };
   let res: Response;
   try {
     const webHost = await import("@openrin/web-host");
@@ -115,6 +120,8 @@ export async function renderPathToR2Detailed(
     return {
       status: "failed",
       key,
+      pathname,
+      deps: [...deps],
       error: err instanceof Error ? err.message : String(err),
     };
   }
@@ -123,6 +130,8 @@ export async function renderPathToR2Detailed(
     return {
       status: "failed",
       key,
+      pathname,
+      deps: [...deps],
       httpStatus: res.status,
       error: `HTTP ${res.status} for ${pathname}`,
     };
@@ -144,10 +153,10 @@ export async function renderPathToR2Detailed(
         : resolveHtmlCacheControl(cfg.html);
   const hash = await computeMirrorContentHash(contentType, cacheControl, bytes);
   if (prevHash && prevHash === hash) {
-    return { status: "unchanged", key, hash };
+    return { status: "unchanged", key, pathname, deps: [...deps], hash };
   }
   await putR2WithRetry(bucket, key, bytes, { httpMetadata: { contentType, cacheControl } });
-  return { status: "written", key, hash };
+  return { status: "written", key, pathname, deps: [...deps], hash };
 }
 
 export async function renderPathToR2(
@@ -184,7 +193,7 @@ export async function renderBatchToR2Detailed(
   onProgress?: (completed: number, total: number) => void | Promise<void>,
 ): Promise<RenderBatchResult> {
   if (paths.length === 0) {
-    return { writtenKeys: [], unchangedKeys: [], failedKeys: [], hashes: {} };
+    return { writtenKeys: [], unchangedKeys: [], failedKeys: [], hashes: {}, depEntries: [] };
   }
   const db = resolveMirrorDb(env.DB, d1Bookmark);
   const { fetchSiteContextWithConfig } = await import("@openrin/web-host");
@@ -221,19 +230,22 @@ export async function renderBatchToR2Detailed(
   const unchangedKeys: string[] = [];
   const failedKeys: string[] = [];
   const hashes: Record<string, string> = {};
+  const depEntries: PageInputDepsEntry[] = [];
   for (const res of results) {
     if (!res) continue;
     if (res.status === "written") {
       writtenKeys.push(res.key);
       if (res.hash) hashes[res.key] = res.hash;
+      if (res.deps.length > 0) depEntries.push({ path: res.pathname, tags: res.deps });
     } else if (res.status === "unchanged") {
       unchangedKeys.push(res.key);
       if (res.hash) hashes[res.key] = res.hash;
+      if (res.deps.length > 0) depEntries.push({ path: res.pathname, tags: res.deps });
     } else {
       failedKeys.push(res.key);
     }
   }
-  return { writtenKeys, unchangedKeys, failedKeys, hashes };
+  return { writtenKeys, unchangedKeys, failedKeys, hashes, depEntries };
 }
 
 export async function renderBatchToR2(

@@ -2,7 +2,6 @@ import { canManageEntry } from "@openrin/blog-core";
 import { Router } from "@openrin/contracts/router";
 import type { ServerEnv } from "@openrin/server";
 import { requireAuth } from "@openrin/server/auth";
-import { setCacheScope } from "@openrin/server/cache-scope";
 import { AppError, resolveRequestLocaleFromContext } from "@openrin/server/errors";
 import { enqueueTask } from "@openrin/server/task-queue";
 import { parseIdParam } from "@openrin/server/utils";
@@ -49,7 +48,6 @@ export function createAiSummaryRoutes(): Router<ServerEnv> {
 
     if (!override) {
       await enqueueTask(c.env, { type: "ai-summary", data: { entryId: id, locale } });
-      setCacheScope(c, "none");
       return c.json({ ok: true, queued: true });
     }
 
@@ -62,7 +60,6 @@ export function createAiSummaryRoutes(): Router<ServerEnv> {
       c.env,
     );
 
-    setCacheScope(c, "none");
     return c.json({
       ok: res.ok,
       queued: false,

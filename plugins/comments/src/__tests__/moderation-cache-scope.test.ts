@@ -5,7 +5,6 @@ import { resolve } from "node:path";
 import { registerBlogPermissions } from "@openrin/blog-core/rbac";
 import { Router } from "@openrin/contracts/router";
 import type { ServerEnv } from "@openrin/server";
-import { getCacheScope } from "@openrin/server/cache-scope";
 import { createSqliteD1Mock } from "../../../../tests/server/d1-mock.ts";
 import { createAdminCommentsRoutes } from "../server/routes-admin.ts";
 
@@ -81,7 +80,6 @@ describe("comments moderation cache scope and epoch skip", () => {
       execCtx,
     );
     expect(patchRes.status).toBe(200);
-    expect(getCacheScope(patchRes.headers)).toBe("none");
     expect(readEpoch()).toBe(5);
 
     const delRes = await app.fetch(
@@ -90,7 +88,6 @@ describe("comments moderation cache scope and epoch skip", () => {
       execCtx,
     );
     expect(delRes.status).toBe(200);
-    expect(getCacheScope(delRes.headers)).toBe("none");
     expect(readEpoch()).toBe(5);
   });
 
@@ -116,7 +113,6 @@ describe("comments moderation cache scope and epoch skip", () => {
       execCtx,
     );
     expect(emptyRes.status).toBe(200);
-    expect(getCacheScope(emptyRes.headers)).toBe("none");
     expect(await emptyRes.json()).toMatchObject({ ok: true, affectedCount: 0, cacheEpoch: 0 });
     expect(readEpoch()).toBe(5);
 
@@ -131,7 +127,6 @@ describe("comments moderation cache scope and epoch skip", () => {
       execCtx,
     );
     expect(rejectNonPublicRes.status).toBe(200);
-    expect(getCacheScope(rejectNonPublicRes.headers)).toBe("none");
     expect(await rejectNonPublicRes.json()).toMatchObject({
       ok: true,
       affectedCount: 2,
@@ -150,7 +145,6 @@ describe("comments moderation cache scope and epoch skip", () => {
       execCtx,
     );
     expect(approveAlreadyRes.status).toBe(200);
-    expect(getCacheScope(approveAlreadyRes.headers)).toBe("none");
     expect(await approveAlreadyRes.json()).toMatchObject({
       ok: true,
       affectedCount: 1,
@@ -169,7 +163,6 @@ describe("comments moderation cache scope and epoch skip", () => {
       execCtx,
     );
     expect(deleteNonPublicRes.status).toBe(200);
-    expect(getCacheScope(deleteNonPublicRes.headers)).toBe("none");
     expect(await deleteNonPublicRes.json()).toMatchObject({
       ok: true,
       affectedCount: 2,
@@ -199,11 +192,10 @@ describe("comments moderation cache scope and epoch skip", () => {
       execCtx,
     );
     expect(approveRes.status).toBe(200);
-    expect(getCacheScope(approveRes.headers)).toBe("comment:1");
     expect(await approveRes.json()).toMatchObject({ ok: true, affectedCount: 2, cacheEpoch: 6 });
     expect(readEpoch()).toBe(6);
 
-    // Reject [20 (approved, entry 1)] -> bumps epoch and scopes comment:1
+    // Reject [20 (approved, entry 1)] -> bumps epoch
     const rejectRes = await app.fetch(
       new Request("https://blog.example/batch", {
         method: "POST",
@@ -214,11 +206,10 @@ describe("comments moderation cache scope and epoch skip", () => {
       execCtx,
     );
     expect(rejectRes.status).toBe(200);
-    expect(getCacheScope(rejectRes.headers)).toBe("comment:1");
     expect(await rejectRes.json()).toMatchObject({ ok: true, affectedCount: 1, cacheEpoch: 7 });
     expect(readEpoch()).toBe(7);
 
-    // Delete [20 (rejected, entry 1), 21 (approved, entry 2)] -> only entry 2 changed public output
+    // Delete [20 (rejected, entry 1), 21 (approved, entry 2)] -> bumps epoch
     const deleteRes = await app.fetch(
       new Request("https://blog.example/batch", {
         method: "POST",
@@ -229,7 +220,6 @@ describe("comments moderation cache scope and epoch skip", () => {
       execCtx,
     );
     expect(deleteRes.status).toBe(200);
-    expect(getCacheScope(deleteRes.headers)).toBe("comment:2");
     expect(await deleteRes.json()).toMatchObject({ ok: true, affectedCount: 2, cacheEpoch: 8 });
     expect(readEpoch()).toBe(8);
   });
@@ -247,7 +237,6 @@ describe("comments moderation cache scope and epoch skip", () => {
       execCtx,
     );
     expect(pendingRes.status).toBe(201);
-    expect(getCacheScope(pendingRes.headers)).toBe("none");
     expect(await pendingRes.json()).toMatchObject({ cacheEpoch: 0 });
     expect(readEpoch()).toBe(5);
 
@@ -261,7 +250,6 @@ describe("comments moderation cache scope and epoch skip", () => {
       execCtx,
     );
     expect(rejectedRes.status).toBe(201);
-    expect(getCacheScope(rejectedRes.headers)).toBe("none");
     expect(await rejectedRes.json()).toMatchObject({ cacheEpoch: 0 });
     expect(readEpoch()).toBe(5);
 
@@ -275,7 +263,6 @@ describe("comments moderation cache scope and epoch skip", () => {
       execCtx,
     );
     expect(approvedRes.status).toBe(201);
-    expect(getCacheScope(approvedRes.headers)).toBe("comment:1");
     expect(await approvedRes.json()).toMatchObject({ cacheEpoch: 6 });
     expect(readEpoch()).toBe(6);
   });

@@ -9,7 +9,6 @@ import {
 } from "@openrin/core";
 import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
-import { resourceCacheScope, setCacheScope } from "@openrin/server/cache-scope";
 import { AppError, validateJson } from "@openrin/server/errors";
 import { requireTaskQueue } from "@openrin/server/task-queue";
 import {
@@ -253,15 +252,6 @@ export function registerEntryCreateRoute(
       }
     }
 
-    const deferStaticSync =
-      compileTasks.length > 0 &&
-      createdStatus === "published" &&
-      Boolean(c.env.SITE_ORIGIN?.trim());
-    setCacheScope(
-      c,
-      createdStatus === "published" ? resourceCacheScope("entry", createdId) : "none",
-      { deferStaticSync },
-    );
     return c.json(
       {
         id: createdId,

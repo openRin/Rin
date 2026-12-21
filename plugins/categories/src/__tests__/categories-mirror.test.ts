@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { SETTING_KEYS } from "@openrin/core";
 import type { RinEnv } from "@openrin/server";
 import { createSqliteD1Mock } from "../../../../tests/server/d1-mock.ts";
-import { buildCorePaths, classifyMirrorMutation } from "../../../r2-mirror/src/mirror/paths.ts";
+import { buildCorePaths } from "../../../r2-mirror/src/mirror/paths.ts";
 import { prepareMirrorPlan } from "../../../r2-mirror/src/mirror/plan.ts";
 import { CATEGORIES_MIGRATIONS } from "../migrations.ts";
 
@@ -123,13 +123,6 @@ describe("@openrin/plugin-categories R2 mirror integration", () => {
   });
 
   test("includes categories cleanly in full and incremental mirror plans when enabled", async () => {
-    expect(classifyMirrorMutation("/api/v1/admin/categories", "POST", null)).toEqual({
-      scope: "full",
-    });
-    expect(classifyMirrorMutation("/api/v1/admin/categories/5", "DELETE", null)).toEqual({
-      scope: "full",
-    });
-
     const enabledPaths = buildCorePaths(["en", "zh-CN"], "en", 1, 10, { categories: true });
     expect(enabledPaths).toContain("/categories");
     expect(enabledPaths).toContain("/zh-cn/categories");

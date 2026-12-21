@@ -143,7 +143,6 @@ describe("@openrin/plugin-categories API", () => {
       sortOrder: 1,
     });
     expect(techRes.status).toBe(201);
-    expect(techRes.headers.get("X-Rin-Cache-Scope")).toBe("full");
     const { category: tech } = (await techRes.json()) as { category: CategoryDTO };
 
     // Duplicate slug rejected with 409
@@ -185,14 +184,12 @@ describe("@openrin/plugin-categories API", () => {
     });
     expect(descCycleRes.status).toBe(400);
 
-    // Valid update sets X-Rin-Cache-Scope: full
     const updateRes = await req(`/v1/admin/categories/${fe.id}`, {
       method: "PUT",
       headers: authHeaders,
       body: JSON.stringify({ description: "Web UI engineering" }),
     });
     expect(updateRes.status).toBe(200);
-    expect(updateRes.headers.get("X-Rin-Cache-Scope")).toBe("full");
 
     // 5. Assign posts to tech, fe, vue, plus an unpublished draft in vue
     const createPost = async (slug: string, status: "published" | "draft", categoryId: number) => {
@@ -278,7 +275,6 @@ describe("@openrin/plugin-categories API", () => {
       headers: authHeaders,
     });
     expect(delRes.status).toBe(200);
-    expect(delRes.headers.get("X-Rin-Cache-Scope")).toBe("full");
 
     const pFeAfter = (await (
       await req(`/v1/admin/entries/${pFe.id}`, { headers: authHeaders })

@@ -3,7 +3,6 @@ export const r2MirrorAdmin = {
     mirrorRebuildNow: "Refresh Static Cache",
     mirrorTaskFull: "Refresh full static cache",
     mirrorTaskEntryHot: "Refresh article & home cache",
-    mirrorTaskEntryTail: "Refresh archive & feed cache",
     mirrorTaskPlugin: "Refresh plugin static cache",
     mirrorNoticeInitTitle: "R2 static cache is initializing",
     mirrorNoticeInitDesc:

@@ -14,7 +14,6 @@ import {
   ensureMirrorZoneRules,
   normalizeExtraWorkerRoutes,
 } from "../deploy/sync-r2-mirror.ts";
-import { parseCacheScopeHeader } from "../mirror/paths.ts";
 import { prepareMirrorPlan } from "../mirror/plan.ts";
 import * as chunkedMod from "../mirror/sync-chunked.ts";
 import { MANIFEST_KEY, type MirrorManifest } from "../mirror/types.ts";
@@ -255,35 +254,7 @@ describe("plugin workerRoutes normalization and Cloudflare rules", () => {
   });
 });
 
-describe("plugin mirror cache scope and planning", () => {
-  test("parseCacheScopeHeader validates plugin:<id> strictly", () => {
-    expect(parseCacheScopeHeader("plugin:friend-circle")).toEqual({
-      scope: "plugin",
-      pluginId: "friend-circle",
-    });
-    expect(parseCacheScopeHeader("  plugin:a1  ")).toEqual({
-      scope: "plugin",
-      pluginId: "a1",
-    });
-    expect(parseCacheScopeHeader("plugin:my-plugin-2")).toEqual({
-      scope: "plugin",
-      pluginId: "my-plugin-2",
-    });
-
-    for (const bad of [
-      "plugin:",
-      "plugin:a",
-      "plugin:-bad",
-      "plugin:UPPER",
-      "plugin:bad_id",
-      "plugin:../escape",
-      "plugin: friend-circle",
-      `plugin:${"a".repeat(50)}`,
-    ]) {
-      expect(parseCacheScopeHeader(bad)).toBeNull();
-    }
-  });
-
+describe("plugin mirror planning and queue dedup", () => {
   test("prepareMirrorPlan collects plugin mirror paths in full sync and prunes stale keys", async () => {
     const collectSpy = spyOn(webHostMod, "collectPluginMirrorPaths").mockResolvedValue([
       "/circle",
@@ -353,7 +324,7 @@ describe("plugin mirror cache scope and planning", () => {
     });
   });
 
-  test("handleMirrorAfterApiMutation enqueues plugin scope and queue dedup keeps distinct plugins separate", async () => {
+  test("handleMirrorAfterApiMutation enqueues affected paths and queue dedup merges distinct deps messages", async () => {
     const sent: unknown[] = [];
     const env = {
       ...createMirrorEnv(),
@@ -372,18 +343,20 @@ describe("plugin mirror cache scope and planning", () => {
       pathname: "/api/v1/plugins/friend-circle/sync",
       method: "POST",
       origin: "https://blog.example.com",
-      cacheScopeHeader: "plugin:friend-circle",
+      mutatedTags: ["table:friend_circle_items"],
+      affectedPaths: ["/circle"],
+      overflow: false,
+      structuralTables: [],
       parsedBody: null,
       response: new Response("{}", { status: 200 }),
     });
     expect(res.status).toBe(200);
     expect(sent).toHaveLength(1);
-    expect((sent[0] as { type: string; data: { cacheScopeHeader: string } }).type).toBe(
-      "mirror:sync",
-    );
-    expect((sent[0] as { data: { cacheScopeHeader: string } }).data.cacheScopeHeader).toBe(
-      "plugin:friend-circle",
-    );
+    expect((sent[0] as { type: string }).type).toBe("mirror:sync");
+    expect((sent[0] as { data: { scope: string; paths: string[] } }).data).toMatchObject({
+      scope: "deps",
+      paths: ["/circle"],
+    });
 
     const dispatchSpy = spyOn(chunkedMod, "dispatchMirrorSyncChunked").mockResolvedValue({
       queued: false,
@@ -393,15 +366,16 @@ describe("plugin mirror cache scope and planning", () => {
     spies.push(dispatchSpy);
 
     const acked: string[] = [];
-    const mkMsg = (id: string, pluginId: string) =>
+    const mkMsg = (id: string, path: string) =>
       ({
         body: {
           type: "mirror:sync",
           data: {
             origin: "https://blog.example.com",
-            pathname: `/api/v1/plugins/${pluginId}`,
+            pathname: `/api/v1/plugins/${id}`,
             method: "POST",
-            cacheScopeHeader: `plugin:${pluginId}`,
+            scope: "deps",
+            paths: [path],
           },
         },
         ack: () => acked.push(id),
@@ -409,15 +383,15 @@ describe("plugin mirror cache scope and planning", () => {
       }) as unknown as Message<unknown>;
 
     await processMirrorSyncMessages(
-      [mkMsg("1", "plugin-alpha"), mkMsg("2", "plugin-beta"), mkMsg("3", "plugin-alpha")],
+      [mkMsg("1", "/circle"), mkMsg("2", "/other"), mkMsg("3", "/circle")],
       env,
     );
-    expect(dispatchSpy).toHaveBeenCalledTimes(2);
-    expect(dispatchSpy.mock.calls.map((c) => c[2])).toEqual([
-      { scope: "plugin", pluginId: "plugin-alpha" },
-      { scope: "plugin", pluginId: "plugin-beta" },
-    ]);
-    expect(acked).toEqual(["1", "3", "2"]);
+    expect(dispatchSpy).toHaveBeenCalledTimes(1);
+    expect(dispatchSpy.mock.calls[0]?.[2]).toEqual({
+      scope: "deps",
+      paths: ["/circle", "/other"],
+    });
+    expect(acked).toEqual(["1", "2", "3"]);
   });
 
   test("loadPluginMirrorPaths failure preserves plugin pages instead of pruning and missing manifest skips incremental rebuild", async () => {

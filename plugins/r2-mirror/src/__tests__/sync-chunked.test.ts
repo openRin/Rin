@@ -26,7 +26,6 @@ import {
   mirrorJobChunkPrefix,
   mirrorJobFinalizeLockKey,
   mirrorJobPlanKey,
-  PROGRESS_KEY,
   resolveMirrorBatchSize,
   SUMMARY_KEY,
 } from "../mirror/types.ts";
@@ -180,7 +179,7 @@ describe("r2-mirror parallel fan-out chunked sync", () => {
           await bucket.put(key, `<html>${p}</html>`);
           writtenKeys.push(key);
         }
-        return { writtenKeys, unchangedKeys: [], failedKeys: [], hashes: {} };
+        return { writtenKeys, unchangedKeys: [], failedKeys: [], hashes: {}, depEntries: [] };
       },
     );
     const finalizeSpy = spyOn(finalizeMod, "processMirrorFinalize");
@@ -272,20 +271,6 @@ describe("r2-mirror parallel fan-out chunked sync", () => {
     // Dirty marker cleared
     expect(stored.has(MIRROR_DIRTY_KEY)).toBe(false);
 
-    // Progress marked completed with accurate counts
-    const progress = JSON.parse(stored.get(PROGRESS_KEY)!) as {
-      status: string;
-      total: number;
-      completed: number;
-      written: number;
-      deleted: number;
-    };
-    expect(progress.status).toBe("completed");
-    expect(progress.total).toBe(15);
-    expect(progress.completed).toBe(15);
-    expect(progress.written).toBe(15);
-    expect(progress.deleted).toBe(2);
-
     // All temporary job artifacts (plan, lock, chunk receipts) cleaned up
     expect(stored.has(planKey)).toBe(false);
     expect(stored.has(mirrorJobFinalizeLockKey(jobId))).toBe(false);
@@ -327,7 +312,7 @@ describe("r2-mirror parallel fan-out chunked sync", () => {
           await bucket.put(key, `<html>${p}</html>`);
           writtenKeys.push(key);
         }
-        return { writtenKeys, unchangedKeys: [], failedKeys: [], hashes: {} };
+        return { writtenKeys, unchangedKeys: [], failedKeys: [], hashes: {}, depEntries: [] };
       },
     );
     spies.push(renderSpy);
@@ -401,6 +386,7 @@ describe("r2-mirror parallel fan-out chunked sync", () => {
       unchangedKeys: [],
       failedKeys: [],
       hashes: {},
+      depEntries: [],
     });
     spies.push(renderSpy);
 
@@ -542,10 +528,19 @@ describe("r2-mirror parallel fan-out chunked sync", () => {
     expect(written).toEqual(["index.html", "post/hello/index.html", "sitemap.xml"]);
     expect(siteSpy).toHaveBeenCalledTimes(1);
     expect(ssrSpy).toHaveBeenCalledTimes(2);
-    expect(ssrSpy.mock.calls[0]?.[3]).toEqual({ preloadedSite: fakeSite });
-    expect(ssrSpy.mock.calls[1]?.[3]).toEqual({ preloadedSite: fakeSite });
+    expect(ssrSpy.mock.calls[0]?.[3]).toMatchObject({
+      preloadedSite: fakeSite,
+      traceDeps: expect.any(Set),
+    });
+    expect(ssrSpy.mock.calls[1]?.[3]).toMatchObject({
+      preloadedSite: fakeSite,
+      traceDeps: expect.any(Set),
+    });
     expect(metaSpy).toHaveBeenCalledTimes(1);
-    expect(metaSpy.mock.calls[0]?.[3]).toEqual({ preloadedSite: fakeSite });
+    expect(metaSpy.mock.calls[0]?.[3]).toMatchObject({
+      preloadedSite: fakeSite,
+      traceDeps: expect.any(Set),
+    });
     expect(stored.has("index.html")).toBe(true);
     expect(stored.has("sitemap.xml")).toBe(true);
   });
@@ -574,6 +569,7 @@ describe("r2-mirror parallel fan-out chunked sync", () => {
         unchangedKeys: [],
         failedKeys: [],
         hashes: {},
+        depEntries: [],
       });
       spies.push(planSpy, r2CfgSpy, renderSpy);
 
@@ -693,7 +689,7 @@ describe("r2-mirror parallel fan-out chunked sync", () => {
 
     // 1. Transient failure succeeds on retry
     {
-      const { env, stored } = createRealisticMockEnv();
+      const { env } = createRealisticMockEnv();
       let batchAttempts = 0;
       env.TASK_QUEUE = {
         send: async () => {},
@@ -716,8 +712,6 @@ describe("r2-mirror parallel fan-out chunked sync", () => {
       );
       expect(res.queued).toBe(true);
       expect(batchAttempts).toBe(2);
-      const progress = JSON.parse(stored.get(PROGRESS_KEY)!) as { status: string };
-      expect(progress.status).toBe("running");
       planSpy.mockRestore();
       r2CfgSpy.mockRestore();
     }
@@ -794,15 +788,6 @@ describe("r2-mirror parallel fan-out chunked sync", () => {
     expect(thrown).toBeInstanceOf(Error);
     expect((thrown as { status?: number }).status).toBe(502);
     expect((thrown as Error).message).toContain("Queue Storage Limit Exceeded");
-
-    const progress = JSON.parse(stored.get(PROGRESS_KEY)!) as {
-      status: string;
-      finishedAt: string | null;
-      error?: string;
-    };
-    expect(progress.status).toBe("failed");
-    expect(progress.finishedAt).toBeTruthy();
-    expect(progress.error).toContain("Queue Storage Limit Exceeded");
 
     const orphanPlans = [...stored.keys()].filter(
       (k) => k.startsWith("_rin_mirror_job_") && k.endsWith(".json"),
@@ -881,13 +866,6 @@ describe("r2-mirror parallel fan-out chunked sync", () => {
     expect(stored.has("post/deleted/index.html")).toBe(false);
     expect(stored.has("post/fail-existing/index.html")).toBe(true);
     expect(stored.has(MIRROR_DIRTY_KEY)).toBe(true);
-
-    const progress = JSON.parse(stored.get(PROGRESS_KEY)!) as {
-      status: string;
-      error?: string;
-    };
-    expect(progress.status).toBe("failed");
-    expect(progress.error).toContain("Failed to render 3 page(s)");
   });
 
   test("processMirrorFinalize preserves prior manifest keys for chunk failed keys on full sync (both via plan.prevKeys and fallback manifest)", async () => {
@@ -975,8 +953,6 @@ describe("r2-mirror parallel fan-out chunked sync", () => {
       expect(stored.has("post/deleted/index.html")).toBe(false);
       expect(stored.has("post/fail-chunk/index.html")).toBe(true);
       expect(stored.has(MIRROR_DIRTY_KEY)).toBe(true);
-      const progress = JSON.parse(stored.get(PROGRESS_KEY)!) as { status: string };
-      expect(progress.status).toBe("failed");
     }
 
     // 2. Without plan.prevKeys (fallback to existing R2 manifest)

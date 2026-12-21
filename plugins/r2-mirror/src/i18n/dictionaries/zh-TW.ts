@@ -3,7 +3,6 @@ export const r2MirrorAdmin = {
     mirrorRebuildNow: "立即重新整理靜態快取",
     mirrorTaskFull: "全量重新整理靜態快取",
     mirrorTaskEntryHot: "即時重新整理文章與首頁快取",
-    mirrorTaskEntryTail: "合併重新整理歸檔與訂閱快取",
     mirrorTaskPlugin: "重新整理外掛靜態快取",
     mirrorNoticeInitTitle: "R2 靜態快取正在初始化",
     mirrorNoticeInitDesc: "首次建置完成前，經由 R2 Mirror 託管的公開頁面可能會暫時回傳 404。",

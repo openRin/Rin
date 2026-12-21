@@ -96,7 +96,7 @@ function createMemoryR2(initial?: Record<string, string>) {
 }
 
 describe("r2-mirror unified task manager integration", () => {
-  test("tiered entry sync dispatches hot immediately and coalesces tail with delaySeconds", async () => {
+  test("affectedPaths dispatch coalesces deps mirror:sync messages via mirror:deps", async () => {
     const { sqlite, db } = createRealTestDb();
     const { bucket } = createMemoryR2({
       [MANIFEST_KEY]: JSON.stringify({
@@ -131,7 +131,10 @@ describe("r2-mirror unified task manager integration", () => {
       pathname: "/api/v1/admin/entries/1",
       method: "PUT",
       origin: "https://blog.example.com",
-      cacheScopeHeader: "entry:1",
+      mutatedTags: ["entry:1"],
+      affectedPaths: ["/post/alpha", "/zh-cn/post/alpha"],
+      overflow: false,
+      structuralTables: [],
       parsedBody: null,
       response: new Response("{}", { status: 200 }),
     });
@@ -141,36 +144,21 @@ describe("r2-mirror unified task manager integration", () => {
       pathname: "/api/v1/admin/entries/2",
       method: "PUT",
       origin: "https://blog.example.com",
-      cacheScopeHeader: "entry:2",
+      mutatedTags: ["entry:2"],
+      affectedPaths: ["/post/beta", "/zh-cn/post/beta"],
+      overflow: false,
+      structuralTables: [],
       parsedBody: null,
       response: new Response("{}", { status: 200 }),
     });
 
-    // Hot messages go out immediately (no delaySeconds); tail messages coalesce via mirror:tail
-    const hotMsgs = sent.filter(
-      (m) => (m.body as { data?: { tier?: string } }).data?.tier === "hot",
-    );
-    const tailMsgs = sent.filter(
-      (m) => (m.body as { data?: { tier?: string } }).data?.tier === "tail",
-    );
-    expect(hotMsgs).toHaveLength(2);
-    expect(hotMsgs[0]!.options?.delaySeconds).toBeUndefined();
-    expect(tailMsgs).toHaveLength(2);
-    expect(tailMsgs[0]!.options?.delaySeconds).toBe(20);
-
-    const activeTail = await findActiveJobByDedupeKey(db, "mirror:tail");
-    expect(activeTail).not.toBeNull();
-    expect(activeTail!.status).toBe("scheduled");
-    expect(activeTail!.generation).toBe(2);
-    expect(activeTail!.meta?.entryIds).toEqual([1, 2]);
-
-    // Hot mirror plan renders ONLY target post localized paths + localized home
-    const hotPlan = await prepareMirrorPlan(env, { scope: "entry", entryId: 1, tier: "hot" });
+    expect(sent.length).toBeGreaterThanOrEqual(2);
+    const hotPlan = await prepareMirrorPlan(env, {
+      scope: "deps",
+      paths: ["/post/alpha", "/zh-cn/post/alpha"],
+    });
     expect(hotPlan).not.toBeNull();
-    expect(hotPlan!.pathsToWrite).toEqual(["/post/alpha", "/zh-cn/post/alpha", "/", "/zh-cn/"]);
-    expect(hotPlan!.pathsToWrite.some((p) => p.includes("/archive") || p.includes("rss.xml"))).toBe(
-      false,
-    );
+    expect(hotPlan!.pathsToWrite).toEqual(["/post/alpha", "/zh-cn/post/alpha"]);
   });
 
   test("site-wide changes debounce mirror:full and handleMirrorRunNow dispatches immediately", async () => {
@@ -196,7 +184,10 @@ describe("r2-mirror unified task manager integration", () => {
       pathname: "/api/v1/admin/theme",
       method: "PATCH",
       origin: "https://blog.example.com",
-      cacheScopeHeader: "full",
+      mutatedTags: ["site:theme"],
+      affectedPaths: [],
+      overflow: true,
+      structuralTables: [],
       parsedBody: null,
       response: new Response("{}", { status: 200 }),
     });
@@ -304,7 +295,10 @@ describe("r2-mirror unified task manager integration", () => {
       pathname: "/api/v1/setup",
       method: "POST",
       origin: "https://blog.example.com",
-      cacheScopeHeader: null,
+      mutatedTags: [],
+      affectedPaths: [],
+      overflow: false,
+      structuralTables: [],
       parsedBody: null,
       response: new Response("{}", { status: 201 }),
     });
@@ -315,10 +309,17 @@ describe("r2-mirror unified task manager integration", () => {
     expect(setupJob?.status).toBe("queued");
   });
 
-  test("handleMirrorQueueBatch propagates generic plugin cacheScopes with debounced job", async () => {
-    const { db } = createRealTestDb();
+  test("handleMirrorQueueBatch propagates provenance mutatedTags via reverse index", async () => {
+    const { sqlite, db } = createRealTestDb();
+    sqlite.exec(`
+      INSERT INTO page_input_deps (tag, path) VALUES ('table:friend_circle_items', '/circle');
+    `);
     const { bucket } = createMemoryR2({
-      [MANIFEST_KEY]: JSON.stringify({ epoch: 1, keys: ["index.html"], entryKeys: {} }),
+      [MANIFEST_KEY]: JSON.stringify({
+        epoch: 1,
+        keys: ["index.html", "circle/index.html"],
+        entryKeys: {},
+      }),
     });
     const sent: Array<{ body: unknown; options?: { delaySeconds?: number } }> = [];
     const env = {
@@ -344,17 +345,14 @@ describe("r2-mirror unified task manager integration", () => {
 
     await handleMirrorQueueBatch(batch, env, async () => ({
       invalidated: true,
-      cacheScopes: ["plugin:friend-circle"],
+      mutatedTags: ["table:friend_circle_items"],
     }));
 
     expect(sent).toHaveLength(1);
-    expect(sent[0]!.options?.delaySeconds).toBe(15);
-    expect((sent[0]!.body as { data?: { cacheScopeHeader?: string } }).data?.cacheScopeHeader).toBe(
-      "plugin:friend-circle",
-    );
-    const pluginJob = await findActiveJobByDedupeKey(db, "mirror:plugin:friend-circle");
-    expect(pluginJob).not.toBeNull();
-    expect(pluginJob!.status).toBe("scheduled");
+    expect((sent[0]!.body as { data?: { scope?: string; paths?: string[] } }).data).toMatchObject({
+      scope: "deps",
+      paths: ["/circle"],
+    });
   });
 
   test("generation-guarded finalize does not overwrite a newer scheduled generation and hot tier preserves entryTags for tail", async () => {
@@ -459,20 +457,21 @@ describe("r2-mirror unified task manager integration", () => {
       },
     } as unknown as RinEnv;
 
-    for (const cacheScopeHeader of ["none", null] as const) {
-      await handleMirrorAfterApiMutation({
-        request: new Request("https://blog.example.com/api/v1/admin/notifications/channels/1", {
-          method: "PUT",
-        }),
-        env,
-        pathname: "/api/v1/admin/notifications/channels/1",
+    await handleMirrorAfterApiMutation({
+      request: new Request("https://blog.example.com/api/v1/admin/notifications/channels/1", {
         method: "PUT",
-        origin: "https://blog.example.com",
-        cacheScopeHeader,
-        parsedBody: { name: "Mail", config: { fromName: "Renamed" } },
-        response: new Response("{}", { status: 200 }),
-      });
-    }
+      }),
+      env,
+      pathname: "/api/v1/admin/notifications/channels/1",
+      method: "PUT",
+      origin: "https://blog.example.com",
+      mutatedTags: [],
+      affectedPaths: [],
+      overflow: false,
+      structuralTables: [],
+      parsedBody: { name: "Mail", config: { fromName: "Renamed" } },
+      response: new Response("{}", { status: 200 }),
+    });
     expect(sent).toHaveLength(0);
     expect(stored.has(MIRROR_DIRTY_KEY)).toBe(false);
 
@@ -504,7 +503,7 @@ describe("r2-mirror unified task manager integration", () => {
     expect(staleNotices[0]!.description).toBe("adminSettings.mirrorNoticeStaleDesc");
     expect(staleNotices[0]!.action?.label).toBe("adminSettings.mirrorRebuildNow");
 
-    // GET /status emits Cache-Control: private, no-store and POST /sync emits X-Rin-Cache-Scope: none
+    // GET /status emits Cache-Control: private, no-store
     const adminRoutes = createAdminMirrorRoutes(() => async () => ({
       ok: true,
       scope: "full",
@@ -539,6 +538,6 @@ describe("r2-mirror unified task manager integration", () => {
       new Request("https://blog.example.com/sync?background=1", { method: "POST" }),
     );
     expect(syncRes.status).toBe(202);
-    expect(syncRes.headers.get("X-Rin-Cache-Scope")).toBe("none");
+    expect(syncRes.headers.get("X-Rin-Task-Queued")).toBe("1");
   });
 });

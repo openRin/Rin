@@ -2,7 +2,7 @@ import { type InferOutput, v } from "@openrin/contracts";
 import type { Router } from "@openrin/contracts/router";
 import type { ServerEnv } from "@openrin/server";
 import { requireAnyPermission } from "@openrin/server/auth";
-import { setCacheScope, skipD1Bookmark } from "@openrin/server/cache-scope";
+import { skipD1Bookmark } from "@openrin/server/d1-session";
 import { validateJson } from "@openrin/server/errors";
 
 const EMBED_TYPE_RE = /^[a-z][a-z0-9_-]{0,31}$/;
@@ -62,7 +62,6 @@ export function registerEntryEmbedPreviewRoute(app: Router<ServerEnv>): void {
     requireAnyPermission(["entries:manage:own", "entries:manage:any"]),
     validateJson(PreviewEmbedsSchema, "entries.invalidPayload"),
     async (c) => {
-      setCacheScope(c, "none");
       skipD1Bookmark(c);
       c.header("Cache-Control", "no-store");
 
