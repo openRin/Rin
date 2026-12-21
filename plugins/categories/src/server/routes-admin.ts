@@ -14,7 +14,6 @@ import {
 import { prepInsert, prepUpdate, type TableRow } from "@openrin/db";
 import type { ServerEnv } from "@openrin/server";
 import { requirePermission } from "@openrin/server/auth";
-import { setCacheScope } from "@openrin/server/cache-scope";
 import { AppError, validateJson } from "@openrin/server/errors";
 import { parseIdParam } from "@openrin/server/utils";
 import { slugifyCategory, wouldCreateCycle } from "../lib/tree.ts";
@@ -105,7 +104,6 @@ export function createAdminCategoriesRoutes(): Router<ServerEnv> {
       const cacheEpoch = parseCacheEpochFromBatchResult(
         results[1] as D1Result<{ value_json?: string }>,
       );
-      setCacheScope(c, "full");
       return c.json({ category: toCategoryDto(row, 0), cacheEpoch }, 201);
     },
   );
@@ -177,7 +175,6 @@ export function createAdminCategoriesRoutes(): Router<ServerEnv> {
       const cacheEpoch = parseCacheEpochFromBatchResult(
         results[1] as D1Result<{ value_json?: string }>,
       );
-      setCacheScope(c, "full");
       return c.json({ category: toCategoryDto(updated), cacheEpoch });
     },
   );
@@ -208,7 +205,6 @@ export function createAdminCategoriesRoutes(): Router<ServerEnv> {
     const cacheEpoch = parseCacheEpochFromBatchResult(
       results[3] as D1Result<{ value_json?: string }>,
     );
-    setCacheScope(c, "full");
     return c.json({ ok: true, cacheEpoch });
   });
 

@@ -157,7 +157,6 @@ describe("friends fractional-indexing reorder & fast-reader ordering (#610)", ()
       body: JSON.stringify({ id: created[2], beforeId: null, afterId: created[0] }),
     });
     expect(reorderRes.status).toBe(200);
-    expect(reorderRes.headers.get("X-Rin-Cache-Scope")).toBe("friends");
     const reorderBody = (await reorderRes.json()) as {
       ok: boolean;
       rebalanced: boolean;

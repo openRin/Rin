@@ -1,4 +1,5 @@
 import { type RinEnv, resolveMirrorBucket } from "@openrin/server";
+import { deletePageInputDeps } from "@openrin/server/input-provenance";
 import { findActiveJobByDedupeKey } from "@openrin/server/task-manager";
 import { collectPurgeUrls } from "./paths.ts";
 import type { PreparedMirrorPlan } from "./plan.ts";
@@ -10,7 +11,6 @@ import {
   purgeCloudflareZoneUrls,
   readMirrorManifest,
   writeMirrorManifest,
-  writeMirrorSyncProgress,
 } from "./storage.ts";
 import { finishMirrorTaskIfLive, isMirrorTaskSuperseded } from "./task-job-sync.ts";
 import {
@@ -101,6 +101,12 @@ async function finalizeMirrorManifestAndCleanup(
   },
 ): Promise<{ deleted: number; purged: number; durationMs: number }> {
   await deleteR2KeysBulk(bucket, plan.keysToDelete);
+  if (env.DB && plan.keysToDelete.length > 0) {
+    const deletedPaths = plan.keysToDelete.map((k) =>
+      k === "index.html" ? "/" : k.endsWith("/index.html") ? `/${k.slice(0, -11)}` : `/${k}`,
+    );
+    await deletePageInputDeps(env.DB, deletedPaths);
+  }
   const prevKeys = await resolvePrevKeysForFailed(bucket, plan, outcome.failedKeys);
   const finalKeys = mergeMirrorKeys(
     plan.baseKeys,
@@ -143,26 +149,6 @@ async function finalizeMirrorManifestAndCleanup(
     await deleteR2KeysBulk(bucket, outcome.cleanupKeys).catch(() => {});
   }
   const durationMs = Math.max(0, Date.now() - Date.parse(outcome.startedAt));
-  if (outcome.trackProgress) {
-    const now = new Date().toISOString();
-    await writeMirrorSyncProgress(bucket, {
-      status: outcome.failedKeys.length > 0 ? "failed" : "completed",
-      total: plan.pathsToWrite.length,
-      completed: plan.pathsToWrite.length,
-      written: outcome.writtenKeys.length,
-      deleted: plan.keysToDelete.length,
-      purged,
-      startedAt: outcome.startedAt,
-      updatedAt: now,
-      finishedAt: now,
-      durationMs,
-      ...(outcome.failedKeys.length > 0
-        ? {
-            error: `Failed to render ${outcome.failedKeys.length} page(s): ${outcome.failedKeys.slice(0, 5).join(", ")}`,
-          }
-        : {}),
-    }).catch(() => {});
-  }
   if (outcome.taskJobId && env.DB) {
     const failedCount = outcome.failedKeys.length;
     await finishMirrorTaskIfLive(

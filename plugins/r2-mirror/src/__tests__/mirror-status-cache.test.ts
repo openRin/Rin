@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
-import type { MirrorStatusDTO, MirrorSyncJobDTO } from "@openrin/blog-core/contracts";
+import type { MirrorStatusDTO } from "@openrin/blog-core/contracts";
 import { RENDER_VERSION } from "@openrin/markdown/edge";
 import { Router, type ServerEnv } from "@openrin/server";
 import { createSqliteD1Mock } from "../../../../tests/server/d1-mock.ts";
@@ -11,13 +11,8 @@ import {
   MIRROR_STATUS_CACHE_TTL_MS,
   readMirrorStatusSnapshot,
 } from "../mirror/status-cache.ts";
-import {
-  clearMirrorDirty,
-  markMirrorDirty,
-  writeMirrorManifest,
-  writeMirrorSyncProgress,
-} from "../mirror/storage.ts";
-import { MANIFEST_KEY, MIRROR_DIRTY_KEY, PROGRESS_KEY, SUMMARY_KEY } from "../mirror/types.ts";
+import { clearMirrorDirty, markMirrorDirty, writeMirrorManifest } from "../mirror/storage.ts";
+import { MANIFEST_KEY, MIRROR_DIRTY_KEY, SUMMARY_KEY } from "../mirror/types.ts";
 import { createAdminMirrorRoutes } from "../server/routes.ts";
 import type { MirrorSyncHandler } from "../server/types.ts";
 
@@ -124,7 +119,6 @@ describe("r2-mirror status summary & isolate cache", () => {
       staleEntryCount: 0,
     });
     expect(getCalls).toContain(SUMMARY_KEY);
-    expect(getCalls).toContain(PROGRESS_KEY);
     expect(getCalls).toContain(MIRROR_DIRTY_KEY);
     expect(getCalls).not.toContain(MANIFEST_KEY);
   });
@@ -195,8 +189,8 @@ describe("r2-mirror status summary & isolate cache", () => {
     expect(getCalls).toContain(MANIFEST_KEY);
   });
 
-  test("caches idle status within TTL and invalidates on write, dirty, clear, progress, and POST /sync", async () => {
-    const { bucket, stored, getCalls } = createMockBucket();
+  test("caches idle status within TTL and invalidates on write, dirty, clear, and POST /sync", async () => {
+    const { bucket, getCalls } = createMockBucket();
     const baseTime = 1_700_000_000_000;
     await writeMirrorManifest(bucket, {
       epoch: 1,
@@ -251,48 +245,7 @@ describe("r2-mirror status summary & isolate cache", () => {
     expect(s5.needsRebuild).toBe(false);
     expect(s5.dirtyUpdatedAt).toBeNull();
 
-    // 6. writeMirrorSyncProgress invalidates cache; running job bypasses TTL cache
-    const runningJob: MirrorSyncJobDTO = {
-      status: "running",
-      total: 10,
-      completed: 3,
-      written: 3,
-      deleted: 0,
-      purged: 0,
-      startedAt: new Date(baseTime).toISOString(),
-      updatedAt: new Date(baseTime).toISOString(),
-      finishedAt: null,
-      durationMs: null,
-    };
-    await writeMirrorSyncProgress(bucket, runningJob);
-    getCalls.length = 0;
-    const s6 = await readMirrorStatusSnapshot(bucket, {
-      prefix: "SITE_BUCKET",
-      now: baseTime + 40,
-    });
-    expect(s6.job?.status).toBe("running");
-    expect(s6.job?.completed).toBe(3);
-    expect(getCalls.length).toBeGreaterThan(0);
-
-    // Subsequent poll while running MUST hit R2 again (not cached)
-    stored.set(PROGRESS_KEY, JSON.stringify({ ...runningJob, completed: 7, written: 7 }));
-    getCalls.length = 0;
-    const s7 = await readMirrorStatusSnapshot(bucket, {
-      prefix: "SITE_BUCKET",
-      now: baseTime + 41,
-    });
-    expect(s7.job?.completed).toBe(7);
-    expect(getCalls).toContain(PROGRESS_KEY);
-
-    // 7. Complete job and verify POST /sync invalidates cache
-    await writeMirrorSyncProgress(bucket, {
-      ...runningJob,
-      status: "completed",
-      completed: 10,
-      written: 10,
-      finishedAt: new Date(baseTime + 50).toISOString(),
-      durationMs: 50,
-    });
+    // 6. POST /sync invalidates cache
     const app = createStatusApp(async () => ({
       ok: true,
       scope: "full",

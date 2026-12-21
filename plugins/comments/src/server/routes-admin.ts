@@ -12,7 +12,6 @@ import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
 import { requirePermission } from "@openrin/server/auth";
 import { resolveTaskQueue } from "@openrin/server/bindings";
-import { resourceCacheScope, setCacheScope } from "@openrin/server/cache-scope";
 import { AppError, validateJson } from "@openrin/server/errors";
 import { parseIdParam, parseOptionalPagination } from "@openrin/server/utils";
 import { enqueueApprovedCommentNotifications } from "./comment-notifications.ts";
@@ -190,7 +189,6 @@ export function createAdminCommentsRoutes(emit?: PluginRuntimeContext["emit"]) {
       if (input.content !== undefined) {
         await syncCommentMediaRefs(emit, rawDb, updatedRow.id, [updatedRow.content]);
       }
-      setCacheScope(c, affectsPublic ? resourceCacheScope("comment", updatedRow.entry_id) : "none");
       return c.json({
         ok: true,
         status: updatedRow.status as CommentStatus,
@@ -248,12 +246,6 @@ export function createAdminCommentsRoutes(emit?: PluginRuntimeContext["emit"]) {
     if (extractedKeys.length > 0) {
       await syncCommentMediaRefs(emit, rawDb, id, [], "");
     }
-    setCacheScope(
-      c,
-      affectsPublic && deletedRow.entry_id
-        ? resourceCacheScope("comment", deletedRow.entry_id)
-        : "none",
-    );
     return c.json({
       ok: true,
       entryId: deletedRow.entry_id,

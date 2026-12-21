@@ -4,9 +4,9 @@ import {
   normalizeR2CacheConfig,
   type R2CacheConfig,
 } from "@openrin/contracts";
-import { readSetting, SETTING_KEYS } from "@openrin/core";
+import { isMissingTableError, readSetting, SETTING_KEYS } from "@openrin/core";
 import type { RinEnv } from "@openrin/server";
-import { isR2RateLimitError, putR2WithRetry } from "./r2-retry.ts";
+import { putR2WithRetry } from "./r2-retry.ts";
 import {
   invalidateMirrorStatusCache,
   readMirrorStatusSnapshot,
@@ -17,7 +17,6 @@ import {
   MIRROR_DIRTY_KEY,
   type MirrorDirtyMarker,
   type MirrorManifest,
-  PROGRESS_KEY,
 } from "./types.ts";
 
 export { invalidateMirrorStatusCache, readMirrorStatusSnapshot, writeMirrorSummary };
@@ -180,67 +179,57 @@ export function createInitialMirrorJob(): MirrorSyncJobDTO {
   };
 }
 
-export async function writeMirrorSyncProgress(
-  bucket: R2Bucket,
-  job: MirrorSyncJobDTO,
-): Promise<void> {
-  await putR2WithRetry(bucket, PROGRESS_KEY, JSON.stringify(job), {
-    httpMetadata: { contentType: "application/json", cacheControl: "no-store" },
-  });
-  invalidateMirrorStatusCache(bucket);
-}
-
-const PROGRESS_THROTTLE_MS = 900;
-
-export async function writeMirrorSyncProgressIfAdvancing(
-  bucket: R2Bucket,
-  next: MirrorSyncJobDTO,
-): Promise<void> {
-  const existingObj = await bucket.get(PROGRESS_KEY).catch(() => null);
-  let etag: string | undefined;
-  if (existingObj) {
-    etag = typeof existingObj.etag === "string" && existingObj.etag ? existingObj.etag : undefined;
-    try {
-      const existing = JSON.parse(await existingObj.text()) as Partial<MirrorSyncJobDTO>;
-      const existingStart =
-        typeof existing.startedAt === "string" ? Date.parse(existing.startedAt) : Number.NaN;
-      const nextStart = Date.parse(next.startedAt);
-      if (
-        Number.isFinite(existingStart) &&
-        Number.isFinite(nextStart) &&
-        existingStart > nextStart
-      ) {
-        return;
-      }
-      if (existing.startedAt === next.startedAt) {
-        if (existing.status && existing.status !== "running") return;
-        if (typeof existing.completed === "number" && existing.completed >= next.completed) return;
-        if (
-          existing.status === "running" &&
-          next.status === "running" &&
-          next.completed < next.total &&
-          typeof existing.updatedAt === "string" &&
-          Date.now() - Date.parse(existing.updatedAt) < PROGRESS_THROTTLE_MS
-        ) {
-          return;
-        }
-      }
-    } catch {
-      // Malformed progress payload can be overwritten safely
-    }
-  }
+export async function readLatestMirrorJob(
+  db: D1Database | undefined,
+): Promise<MirrorSyncJobDTO | null> {
+  if (!db) return null;
   try {
-    await bucket.put(PROGRESS_KEY, JSON.stringify(next), {
-      httpMetadata: { contentType: "application/json", cacheControl: "no-store" },
-      ...(etag ? { onlyIf: { etagMatches: etag } } : {}),
-    });
-  } catch (err) {
-    if (next.status === "running" && isR2RateLimitError(err)) {
-      return;
+    const row = await db
+      .prepare(
+        "SELECT status, total, completed, meta_json, last_error, started_at, finished_at, created_at, updated_at FROM background_jobs WHERE type = 'mirror:sync' ORDER BY updated_at DESC LIMIT 1",
+      )
+      .first<{
+        status: string;
+        total: number;
+        completed: number;
+        meta_json: string;
+        last_error: string | null;
+        started_at: string | null;
+        finished_at: string | null;
+        created_at: string;
+        updated_at: string;
+      }>();
+    if (!row) return null;
+    let meta: Record<string, unknown> = {};
+    try {
+      meta = JSON.parse(row.meta_json || "{}") as Record<string, unknown>;
+    } catch {
+      meta = {};
     }
+    const status: MirrorSyncJobDTO["status"] =
+      row.status === "completed"
+        ? "completed"
+        : row.status === "failed" || row.status === "cancelled"
+          ? "failed"
+          : "running";
+    const startedAt = row.started_at ?? row.created_at;
+    return {
+      status,
+      total: Number(row.total ?? 0),
+      completed: Number(row.completed ?? 0),
+      written: typeof meta.written === "number" ? meta.written : Number(row.completed ?? 0),
+      deleted: typeof meta.deleted === "number" ? meta.deleted : 0,
+      purged: typeof meta.purged === "number" ? meta.purged : 0,
+      startedAt,
+      updatedAt: row.updated_at,
+      finishedAt: row.finished_at,
+      durationMs: typeof meta.durationMs === "number" ? meta.durationMs : null,
+      ...(row.last_error ? { error: row.last_error } : {}),
+    };
+  } catch (err) {
+    if (isMissingTableError(err)) return null;
     throw err;
   }
-  invalidateMirrorStatusCache(bucket);
 }
 
 const R2_BULK_DELETE_BATCH = 500;

@@ -1,27 +1,11 @@
 import type { RinEnv } from "@openrin/server";
 import { resolveMirrorBucket, resolveTaskQueue } from "@openrin/server/bindings";
+import { lookupAffectedPages } from "@openrin/server/input-provenance";
 import { createBackgroundJob, scheduleDebouncedBackgroundJob } from "@openrin/server/task-manager";
 import { finishMirrorTaskIfLive } from "../mirror/task-job-sync.ts";
-import {
-  MIRROR_DEBOUNCE_FULL_SECONDS,
-  MIRROR_DEBOUNCE_PLUGIN_SECONDS,
-  MIRROR_DEBOUNCE_TAIL_SECONDS,
-} from "../mirror/types.ts";
-import { isNoOpMirrorHint, markMirrorDirty, parseCacheScopeHeader } from "./mirror.ts";
+import { MIRROR_DEBOUNCE_FULL_SECONDS, MIRROR_DEBOUNCE_PLUGIN_SECONDS } from "../mirror/types.ts";
+import { markMirrorDirty } from "./mirror.ts";
 import type { MirrorSyncTaskData } from "./mirror-queue.ts";
-
-function mergeUniqueEntryIds(
-  prev: Record<string, unknown>,
-  next: Record<string, unknown>,
-): Record<string, unknown> {
-  const prevIds = Array.isArray(prev.entryIds) ? prev.entryIds : [];
-  const nextIds = Array.isArray(next.entryIds) ? next.entryIds : [];
-  const merged = [...new Set([...prevIds, ...nextIds])]
-    .map((n) => Number(n))
-    .filter((n) => Number.isSafeInteger(n) && n > 0)
-    .slice(-100);
-  return { ...prev, ...next, entryIds: merged };
-}
 
 export async function enqueueMirrorFullDebounced(
   env: RinEnv,
@@ -34,10 +18,10 @@ export async function enqueueMirrorFullDebounced(
     method?: string;
     d1Bookmark?: string;
   },
-): Promise<void> {
+): Promise<boolean> {
   const mirror = resolveMirrorBucket(env);
   const queue = resolveTaskQueue(env);
-  if (!mirror || !queue) return;
+  if (!mirror || !queue) return false;
   await markMirrorDirty(mirror.bucket, reason).catch((err) => {
     console.warn("[mirror] markMirrorDirty failed:", err);
   });
@@ -45,7 +29,7 @@ export async function enqueueMirrorFullDebounced(
     origin,
     pathname: options?.pathname ?? "/api/v1/admin/settings",
     method: options?.method ?? "PATCH",
-    cacheScopeHeader: "full",
+    scope: "full",
     tier: "full",
     trackProgress: true,
     ...(options?.d1Bookmark ? { d1Bookmark: options.d1Bookmark } : {}),
@@ -69,9 +53,7 @@ export async function enqueueMirrorFullDebounced(
           supersedeActive: supersede,
         })
       : null;
-    if (!supersede && job && job.id !== requestedId) {
-      return;
-    }
+    if (!supersede && job && job.id !== requestedId) return false;
     try {
       await queue.binding.send({
         type: "mirror:sync",
@@ -86,7 +68,7 @@ export async function enqueueMirrorFullDebounced(
       }
       throw err;
     }
-    return;
+    return true;
   }
   if (env.DB) {
     await scheduleDebouncedBackgroundJob(env.DB, env, {
@@ -100,158 +82,99 @@ export async function enqueueMirrorFullDebounced(
       retryable: true,
       meta: { scope: "full", reason },
     });
-    return;
+    return true;
   }
   await queue.binding.send({ type: "mirror:sync", data });
+  return true;
 }
 
-export async function dispatchTieredEntryMirrorSync(
+export async function dispatchAffectedPathsSync(
   env: RinEnv,
   origin: string,
-  entryIds: readonly number[],
+  paths: readonly string[],
   options?: { pathname?: string; method?: string; d1Bookmark?: string },
-): Promise<void> {
+): Promise<boolean> {
   const queue = resolveTaskQueue(env);
-  if (!queue || entryIds.length === 0) return;
-  const ids = [...new Set(entryIds.filter((id) => Number.isSafeInteger(id) && id > 0))].sort(
-    (a, b) => a - b,
-  );
-  if (ids.length === 0) return;
-  const scopeHeader = `entry:${ids.join(",")}`;
-  const hotData: MirrorSyncTaskData = {
+  const uniquePaths = [...new Set(paths.filter(Boolean))];
+  if (!queue || uniquePaths.length === 0) return false;
+  const data: MirrorSyncTaskData = {
     origin,
     pathname: options?.pathname ?? "/api/v1/admin/entries",
     method: options?.method ?? "PUT",
-    cacheScopeHeader: scopeHeader,
-    entryIds: ids,
+    scope: "deps",
+    paths: uniquePaths,
     tier: "hot",
     ...(options?.d1Bookmark ? { d1Bookmark: options.d1Bookmark } : {}),
   };
-  const hotJob = env.DB
+  const job = env.DB
     ? await createBackgroundJob(env.DB, {
         type: "mirror:sync",
         pluginId: "r2-mirror",
         title: "adminSettings.mirrorTaskEntryHot",
         permission: "site:manage",
-        total: 1,
+        total: uniquePaths.length,
         status: "queued",
         retryable: true,
-        retryPayload: hotData as Record<string, unknown>,
-        meta: { scope: "entry", tier: "hot", entryIds: ids },
+        retryPayload: data as Record<string, unknown>,
+        meta: { scope: "deps", paths: uniquePaths },
       })
     : null;
   try {
     await queue.binding.send({
       type: "mirror:sync",
-      data: hotData,
-      ...(hotJob ? { _job: { id: hotJob.id, generation: hotJob.generation, managed: true } } : {}),
+      data,
+      ...(job ? { _job: { id: job.id, generation: job.generation, managed: true } } : {}),
     });
   } catch (err) {
-    if (hotJob && env.DB) {
-      await finishMirrorTaskIfLive(env.DB, hotJob.id, hotJob.generation, "failed", {
+    if (job && env.DB) {
+      await finishMirrorTaskIfLive(env.DB, job.id, job.generation, "failed", {
         error: err instanceof Error ? err.message : String(err),
       });
     }
     throw err;
   }
-
-  const tailData: MirrorSyncTaskData = {
-    ...hotData,
-    tier: "tail",
-  };
-  if (env.DB) {
-    await scheduleDebouncedBackgroundJob(env.DB, env, {
-      type: "mirror:sync",
-      data: tailData as Record<string, unknown>,
-      dedupeKey: "mirror:tail",
-      delaySeconds: MIRROR_DEBOUNCE_TAIL_SECONDS,
-      pluginId: "r2-mirror",
-      title: "adminSettings.mirrorTaskEntryTail",
-      permission: "site:manage",
-      retryable: true,
-      meta: { scope: "entry", tier: "tail", entryIds: ids },
-      mergeMeta: mergeUniqueEntryIds,
-    });
-  } else {
-    await queue.binding.send({ type: "mirror:sync", data: tailData });
-  }
+  return true;
 }
 
-export async function dispatchQueueCacheScopes(
+export async function dispatchQueueProvenance(
   env: RinEnv,
   origin: string,
-  cacheScopes: readonly string[],
+  mutatedTags: readonly string[],
+  structuralTables: readonly string[],
 ): Promise<void> {
-  const entryIds = new Set<number>();
-  const pluginScopes = new Set<string>();
-  const otherScopes = new Set<string>();
-  let needsFull = false;
-
-  for (const raw of cacheScopes) {
-    const hint = parseCacheScopeHeader(raw);
-    if (!hint || isNoOpMirrorHint(hint)) continue;
-    if (hint.scope === "full") {
-      needsFull = true;
-    } else if (hint.scope === "entry") {
-      if (hint.entryId) entryIds.add(hint.entryId);
-      for (const id of hint.entryIds ?? []) entryIds.add(id);
-    } else if (hint.scope === "plugin" && hint.pluginId) {
-      pluginScopes.add(raw);
-    } else {
-      otherScopes.add(raw);
-    }
-  }
-
-  if (needsFull) {
-    await enqueueMirrorFullDebounced(env, origin, "queue:full").catch((err) =>
-      console.warn("[mirror] queue full sync failed:", err),
+  if (structuralTables.length > 0) {
+    await enqueueMirrorFullDebounced(env, origin, `queue:${structuralTables.join(",")}`).catch(
+      (err) => console.warn("[mirror] queue full sync failed:", err),
     );
     return;
   }
-  if (entryIds.size > 0) {
-    await dispatchTieredEntryMirrorSync(env, origin, [...entryIds]).catch((err) =>
-      console.warn("[mirror] queue tiered entry sync failed:", err),
+  if (!env.DB || mutatedTags.length === 0) return;
+  const lookup = await lookupAffectedPages(env.DB, mutatedTags);
+  if (lookup.overflow) {
+    await enqueueMirrorFullDebounced(env, origin, "queue:overflow").catch((err) =>
+      console.warn("[mirror] queue overflow sync failed:", err),
     );
+    return;
   }
-  const queue = resolveTaskQueue(env);
-  if (!queue) return;
-  for (const scope of pluginScopes) {
-    const pluginId = parseCacheScopeHeader(scope)?.pluginId ?? "plugin";
-    if (env.DB) {
-      await scheduleDebouncedBackgroundJob(env.DB, env, {
-        type: "mirror:sync",
-        data: {
-          origin,
-          pathname: "/api/v1/admin/plugins",
-          method: "POST",
-          cacheScopeHeader: scope,
-        },
-        dedupeKey: `mirror:plugin:${pluginId}`,
-        delaySeconds: MIRROR_DEBOUNCE_PLUGIN_SECONDS,
-        pluginId: "r2-mirror",
-        title: "adminSettings.mirrorTaskPlugin",
-        permission: "site:manage",
-        retryable: true,
-        meta: { scope: "plugin", pluginId },
-      }).catch((err) => console.warn("[mirror] queue plugin sync failed:", err));
-    } else {
-      await queue.binding.send({
-        type: "mirror:sync",
-        data: {
-          origin,
-          pathname: "/api/v1/admin/plugins",
-          method: "POST",
-          cacheScopeHeader: scope,
-        },
-      });
-    }
-  }
-  for (const scope of otherScopes) {
-    await queue.binding
-      .send({
-        type: "mirror:sync",
-        data: { origin, pathname: "/api/v1/admin/queue", method: "POST", cacheScopeHeader: scope },
-      })
-      .catch((err) => console.warn("[mirror] queue scope sync failed:", err));
+  if (lookup.paths.length > 0) {
+    const queue = resolveTaskQueue(env);
+    if (!queue) return;
+    await scheduleDebouncedBackgroundJob(env.DB, env, {
+      type: "mirror:sync",
+      data: {
+        origin,
+        pathname: "/api/v1/admin/queue",
+        method: "POST",
+        scope: "deps",
+        paths: lookup.paths,
+      },
+      dedupeKey: "mirror:queue:deps",
+      delaySeconds: MIRROR_DEBOUNCE_PLUGIN_SECONDS,
+      pluginId: "r2-mirror",
+      title: "adminSettings.mirrorTaskPlugin",
+      permission: "site:manage",
+      retryable: true,
+      meta: { scope: "deps", paths: lookup.paths },
+    }).catch((err) => console.warn("[mirror] queue deps sync failed:", err));
   }
 }

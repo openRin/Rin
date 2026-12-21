@@ -6,6 +6,7 @@ import {
 } from "@openrin/blog-core/contracts";
 import { resolveEffectiveTimeZone } from "@openrin/contracts/lite";
 import { defineSsrPlugin, type SsrRegistryService } from "@openrin/plugin-kernel/ssr";
+import { getActiveReadTraceDeps, traceJsonSettingRead } from "@openrin/server/input-provenance";
 import type { ThemeSiteViewModel } from "@openrin/theme-sdk";
 import { registerCommentsPublicI18n } from "./i18n/public.ts";
 import { resolveCommentAvatar } from "./server/gravatar.ts";
@@ -51,7 +52,11 @@ export const commentsSsrPlugin = defineSsrPlugin({
               user_avatar: string | null;
             }>;
             const cfgRow = results[1]?.results?.[0] as { value_json?: string } | undefined;
-            const commentsCfg = parseCommentsConfigJson(cfgRow?.value_json);
+            const commentsCfg = traceJsonSettingRead(
+              BLOG_SETTING_KEYS.COMMENTS_CONFIG,
+              parseCommentsConfigJson(cfgRow?.value_json),
+              getActiveReadTraceDeps(db),
+            );
             state.comments = rows.map(
               (r): CommentDTO => ({
                 id: r.id,

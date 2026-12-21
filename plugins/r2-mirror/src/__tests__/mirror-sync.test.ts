@@ -8,7 +8,6 @@ import {
   triggerMirrorSync,
   useMirrorSync,
 } from "../admin/use-mirror-sync.ts";
-import { classifyMirrorMutation, parseCacheScopeHeader } from "../mirror/paths.ts";
 import { prepareMirrorPlan } from "../mirror/plan.ts";
 import { MANIFEST_KEY, MIRROR_DIRTY_KEY } from "../mirror/types.ts";
 import { handleMirrorAfterApiMutation } from "../server/mirror-hooks.ts";
@@ -129,149 +128,7 @@ describe("r2-mirror sync", () => {
     expect(useMirrorSync().mirrorStatus.value?.pageCount).toBe(4);
   });
 
-  test("parseCacheScopeHeader parses single and multi-entry entry/comment scopes", () => {
-    expect(parseCacheScopeHeader("entry:42")).toEqual({ scope: "entry", entryId: 42 });
-    expect(parseCacheScopeHeader("entry:1,2,1")).toEqual({ scope: "entry", entryIds: [1, 2] });
-    expect(parseCacheScopeHeader("comment:7")).toEqual({ scope: "comment", entryId: 7 });
-    expect(parseCacheScopeHeader("comment:3,8,3")).toEqual({ scope: "comment", entryIds: [3, 8] });
-    expect(parseCacheScopeHeader("friends")).toEqual({ scope: "friends" });
-    expect(parseCacheScopeHeader("none")).toEqual({ scope: "none" });
-    expect(parseCacheScopeHeader("full")).toEqual({ scope: "full" });
-    // Empty or invalid ID lists must resolve to no-op ("none") rather than escalating to full rebuilds.
-    expect(parseCacheScopeHeader("comment:")).toEqual({ scope: "none" });
-    expect(parseCacheScopeHeader("comment:0,-1,abc")).toEqual({ scope: "none" });
-    expect(parseCacheScopeHeader("entry:")).toEqual({ scope: "none" });
-    expect(parseCacheScopeHeader("media:")).toEqual({ scope: "none" });
-    expect(parseCacheScopeHeader("tag:")).toEqual({ scope: "none" });
-  });
-
-  test("empty comment/entry/plugin mirror hints are safe no-ops and never escalate to full rebuild", async () => {
-    const stored = new Map<string, string>([
-      [
-        MANIFEST_KEY,
-        JSON.stringify({
-          epoch: 1,
-          keys: ["index.html", "post/hello/index.html"],
-          entryKeys: { "1": ["post/hello/index.html"] },
-        }),
-      ],
-    ]);
-    const queued: unknown[] = [];
-    const bucket = {
-      get: async (key: string) => {
-        const val = stored.get(key);
-        return val !== undefined ? { text: async () => val } : null;
-      },
-      put: async (key: string, val: string) => {
-        stored.set(key, String(val));
-      },
-      delete: async (key: string) => {
-        stored.delete(key);
-      },
-    } as unknown as R2Bucket;
-    const settingsRows = [
-      {
-        key: "i18n.config",
-        value_json: JSON.stringify({ defaultLocale: "en", enabledLocales: ["en"] }),
-      },
-      { key: "site.page_size", value_json: JSON.stringify(10) },
-      { key: "modules.states", value_json: JSON.stringify({}) },
-    ];
-    const db = {
-      prepare(sql: string) {
-        return {
-          _sql: sql,
-          bind() {
-            return this;
-          },
-          async all() {
-            if (sql.includes("FROM site_settings")) return { results: settingsRows };
-            return { results: [] };
-          },
-        };
-      },
-      async batch(stmts: Array<{ _sql: string }>) {
-        return stmts.map((stmt) => {
-          if (stmt._sql.includes("FROM site_settings")) return { results: settingsRows };
-          if (stmt._sql.includes("FROM entries WHERE id IN")) {
-            return { results: [{ id: 1, slug: "hello", type: "post" }] };
-          }
-          return { results: [] };
-        });
-      },
-    } as unknown as D1Database;
-    const env = {
-      DB: db,
-      SITE_BUCKET: bucket,
-      TASK_QUEUE: {
-        send: async (msg: unknown) => {
-          queued.push(msg);
-        },
-      },
-    } as unknown as RinEnv;
-
-    expect(await prepareMirrorPlan(env, { scope: "comment" })).toBeNull();
-    expect(await prepareMirrorPlan(env, { scope: "comment", entryIds: [] })).toBeNull();
-    expect(await prepareMirrorPlan(env, { scope: "entry" })).toBeNull();
-    expect(await prepareMirrorPlan(env, { scope: "entry", entryIds: [] })).toBeNull();
-    expect(await prepareMirrorPlan(env, { scope: "plugin" })).toBeNull();
-
-    // Legitimate comment:<id> continues to produce an incremental comment plan.
-    const validCommentPlan = await prepareMirrorPlan(env, { scope: "comment", entryId: 1 });
-    expect(validCommentPlan).not.toBeNull();
-    expect(validCommentPlan?.scope).toBe("comment");
-    expect(validCommentPlan?.pathsToWrite).toEqual(["/post/hello"]);
-
-    // Hooks and queue skip empty resource scopes without marking dirty or queuing.
-    for (const tc of [
-      { pathname: "/api/v1/admin/comments/batch", cacheScopeHeader: "comment:" },
-      { pathname: "/api/v1/admin/comments/batch", cacheScopeHeader: null },
-      { pathname: "/api/v1/admin/entries/batch", cacheScopeHeader: "entry:" },
-      { pathname: "/api/v1/admin/categories/1", cacheScopeHeader: "media:" },
-    ]) {
-      const res = await handleMirrorAfterApiMutation({
-        request: new Request(`https://blog.example${tc.pathname}`, { method: "POST" }),
-        env,
-        pathname: tc.pathname,
-        method: "POST",
-        origin: "https://blog.example",
-        cacheScopeHeader: tc.cacheScopeHeader,
-        parsedBody: null,
-        response: new Response(JSON.stringify({ ok: true }), { status: 200 }),
-      });
-      expect(res.headers.get("X-Rin-Mirror-Rebuild-Required")).toBeNull();
-      expect(stored.has(MIRROR_DIRTY_KEY)).toBe(false);
-    }
-    expect(queued).toHaveLength(0);
-
-    let acked = 0;
-    await processMirrorSyncMessages(
-      [
-        {
-          body: {
-            type: "mirror:sync",
-            data: {
-              origin: "https://blog.example",
-              pathname: "/api/v1/admin/comments/batch",
-              method: "POST",
-              cacheScopeHeader: "comment:",
-            },
-          },
-          ack() {
-            acked += 1;
-          },
-          retry() {
-            throw new Error("should not retry empty comment scope");
-          },
-        } as unknown as Message<unknown>,
-      ],
-      env,
-    );
-    expect(acked).toBe(1);
-    expect(queued).toHaveLength(0);
-  });
-
-  test("scoped friend/comment/batch/unknown mutations never mark dirty while site-wide routes do", async () => {
+  test("provenance-driven after-mutation hook skips empty changes, dispatches affected paths, and marks dirty on structural changes", async () => {
     const createMockEnv = () => {
       const stored = new Map<string, string>();
       const queued: unknown[] = [];
@@ -303,20 +160,11 @@ describe("r2-mirror sync", () => {
       return { env, stored, queued };
     };
 
-    // 1. Friends rejection via declarative resource and legacy admin route -> incremental "friends", never dirty
-    expect(
-      classifyMirrorMutation("/api/v1/admin/resources/friends/links/actions/reject", "POST", null),
-    ).toEqual({ scope: "friends" });
-    expect(classifyMirrorMutation("/api/v1/admin/friends/12", "PATCH", null)).toEqual({
-      scope: "friends",
-    });
-    expect(
-      classifyMirrorMutation("/api/v1/admin/resources/moments/items/3", "PATCH", null),
-    ).toEqual({ scope: "moments" });
-
+    // 1. Empty provenance mutations are safe no-ops
     for (const pathname of [
-      "/api/v1/admin/resources/friends/links/actions/reject",
-      "/api/v1/admin/friends/12",
+      "/api/v1/admin/comments/batch",
+      "/api/v1/admin/entries/batch",
+      "/api/v1/plugins/demo-mode/media",
     ]) {
       const { env, stored, queued } = createMockEnv();
       const res = await handleMirrorAfterApiMutation({
@@ -325,64 +173,19 @@ describe("r2-mirror sync", () => {
         pathname,
         method: "POST",
         origin: "https://blog.example",
-        cacheScopeHeader: null,
+        mutatedTags: [],
+        affectedPaths: [],
+        overflow: false,
+        structuralTables: [],
         parsedBody: null,
         response: new Response(JSON.stringify({ ok: true }), { status: 200 }),
       });
-      expect(res.headers.get("X-Rin-Mirror-Rebuild-Required")).toBeNull();
+      expect(res.headers.get("X-Rin-Task-Queued")).toBeNull();
       expect(stored.has(MIRROR_DIRTY_KEY)).toBe(false);
-      expect(queued).toHaveLength(1);
+      expect(queued).toHaveLength(0);
     }
 
-    // 2. Comment moderation, batch comment moderation, batch post updates, and unknown routes never trigger full rebuild
-    const nonFullCases: Array<{
-      pathname: string;
-      cacheScopeHeader: string | null;
-      expectedQueued: number;
-    }> = [
-      { pathname: "/api/v1/admin/comments/5", cacheScopeHeader: "comment:10", expectedQueued: 1 },
-      {
-        pathname: "/api/v1/admin/comments/batch",
-        cacheScopeHeader: "comment:1,2",
-        expectedQueued: 1,
-      },
-      {
-        pathname: "/api/v1/admin/entries/batch",
-        cacheScopeHeader: "entry:1,2",
-        expectedQueued: 2,
-      },
-      {
-        pathname: "/api/v1/admin/resources/other/items",
-        cacheScopeHeader: null,
-        expectedQueued: 0,
-      },
-      { pathname: "/api/v1/plugins/demo-mode/media", cacheScopeHeader: null, expectedQueued: 0 },
-    ];
-    for (const tc of nonFullCases) {
-      const { env, stored, queued } = createMockEnv();
-      const res = await handleMirrorAfterApiMutation({
-        request: new Request(`https://blog.example${tc.pathname}`, { method: "POST" }),
-        env,
-        pathname: tc.pathname,
-        method: "POST",
-        origin: "https://blog.example",
-        cacheScopeHeader: tc.cacheScopeHeader,
-        parsedBody: null,
-        response: new Response(JSON.stringify({ ok: true }), { status: 200 }),
-      });
-      expect(res.headers.get("X-Rin-Mirror-Rebuild-Required")).toBeNull();
-      expect(stored.has(MIRROR_DIRTY_KEY)).toBe(false);
-      expect(queued.length).toBe(tc.expectedQueued);
-    }
-
-    // 2b. Editing/batch-updating legacy type="page" entries emits tiered incremental "entry" (hot + tail)
-    expect(
-      classifyMirrorMutation("/api/v1/admin/entries/12", "PUT", {
-        id: 12,
-        type: "page",
-        previousType: "page",
-      }),
-    ).toEqual({ scope: "entry", entryId: 12 });
+    // 2. Scoped affectedPaths enqueue deps sync without marking dirty
     {
       const { env, stored, queued } = createMockEnv();
       const res = await handleMirrorAfterApiMutation({
@@ -391,37 +194,127 @@ describe("r2-mirror sync", () => {
         pathname: "/api/v1/admin/entries/12",
         method: "PUT",
         origin: "https://blog.example",
-        cacheScopeHeader: "entry:12",
-        parsedBody: { id: 12, type: "page", previousType: "page" },
-        response: new Response(JSON.stringify({ id: 12, type: "page" }), { status: 200 }),
+        mutatedTags: ["entry:12"],
+        affectedPaths: ["/post/hello", "/en/post/hello"],
+        overflow: false,
+        structuralTables: [],
+        parsedBody: null,
+        response: new Response(JSON.stringify({ id: 12 }), { status: 200 }),
       });
-      expect(res.headers.get("X-Rin-Mirror-Rebuild-Required")).toBeNull();
+      expect(res.headers.get("X-Rin-Task-Queued")).toBe("1");
       expect(stored.has(MIRROR_DIRTY_KEY)).toBe(false);
-      expect(queued).toHaveLength(2);
+      expect(queued).toHaveLength(1);
+      expect(queued[0]).toMatchObject({
+        type: "mirror:sync",
+        data: { scope: "deps", paths: ["/post/hello", "/en/post/hello"] },
+      });
     }
 
-    // 3. Genuine site-wide routes (including settings with navigation) mark dirty and auto-schedule full sync
+    // 3. Structural table mutations or overflow mark dirty and debounce full sync
     for (const tc of [
-      { pathname: "/api/v1/admin/theme", body: null },
-      { pathname: "/api/v1/admin/modules", body: null },
-      {
-        pathname: "/api/v1/admin/settings",
-        body: { navigation: [{ id: "about", kind: "custom", href: "/about", visible: true }] },
-      },
+      { pathname: "/api/v1/admin/theme", overflow: false, structuralTables: ["entries"] },
+      { pathname: "/api/v1/admin/settings", overflow: true, structuralTables: [] },
     ]) {
       const { env, stored, queued } = createMockEnv();
-      await handleMirrorAfterApiMutation({
+      const res = await handleMirrorAfterApiMutation({
         request: new Request(`https://blog.example${tc.pathname}`, { method: "PATCH" }),
         env,
         pathname: tc.pathname,
         method: "PATCH",
         origin: "https://blog.example",
-        cacheScopeHeader: null,
-        parsedBody: tc.body,
+        mutatedTags: ["site:siteName"],
+        affectedPaths: [],
+        overflow: tc.overflow,
+        structuralTables: tc.structuralTables,
+        parsedBody: null,
         response: new Response(JSON.stringify({ ok: true }), { status: 200 }),
       });
+      expect(res.headers.get("X-Rin-Task-Queued")).toBe("1");
       expect(stored.has(MIRROR_DIRTY_KEY)).toBe(true);
       expect(queued).toHaveLength(1);
+    }
+
+    // 4. Empty queue deps messages ack cleanly without dispatching
+    {
+      const { env, queued } = createMockEnv();
+      let acked = 0;
+      await processMirrorSyncMessages(
+        [
+          {
+            body: {
+              type: "mirror:sync",
+              data: {
+                origin: "https://blog.example",
+                pathname: "/api/v1/admin/comments/batch",
+                method: "POST",
+                scope: "deps",
+                paths: [],
+              },
+            },
+            ack() {
+              acked += 1;
+            },
+            retry() {
+              throw new Error("should not retry empty deps scope");
+            },
+          } as unknown as Message<unknown>,
+        ],
+        env,
+      );
+      expect(acked).toBe(1);
+      expect(queued).toHaveLength(0);
+    }
+
+    // 5. prepareMirrorPlan handles comment scope with valid entryId and skips empty scopes
+    {
+      const settingsRows = [
+        {
+          key: "i18n.config",
+          value_json: JSON.stringify({ defaultLocale: "en", enabledLocales: ["en"] }),
+        },
+        { key: "site.page_size", value_json: JSON.stringify(10) },
+        { key: "modules.states", value_json: JSON.stringify({}) },
+      ];
+      const db = {
+        prepare(sql: string) {
+          return {
+            _sql: sql,
+            bind() {
+              return this;
+            },
+            async all() {
+              if (sql.includes("FROM site_settings")) return { results: settingsRows };
+              return { results: [] };
+            },
+          };
+        },
+        async batch(stmts: Array<{ _sql: string }>) {
+          return stmts.map((stmt) => {
+            if (stmt._sql.includes("FROM site_settings")) return { results: settingsRows };
+            if (stmt._sql.includes("FROM entries WHERE id IN")) {
+              return { results: [{ id: 1, slug: "hello", type: "post" }] };
+            }
+            return { results: [] };
+          });
+        },
+      } as unknown as D1Database;
+      const { env, stored } = createMockEnv();
+      env.DB = db;
+      stored.set(
+        MANIFEST_KEY,
+        JSON.stringify({
+          epoch: 1,
+          keys: ["index.html", "post/hello/index.html"],
+          entryKeys: { "1": ["post/hello/index.html"] },
+        }),
+      );
+      expect(await prepareMirrorPlan(env, { scope: "comment" })).toBeNull();
+      expect(await prepareMirrorPlan(env, { scope: "comment", entryIds: [] })).toBeNull();
+      expect(await prepareMirrorPlan(env, { scope: "entry" })).toBeNull();
+      expect(await prepareMirrorPlan(env, { scope: "plugin" })).toBeNull();
+      const validCommentPlan = await prepareMirrorPlan(env, { scope: "comment", entryId: 1 });
+      expect(validCommentPlan?.scope).toBe("comment");
+      expect(validCommentPlan?.pathsToWrite).toEqual(["/post/hello"]);
     }
   });
 

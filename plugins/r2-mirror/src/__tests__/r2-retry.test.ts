@@ -1,12 +1,9 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import type { MirrorSyncJobDTO } from "@openrin/blog-core/contracts";
 import type { RinEnv } from "@openrin/server";
 import * as webHostMod from "@openrin/web-host";
 import { isR2RateLimitError, putR2WithRetry } from "../mirror/r2-retry.ts";
 import { renderPathToR2 } from "../mirror/render.ts";
-import { writeMirrorSyncProgressIfAdvancing } from "../mirror/storage.ts";
 import { claimFinalizeLock } from "../mirror/sync-chunked.ts";
-import { PROGRESS_KEY } from "../mirror/types.ts";
 
 const R2_10058_MSG = "Error: put: Reduce your concurrent request rate for the same object. (10058)";
 const spies: Array<{ mockRestore: () => void }> = [];
@@ -14,33 +11,6 @@ const spies: Array<{ mockRestore: () => void }> = [];
 afterEach(() => {
   for (const spy of spies.splice(0)) spy.mockRestore();
 });
-
-function makeProgressJob(overrides?: Partial<MirrorSyncJobDTO>): MirrorSyncJobDTO {
-  return {
-    status: "running",
-    total: 100,
-    completed: 24,
-    written: 24,
-    deleted: 0,
-    purged: 0,
-    startedAt: "2026-12-19T16:00:00.000Z",
-    updatedAt: new Date().toISOString(),
-    finishedAt: null,
-    durationMs: null,
-    ...overrides,
-  };
-}
-
-function makeProgressBucket(existing: MirrorSyncJobDTO, onPut: () => Promise<R2Object>): R2Bucket {
-  return {
-    get: async () => ({
-      key: PROGRESS_KEY,
-      etag: "etag-1",
-      text: async () => JSON.stringify(existing),
-    }),
-    put: onPut,
-  } as unknown as R2Bucket;
-}
 
 describe("isR2RateLimitError", () => {
   test("matches exact Cloudflare R2 10058 error and HTTP 429/503 hints", () => {
@@ -212,54 +182,6 @@ describe("claimFinalizeLock", () => {
     expect(claimed).toBe(true);
     expect(putCalls).toBe(2);
     expect(sleeps).toEqual([200]);
-  });
-});
-
-describe("writeMirrorSyncProgressIfAdvancing", () => {
-  test("skips rapid (<900ms) non-terminal running updates", async () => {
-    let putCalls = 0;
-    const existing = makeProgressJob({ updatedAt: new Date(Date.now() - 200).toISOString() });
-    const bucket = makeProgressBucket(existing, async () => {
-      putCalls++;
-      return { key: PROGRESS_KEY, etag: "etag-2" } as R2Object;
-    });
-
-    await writeMirrorSyncProgressIfAdvancing(
-      bucket,
-      makeProgressJob({ completed: 48, written: 48 }),
-    );
-    expect(putCalls).toBe(0);
-  });
-
-  test("swallows 10058 on non-terminal running update", async () => {
-    let putCalls = 0;
-    const existing = makeProgressJob({ updatedAt: new Date(Date.now() - 2000).toISOString() });
-    const bucket = makeProgressBucket(existing, async () => {
-      putCalls++;
-      throw new Error(R2_10058_MSG);
-    });
-
-    await expect(
-      writeMirrorSyncProgressIfAdvancing(bucket, makeProgressJob({ completed: 48, written: 48 })),
-    ).resolves.toBeUndefined();
-    expect(putCalls).toBe(1);
-  });
-
-  test("rethrows 10058 on terminal progress update", async () => {
-    const existing = makeProgressJob({ updatedAt: new Date(Date.now() - 200).toISOString() });
-    const bucket = makeProgressBucket(existing, async () => {
-      throw new Error(R2_10058_MSG);
-    });
-    const terminal = makeProgressJob({
-      status: "completed",
-      completed: 100,
-      written: 100,
-      finishedAt: new Date().toISOString(),
-    });
-
-    await expect(writeMirrorSyncProgressIfAdvancing(bucket, terminal)).rejects.toThrow(
-      R2_10058_MSG,
-    );
   });
 });
 

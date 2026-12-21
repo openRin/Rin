@@ -363,7 +363,6 @@ describe("Dynamic R2 detection, S3 target builder, Profile, Turnstile, and Commu
       env,
     );
     expect(batchPageRes.status).toBe(200);
-    expect(batchPageRes.headers.get("X-Rin-Cache-Scope")).toBe(`entry:${aboutCreated.id}`);
 
     const siteRes = await app.fetch(new Request("http://localhost/v1/site"), env);
     expect(siteRes.status).toBe(200);

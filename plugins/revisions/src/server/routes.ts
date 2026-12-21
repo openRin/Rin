@@ -4,7 +4,6 @@ import { Router } from "@openrin/contracts/router";
 import { parseCacheEpochFromBatchResult, prepareCacheEpochBumpStatement } from "@openrin/core";
 import type { ServerEnv } from "@openrin/server";
 import { requireAuth } from "@openrin/server/auth";
-import { resourceCacheScope, setCacheScope } from "@openrin/server/cache-scope";
 import { AppError } from "@openrin/server/errors";
 import { enqueueTask, requireTaskQueue } from "@openrin/server/task-queue";
 import { parseIdParam } from "@openrin/server/utils";
@@ -83,7 +82,6 @@ export function createRevisionRoutes(): Router<ServerEnv> {
     assertManageableEntry((entryRes?.results?.[0] as EntryOwnershipRow | undefined) ?? null, user);
 
     const items = mapRevisionListRows((listRes?.results ?? []) as RevisionListRow[]);
-    setCacheScope(c, "none");
     return c.json({ items });
   });
 
@@ -105,7 +103,6 @@ export function createRevisionRoutes(): Router<ServerEnv> {
     if (!revision) {
       throw new AppError("NOT_FOUND", 404, "revisions.notFound");
     }
-    setCacheScope(c, "none");
     return c.json(revision);
   });
 
@@ -212,11 +209,6 @@ export function createRevisionRoutes(): Router<ServerEnv> {
       });
     }
 
-    const deferStaticSync = entry.status === "published" && Boolean(c.env.SITE_ORIGIN?.trim());
-    setCacheScope(c, entry.status === "published" ? resourceCacheScope("entry", entryId) : "none", {
-      deferStaticSync,
-    });
-
     return c.json({
       ok: true,
       entryId,
@@ -244,7 +236,6 @@ export function createRevisionRoutes(): Router<ServerEnv> {
       throw new AppError("NOT_FOUND", 404, "revisions.notFound");
     }
 
-    setCacheScope(c, "none");
     return c.json({ ok: true, id: revId });
   });
 

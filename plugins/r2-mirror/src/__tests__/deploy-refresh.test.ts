@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RinEnv } from "@openrin/server";
-import { CACHE_SCOPE_HEADER, D1_SKIP_BOOKMARK_HEADER } from "@openrin/server/cache-scope";
+import { D1_SKIP_BOOKMARK_HEADER } from "@openrin/server/d1-session";
 import {
   computeClientAssetsFingerprint,
   triggerDeployMirrorRefreshIfNeeded,
@@ -19,7 +19,6 @@ import {
   DEPLOY_NONCE_KEY,
   MANIFEST_KEY,
   MIRROR_DIRTY_KEY,
-  PROGRESS_KEY,
 } from "../mirror/types.ts";
 import { createPublicMirrorRoutes } from "../server/routes.ts";
 
@@ -306,10 +305,8 @@ describe("POST /v1/mirror/deploy-refresh", () => {
     );
     expect(res.status).toBe(202);
     expect(await res.json()).toEqual({ ok: true, queued: true });
-    expect(res.headers.get(CACHE_SCOPE_HEADER)).toBe("none");
     expect(res.headers.get(D1_SKIP_BOOKMARK_HEADER)).toBe("1");
     expect(stored.has(DEPLOY_NONCE_KEY)).toBe(false);
-    expect(stored.has(PROGRESS_KEY)).toBe(true);
     expect(queued).toHaveLength(1);
     expect(queued[0]).toMatchObject({
       type: "mirror:sync",
@@ -317,7 +314,7 @@ describe("POST /v1/mirror/deploy-refresh", () => {
         origin: "https://blog.example.com",
         pathname: "/api/v1/mirror/deploy-refresh",
         method: "POST",
-        cacheScopeHeader: "full",
+        scope: "full",
         trackProgress: true,
       },
     });
@@ -334,7 +331,6 @@ describe("POST /v1/mirror/deploy-refresh", () => {
       env,
     );
     expect(replayRes.status).toBe(401);
-    expect(replayRes.headers.get(CACHE_SCOPE_HEADER)).toBe("none");
     expect(replayRes.headers.get(D1_SKIP_BOOKMARK_HEADER)).toBe("1");
     expect(queued).toHaveLength(1);
   });
@@ -355,7 +351,6 @@ describe("POST /v1/mirror/deploy-refresh", () => {
       env,
     );
     expect(res.status).toBe(401);
-    expect(res.headers.get(CACHE_SCOPE_HEADER)).toBe("none");
     expect(res.headers.get(D1_SKIP_BOOKMARK_HEADER)).toBe("1");
     expect(stored.has(DEPLOY_NONCE_KEY)).toBe(false);
     expect(queued).toHaveLength(0);
@@ -377,7 +372,6 @@ describe("POST /v1/mirror/deploy-refresh", () => {
       env,
     );
     expect(res.status).toBe(401);
-    expect(res.headers.get(CACHE_SCOPE_HEADER)).toBe("none");
     expect(res.headers.get(D1_SKIP_BOOKMARK_HEADER)).toBe("1");
     expect(stored.has(DEPLOY_NONCE_KEY)).toBe(true);
     expect(queued).toHaveLength(0);
@@ -396,7 +390,6 @@ describe("POST /v1/mirror/deploy-refresh", () => {
       env,
     );
     expect(missingRes.status).toBe(401);
-    expect(missingRes.headers.get(CACHE_SCOPE_HEADER)).toBe("none");
     expect(missingRes.headers.get(D1_SKIP_BOOKMARK_HEADER)).toBe("1");
 
     const shortRes = await app.fetch(

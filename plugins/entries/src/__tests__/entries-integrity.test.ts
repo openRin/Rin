@@ -448,7 +448,6 @@ describe("entries data integrity and incremental skip regressions", () => {
       body: JSON.stringify({ ids: [draft2.id], action: "pin" }),
     });
     expect(bulkDraftPin.status).toBe(200);
-    expect(bulkDraftPin.headers.get("X-Rin-Cache-Scope")).toBe("none");
     expect(((await bulkDraftPin.json()) as { cacheEpoch: number }).cacheEpoch).toBe(0);
     expect(readCacheEpoch()).toBe(epochStart);
 
@@ -458,7 +457,6 @@ describe("entries data integrity and incremental skip regressions", () => {
       body: JSON.stringify({ ids: [draft2.id], action: "delete" }),
     });
     expect(bulkDraftDel.status).toBe(200);
-    expect(bulkDraftDel.headers.get("X-Rin-Cache-Scope")).toBe("none");
     expect(((await bulkDraftDel.json()) as { cacheEpoch: number }).cacheEpoch).toBe(0);
     expect(readCacheEpoch()).toBe(epochStart);
 

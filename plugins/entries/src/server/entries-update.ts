@@ -7,7 +7,6 @@ import { prepUpdate } from "@openrin/db";
 import { RENDER_VERSION } from "@openrin/markdown/text";
 import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
-import { resourceCacheScope, setCacheScope } from "@openrin/server/cache-scope";
 import { AppError, validateJson } from "@openrin/server/errors";
 import { requireTaskQueue } from "@openrin/server/task-queue";
 import { parseIdParam } from "@openrin/server/utils";
@@ -341,15 +340,6 @@ export function registerEntryUpdateRoute(
       }
     }
 
-    const deferStaticSync =
-      compileTasks.length > 0 && input.status === "published" && Boolean(c.env.SITE_ORIGIN?.trim());
-    setCacheScope(
-      c,
-      input.status === "published" || existing.status === "published"
-        ? resourceCacheScope("entry", id)
-        : "none",
-      { deferStaticSync },
-    );
     return c.json({
       id,
       slug: nextSlug,

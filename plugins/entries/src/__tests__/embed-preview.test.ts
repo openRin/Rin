@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { registerBlogPermissions } from "@openrin/blog-core/rbac";
 import { Router } from "@openrin/contracts/router";
 import type { ServerEnv } from "@openrin/server";
-import { D1_SKIP_BOOKMARK_HEADER, getCacheScope } from "@openrin/server/cache-scope";
+import { D1_SKIP_BOOKMARK_HEADER } from "@openrin/server/d1-session";
 import { AppError } from "@openrin/server/errors";
 import {
   extractPreviewSegments,
@@ -101,7 +101,6 @@ describe("entries embed preview route", () => {
 
     expect(res.status).toBe(200);
     expect(res.headers.get("Cache-Control")).toBe("no-store");
-    expect(getCacheScope(res.headers)).toBe("none");
     expect(res.headers.get(D1_SKIP_BOOKMARK_HEADER)).toBe("1");
     expect(resolverCalls).toBe(1);
     expect(lastLocale).toBe("en");

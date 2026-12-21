@@ -12,7 +12,6 @@ import { batchStatements, chunkArray } from "@openrin/db";
 import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
 import { resolveTaskQueue } from "@openrin/server/bindings";
-import { resourceCacheScope, setCacheScope } from "@openrin/server/cache-scope";
 import { AppError, validateJson } from "@openrin/server/errors";
 import { enqueueApprovedCommentNotifications } from "./comment-notifications.ts";
 import {
@@ -147,12 +146,6 @@ export function registerAdminCommentWriteRoutes(
         await enqueueApprovedCommentNotifications(rawDb, c.env, previouslyPendingIds, siteOrigin);
       }
 
-      setCacheScope(
-        c,
-        publicAffectedEntryIds.length > 0
-          ? resourceCacheScope("comment", publicAffectedEntryIds)
-          : "none",
-      );
       return c.json({
         ok: true,
         action: input.action,
@@ -243,10 +236,6 @@ export function registerAdminCommentWriteRoutes(
         commentsCfg,
       ),
       Boolean(inserted.user_id),
-    );
-    setCacheScope(
-      c,
-      inserted.status === "approved" ? resourceCacheScope("comment", inserted.entry_id) : "none",
     );
     return c.json({ comment: dto, cacheEpoch }, 201);
   });

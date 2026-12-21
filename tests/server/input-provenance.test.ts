@@ -1,0 +1,199 @@
+import { Database } from "bun:sqlite";
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import {
+  createFieldTraceProxy,
+  createWriteProvenanceTracker,
+  lookupAffectedPages,
+  recordReadForStatement,
+  recordSettingDiffTags,
+  recordWriteForStatement,
+  replacePageInputDeps,
+  traceJsonSettingRead,
+  wrapD1ForReadTrace,
+  wrapD1ForWriteTrace,
+} from "@openrin/server/input-provenance";
+import { createSqliteD1Mock } from "./d1-mock.ts";
+
+function setupDb() {
+  const sqlite = new Database(":memory:");
+  for (const file of [
+    "0000_init.sql",
+    "0001_moment_translations.sql",
+    "0002_entry_translation_order.sql",
+    "0003_analytics_timeseries.sql",
+    "0004_default_show_untranslated.sql",
+    "0005_media_variants.sql",
+    "0006_plugin_storage.sql",
+  ]) {
+    sqlite.exec(readFileSync(resolve(import.meta.dir, `../../migrations/${file}`), "utf8"));
+  }
+  sqlite.exec(`
+    CREATE TABLE IF NOT EXISTS page_input_deps (
+      tag TEXT NOT NULL,
+      path TEXT NOT NULL,
+      PRIMARY KEY (tag, path)
+    );
+    CREATE INDEX IF NOT EXISTS idx_page_input_deps_path ON page_input_deps (path);
+    CREATE TABLE IF NOT EXISTS notification_channels (id INTEGER PRIMARY KEY, name TEXT);
+    CREATE TABLE IF NOT EXISTS plugin_custom_items (id INTEGER PRIMARY KEY, title TEXT);
+  `);
+  return { sqlite, db: createSqliteD1Mock(sqlite) };
+}
+
+describe("end-to-end static page input provenance & reverse index", () => {
+  test("notification channel edit matches zero rendered pages", async () => {
+    const { db } = setupDb();
+    await replacePageInputDeps(db, [
+      { path: "/", tags: ["site:siteName", "entries:list"] },
+      { path: "/post/hello", tags: ["site:siteName", "entry:1"] },
+    ]);
+
+    const tracker = createWriteProvenanceTracker();
+    const wdb = wrapD1ForWriteTrace(db, tracker);
+    await wdb.prepare("INSERT INTO notification_channels (name) VALUES (?)").bind("Mail").run();
+
+    const hit = await lookupAffectedPages(db, [...tracker.mutatedTags]);
+    expect(hit).toEqual({ paths: [], overflow: false, hasIndex: true });
+    expect(tracker.structuralTables.size).toBe(0);
+  });
+
+  test("comments.config field-level tracing rebuilds only comment pages on Gravatar edits and 0 pages on cooldown", async () => {
+    const { db } = setupDb();
+    const postDeps = new Set<string>(["site:siteName", "entry:42", "setting:comments.config"]);
+    const cfg = traceJsonSettingRead(
+      "comments.config",
+      {
+        gravatarEnabled: true,
+        gravatarBaseUrl: "https://gravatar.com/avatar/",
+        cooldownSeconds: 20,
+      },
+      postDeps,
+    );
+    // Simulate comment avatar rendering reading only gravatar fields
+    void cfg.gravatarEnabled;
+    void cfg.gravatarBaseUrl;
+
+    await replacePageInputDeps(db, [
+      { path: "/post/with-comments", tags: [...postDeps] },
+      { path: "/about", tags: ["site:siteName", "entry:1"] },
+      { path: "/", tags: ["site:siteName", "entries:list"] },
+    ]);
+
+    const cooldownTracker = createWriteProvenanceTracker();
+    recordSettingDiffTags(
+      "comments.config",
+      JSON.stringify({
+        gravatarEnabled: true,
+        gravatarBaseUrl: "https://gravatar.com/avatar/",
+        cooldownSeconds: 20,
+      }),
+      {
+        gravatarEnabled: true,
+        gravatarBaseUrl: "https://gravatar.com/avatar/",
+        cooldownSeconds: 60,
+      },
+      false,
+      cooldownTracker,
+    );
+    expect(await lookupAffectedPages(db, [...cooldownTracker.mutatedTags])).toEqual({
+      paths: [],
+      overflow: false,
+      hasIndex: true,
+    });
+
+    const gravatarTracker = createWriteProvenanceTracker();
+    recordSettingDiffTags(
+      "comments.config",
+      JSON.stringify({
+        gravatarEnabled: true,
+        gravatarBaseUrl: "https://gravatar.com/avatar/",
+        cooldownSeconds: 20,
+      }),
+      {
+        gravatarEnabled: true,
+        gravatarBaseUrl: "https://cravatar.cn/avatar/",
+        cooldownSeconds: 20,
+      },
+      false,
+      gravatarTracker,
+    );
+    expect(await lookupAffectedPages(db, [...gravatarTracker.mutatedTags])).toEqual({
+      paths: ["/post/with-comments"],
+      overflow: false,
+      hasIndex: true,
+    });
+  });
+
+  test("body-only entry edit rebuilds only that post; publishing new post flags structural discovery", async () => {
+    const { db } = setupDb();
+    await replacePageInputDeps(db, [
+      { path: "/", tags: ["site:siteName", "entries:list"] },
+      { path: "/post/a", tags: ["site:siteName", "entry:10"] },
+      { path: "/post/b", tags: ["site:siteName", "entry:11"] },
+    ]);
+
+    const bodyTracker = createWriteProvenanceTracker();
+    recordWriteForStatement(
+      "UPDATE entry_translations SET content_md = ?, rendered_html = ?, updated_at = ? WHERE entry_id = ? AND locale = ?",
+      ["fixed typo", "<p>fixed typo</p>", "now", 10, "zh-CN"],
+      [],
+      bodyTracker,
+    );
+    expect(bodyTracker.structuralTables.size).toBe(0);
+    expect(await lookupAffectedPages(db, [...bodyTracker.mutatedTags])).toEqual({
+      paths: ["/post/a"],
+      overflow: false,
+      hasIndex: true,
+    });
+
+    const publishTracker = createWriteProvenanceTracker();
+    recordWriteForStatement(
+      "INSERT INTO entries (id, slug, type, status) VALUES (?, ?, ?, ?)",
+      [99, "brand-new", "post", "published"],
+      [],
+      publishTracker,
+    );
+    expect(publishTracker.structuralTables.has("entries")).toBe(true);
+    expect(publishTracker.mutatedTags.has("entries:list")).toBe(true);
+  });
+
+  test("custom community plugin table writes automatically invalidate only pages that read it", async () => {
+    const { db } = setupDb();
+    const deps = new Set<string>();
+    const rdb = wrapD1ForReadTrace(db, deps);
+    await rdb.prepare("SELECT id, title FROM plugin_custom_items").all();
+    const siteProxy = createFieldTraceProxy({ siteName: "Rin" }, "site", deps);
+    void siteProxy.siteName;
+
+    await replacePageInputDeps(db, [
+      { path: "/plugin-view", tags: [...deps] },
+      { path: "/", tags: ["site:siteName", "entries:list"] },
+    ]);
+
+    const tracker = createWriteProvenanceTracker();
+    const wdb = wrapD1ForWriteTrace(db, tracker);
+    await wdb.prepare("INSERT INTO plugin_custom_items (title) VALUES (?)").bind("new item").run();
+
+    expect(await lookupAffectedPages(db, [...tracker.mutatedTags])).toEqual({
+      paths: ["/plugin-view"],
+      overflow: false,
+      hasIndex: true,
+    });
+  });
+
+  test("read tracer handles siteFooter isolation for meta routes", () => {
+    const metaDeps = new Set<string>();
+    const htmlDeps = new Set<string>();
+    const metaSite = createFieldTraceProxy({ siteName: "Rin", siteFooter: "©" }, "site", metaDeps);
+    const htmlSite = createFieldTraceProxy({ siteName: "Rin", siteFooter: "©" }, "site", htmlDeps);
+    void metaSite.siteName;
+    void htmlSite.siteName;
+    void htmlSite.siteFooter;
+    recordReadForStatement("SELECT id FROM entries WHERE status = 'published'", [], [], metaDeps);
+
+    expect(metaDeps.has("site:siteFooter")).toBe(false);
+    expect(htmlDeps.has("site:siteFooter")).toBe(true);
+  });
+});

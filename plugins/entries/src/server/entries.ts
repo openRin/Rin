@@ -7,7 +7,6 @@ import type { MarkdownPluginHooks } from "@openrin/markdown/edge";
 import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
 import { requireAuth } from "@openrin/server/auth";
-import { resourceCacheScope, setCacheScope } from "@openrin/server/cache-scope";
 import { AppError, validateJson } from "@openrin/server/errors";
 import { parseIdParam } from "@openrin/server/utils";
 import { registerEntryCreateRoute } from "./entries-create.ts";
@@ -108,7 +107,6 @@ export function createEntryRoutes(
         });
       }
 
-      setCacheScope(c, isPublished ? resourceCacheScope("entry", id) : "none");
       return c.json({
         ok: true,
         id,
@@ -153,7 +151,6 @@ export function createEntryRoutes(
       });
     }
 
-    setCacheScope(c, isPublished ? resourceCacheScope("entry", id) : "none");
     return c.json({
       ok: true,
       type: existing.type,

@@ -1,7 +1,4 @@
 export {
-  classifyMirrorMutation,
-  isNoOpMirrorHint,
-  parseCacheScopeHeader,
   publicPathToR2Key,
   r2KeyToPublicUrl,
   r2KeyToPurgeUrls,
@@ -10,7 +7,6 @@ export {
   clearMirrorDirty,
   createInitialMirrorJob,
   markMirrorDirty,
-  writeMirrorSyncProgress,
 } from "../mirror/storage.ts";
 export {
   dispatchMirrorSyncChunked,

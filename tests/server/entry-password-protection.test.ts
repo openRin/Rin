@@ -254,7 +254,6 @@ describe("Post password protection (#516)", () => {
     });
     expect(okRes.status).toBe(200);
     expect(okRes.headers.get("Cache-Control")).toBe("private, no-store");
-    expect(okRes.headers.get("X-Rin-Cache-Scope")).toBe("none");
     expect(okRes.headers.get("Set-Cookie") ?? "").not.toContain("rin_d1_bm");
     const unlocked = (await okRes.json()) as UnlockEntryResponseDTO;
     expect(unlocked.ok).toBe(true);
@@ -271,7 +270,6 @@ describe("Post password protection (#516)", () => {
     });
     expect(adminAutoRes.status).toBe(200);
     expect(adminAutoRes.headers.get("Cache-Control")).toBe("private, no-store");
-    expect(adminAutoRes.headers.get("X-Rin-Cache-Scope")).toBe("none");
     expect(adminAutoRes.headers.get("Set-Cookie") ?? "").not.toContain("rin_d1_bm");
     const adminUnlocked = (await adminAutoRes.json()) as UnlockEntryResponseDTO;
     expect(adminUnlocked.renderedHtml).toContain(secretToken);

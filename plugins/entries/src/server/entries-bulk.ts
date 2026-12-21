@@ -9,7 +9,6 @@ import {
 } from "@openrin/core";
 import { chunkArray } from "@openrin/db";
 import type { ServerEnv } from "@openrin/server";
-import { resourceCacheScope, setCacheScope } from "@openrin/server/cache-scope";
 import { validateJson } from "@openrin/server/errors";
 import { assertCanManageEntries } from "./entries-stale-renders.ts";
 
@@ -43,7 +42,6 @@ export function createEntryBulkRouter(): Router<ServerEnv> {
     const targetIds = uniqueIds;
 
     if (targetIds.length === 0) {
-      setCacheScope(c, "none");
       return c.json({
         ok: true,
         action: input.action,
@@ -124,7 +122,6 @@ export function createEntryBulkRouter(): Router<ServerEnv> {
     const affectedRows = collectAffectedEntryRows(batchResults, prePubStmts.length, chunks.length);
     const affectedIds = affectedRows.map((r) => r.id);
     if (affectedIds.length === 0) {
-      setCacheScope(c, "none");
       return c.json({
         ok: true,
         action: input.action,
@@ -154,10 +151,6 @@ export function createEntryBulkRouter(): Router<ServerEnv> {
       entryIds: affectedIds,
     });
 
-    setCacheScope(
-      c,
-      publicAffectedIds.length > 0 ? resourceCacheScope("entry", publicAffectedIds) : "none",
-    );
     return c.json({
       ok: true,
       action: input.action,

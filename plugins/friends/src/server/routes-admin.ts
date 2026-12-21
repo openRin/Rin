@@ -21,7 +21,6 @@ import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
 import { requirePermission } from "@openrin/server/auth";
 import { resolveTaskQueue } from "@openrin/server/bindings";
-import { cacheScopeMiddleware, setCacheScope } from "@openrin/server/cache-scope";
 import { AppError, validateJson } from "@openrin/server/errors";
 import { enqueueTaskBatch } from "@openrin/server/task-queue";
 import { parseIdParam, parseOptionalPagination } from "@openrin/server/utils";
@@ -57,8 +56,6 @@ function normalizeOptionalRssUrl(raw: string | null | undefined): string | null 
 export function createAdminFriendsRoutes(emit?: PluginRuntimeContext["emit"]) {
   const app = new Router<ServerEnv>();
   app.use("*", requirePermission("friends:manage"));
-  app.use("*", cacheScopeMiddleware("friends"));
-
   const syncAvatarRefs = (
     c: { get: (k: "rawDb") => D1Database },
     id: number,
@@ -155,7 +152,6 @@ export function createAdminFriendsRoutes(emit?: PluginRuntimeContext["emit"]) {
     const cacheEpoch = isApproved
       ? parseCacheEpochFromBatchResult(results[1] as D1Result<{ value_json?: string }>)
       : 0;
-    if (!isApproved) setCacheScope(c, "none");
     return c.json({ friend: toFriendDto(row), cacheEpoch }, 201);
   });
 
@@ -170,7 +166,6 @@ export function createAdminFriendsRoutes(emit?: PluginRuntimeContext["emit"]) {
   app.post("/reorder", validateJson(ReorderFriendSchema, "friends.invalidPayload"), async (c) => {
     const input = c.req.valid<InferOutput<typeof ReorderFriendSchema>>("json");
     const result = await reorderFriend(c.get("db"), input);
-    setCacheScope(c, result.cacheEpoch > 0 ? "friends" : "none");
     return c.json(result);
   });
 
@@ -179,7 +174,6 @@ export function createAdminFriendsRoutes(emit?: PluginRuntimeContext["emit"]) {
     const input = c.req.valid<InferOutput<typeof BatchFriendsSchema>>("json");
     const uniqueIds = [...new Set(input.ids)];
     if (uniqueIds.length === 0) {
-      setCacheScope(c, "none");
       return c.json({
         ok: true,
         action: input.action,
@@ -245,7 +239,6 @@ export function createAdminFriendsRoutes(emit?: PluginRuntimeContext["emit"]) {
       }>;
       cacheEpoch = parseCacheEpochFromBatchResult(epochRes);
     } else {
-      setCacheScope(c, "none");
     }
 
     return c.json({
@@ -271,7 +264,6 @@ export function createAdminFriendsRoutes(emit?: PluginRuntimeContext["emit"]) {
           data: { ids: chunk, selfOrigin, uploaderId },
         }));
         await enqueueTaskBatch(c.env, tasks);
-        setCacheScope(c, "none");
         return c.json(
           {
             ok: true,
@@ -289,7 +281,6 @@ export function createAdminFriendsRoutes(emit?: PluginRuntimeContext["emit"]) {
 
       const result = await localizeFriendAvatars(c, uniqueIds, { emit });
       if (result.localizedCount === 0 || result.cacheEpoch === 0) {
-        setCacheScope(c, "none");
       }
       return c.json(result);
     },
@@ -312,7 +303,6 @@ export function createAdminFriendsRoutes(emit?: PluginRuntimeContext["emit"]) {
         { ids: input.ids, force: input.force, allowQueue: true, emit },
       );
       if (result.mode === "queue") {
-        setCacheScope(c, "none");
         return c.json(result, 202);
       }
       if (
@@ -320,7 +310,6 @@ export function createAdminFriendsRoutes(emit?: PluginRuntimeContext["emit"]) {
         (result.compressedCount ?? 0) === 0 ||
         result.cacheEpoch === 0
       ) {
-        setCacheScope(c, "none");
       }
       return c.json(result);
     },
@@ -372,7 +361,6 @@ export function createAdminFriendsRoutes(emit?: PluginRuntimeContext["emit"]) {
     const cacheEpoch = affectsPublic
       ? parseCacheEpochFromBatchResult(results[1] as D1Result<{ value_json?: string }>)
       : 0;
-    if (!affectsPublic) setCacheScope(c, "none");
     return c.json({ friend: toFriendDto(updated), cacheEpoch });
   });
 
@@ -393,7 +381,6 @@ export function createAdminFriendsRoutes(emit?: PluginRuntimeContext["emit"]) {
       }>;
       cacheEpoch = parseCacheEpochFromBatchResult(epochRes);
     } else {
-      setCacheScope(c, "none");
     }
     await deleteFriendMediaRefsBatch(c.get("rawDb"), [id]);
     return c.json({ ok: true, cacheEpoch });
