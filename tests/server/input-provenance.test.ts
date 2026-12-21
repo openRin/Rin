@@ -196,4 +196,83 @@ describe("end-to-end static page input provenance & reverse index", () => {
     expect(metaDeps.has("site:siteFooter")).toBe(false);
     expect(htmlDeps.has("site:siteFooter")).toBe(true);
   });
+
+  test("analytics visit writes and entry_stats reads never record page deps or trigger mirror sync", async () => {
+    const { db } = setupDb();
+    const ssrDeps = new Set<string>();
+    const rdb = wrapD1ForReadTrace(db, ssrDeps);
+    await rdb.prepare("SELECT entry_id, pv, hll_data FROM entry_stats WHERE entry_id = 1").all();
+    expect(ssrDeps.has("table:entry_stats")).toBe(false);
+
+    await replacePageInputDeps(db, [
+      {
+        path: "/post/hello",
+        tags: [
+          "site:siteName",
+          "site:modules.friends",
+          "site:themeSettings.accentColor",
+          "entry:1",
+          "table:entry_stats",
+        ],
+      },
+    ]);
+
+    const visitTracker = createWriteProvenanceTracker();
+    const wdb = wrapD1ForWriteTrace(db, visitTracker);
+    await wdb
+      .prepare(
+        "INSERT INTO entry_stats (entry_id, pv, hll_data, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(entry_id) DO UPDATE SET pv = entry_stats.pv + 1",
+      )
+      .bind(1, 1, "", "2026-12-21T00:00:00.000Z")
+      .run();
+    recordWriteForStatement(
+      "INSERT INTO analytics_buckets (tier, dimension, bucket_ts, metric, dim_key, count) VALUES (1, 1, 1, 1, '/post/hello', 1)",
+      [],
+      [],
+      visitTracker,
+    );
+    expect([...visitTracker.mutatedTags]).toEqual([]);
+    expect([...visitTracker.structuralTables]).toEqual([]);
+
+    const storedRows = await db
+      .prepare("SELECT tag FROM page_input_deps WHERE path = ? ORDER BY tag")
+      .bind("/post/hello")
+      .all<{ tag: string }>();
+    expect((storedRows.results ?? []).map((r) => r.tag)).toEqual(["entry:1", "site:siteName"]);
+  });
+
+  test("replacePageInputDeps performs zero writes when target tags are unchanged", async () => {
+    const { sqlite, db } = setupDb();
+    const initialTags = ["site:siteName", "entry:1", "site:modules.entries"];
+    await replacePageInputDeps(db, [{ path: "/post/unchanged", tags: initialTags }]);
+
+    const writeSqls: string[] = [];
+    const countingDb = {
+      prepare: (sql: string) => {
+        const wrap = (inner: D1PreparedStatement): D1PreparedStatement =>
+          ({
+            bind: (...vals: unknown[]) => wrap(inner.bind(...vals)),
+            all: async () => {
+              if (/^\s*(INSERT|DELETE|UPDATE|REPLACE)\b/i.test(sql)) writeSqls.push(sql);
+              return inner.all();
+            },
+            first: () => inner.first(),
+            run: async () => {
+              if (/^\s*(INSERT|DELETE|UPDATE|REPLACE)\b/i.test(sql)) writeSqls.push(sql);
+              return inner.run();
+            },
+          }) as unknown as D1PreparedStatement;
+        return wrap(db.prepare(sql));
+      },
+      batch: (stmts: D1PreparedStatement[]) => db.batch(stmts),
+      exec: (sql: string) => db.exec(sql),
+    } as unknown as D1Database;
+
+    await replacePageInputDeps(countingDb, [{ path: "/post/unchanged", tags: initialTags }]);
+    expect(writeSqls).toHaveLength(0);
+    const rows = sqlite
+      .prepare("SELECT tag FROM page_input_deps WHERE path = ? ORDER BY tag")
+      .all("/post/unchanged") as Array<{ tag: string }>;
+    expect(rows.map((r) => r.tag)).toEqual(["entry:1", "site:siteName"]);
+  });
 });

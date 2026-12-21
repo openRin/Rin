@@ -624,4 +624,95 @@ describe("r2-mirror unified task manager integration", () => {
     });
     expect(sent.length).toBe(sentBefore);
   });
+
+  test("handleMirrorQueueBatch acks messages gracefully when D1 quota limit is exceeded", async () => {
+    const quotaErr = new Error(
+      "D1_ERROR: Your account has exceeded D1's free tier daily row write limit. Upgrade to a paid plan or wait until tomorrow (midnight UTC) to continue.",
+    );
+    const fakeDb = {
+      prepare: () => ({
+        bind: function () {
+          return this;
+        },
+        first: async () => ({
+          id: "job-quota-1",
+          type: "mirror:sync",
+          plugin_id: "r2-mirror",
+          status: "queued",
+          generation: 1,
+          meta_json: "{}",
+        }),
+        all: async () => ({ success: true, results: [], meta: {} }),
+        run: async () => {
+          throw quotaErr;
+        },
+      }),
+      batch: async () => {
+        throw quotaErr;
+      },
+    } as unknown as D1Database;
+    const { bucket } = createMemoryR2();
+    const env = {
+      DB: fakeDb,
+      SITE_BUCKET: bucket,
+      SITE_ORIGIN: "https://blog.example.com",
+    } as unknown as RinEnv;
+
+    let syncAcked = 0;
+    let syncRetried = 0;
+    let renderAcked = 0;
+    let renderRetried = 0;
+    const origErr = console.error;
+    console.error = () => {};
+    try {
+      await handleMirrorQueueBatch(
+        {
+          queue: "rin-demo-tasks",
+          messages: [
+            {
+              id: "m-sync",
+              timestamp: new Date(),
+              attempts: 1,
+              body: {
+                type: "mirror:sync",
+                data: { origin: "https://blog.example.com", scope: "full", tier: "full" },
+                _job: { id: "job-quota-1", generation: 1 },
+              },
+              ack: () => {
+                syncAcked += 1;
+              },
+              retry: () => {
+                syncRetried += 1;
+              },
+            },
+            {
+              id: "m-batch",
+              timestamp: new Date(),
+              attempts: 1,
+              body: {
+                type: "mirror:render-batch",
+                data: { origin: "https://blog.example.com", jobId: "j1", paths: ["/"] },
+              },
+              ack: () => {
+                renderAcked += 1;
+              },
+              retry: () => {
+                renderRetried += 1;
+              },
+            },
+          ],
+          ackAll: () => {},
+          retryAll: () => {},
+        } as unknown as MessageBatch<unknown>,
+        env,
+        async () => ({ invalidated: false }),
+      );
+    } finally {
+      console.error = origErr;
+    }
+    expect(syncAcked).toBe(1);
+    expect(syncRetried).toBe(0);
+    expect(renderAcked).toBe(1);
+    expect(renderRetried).toBe(0);
+  });
 });
