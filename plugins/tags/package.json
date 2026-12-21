@@ -1,6 +1,6 @@
 {
   "name": "@openrin/plugin-tags",
-  "version": "1.2.3-dev",
+  "version": "1.2.3",
   "description": "Article tagging, tag archive pages, and tag cloud",
   "license": "MIT",
   "repository": {
@@ -27,15 +27,15 @@
     "check": "tsc --noEmit"
   },
   "dependencies": {
-    "@openrin/contracts": "1.2.1",
-    "@openrin/core": "1.2.1",
-    "@openrin/i18n": "1.2.1",
-    "@openrin/plugin-kernel": "1.2.1",
-    "@openrin/server": "1.2.1",
-    "@openrin/theme-sdk": "1.2.1",
+    "@openrin/contracts": "1.2.2",
+    "@openrin/core": "1.2.2",
+    "@openrin/i18n": "1.2.2",
+    "@openrin/plugin-kernel": "1.2.2",
+    "@openrin/server": "1.2.2",
+    "@openrin/theme-sdk": "1.2.2",
     "@openrin/blog-core": "workspace:*",
-    "@openrin/jsx": "1.2.1",
-    "@openrin/db": "1.2.1"
+    "@openrin/jsx": "1.2.2",
+    "@openrin/db": "1.2.2"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "latest",
