@@ -21,6 +21,7 @@ import {
   DIMENSION,
   METRIC,
 } from "./constants.ts";
+import { normalizeRefererKey } from "./referer.ts";
 
 export interface RollupRow {
   tier: number;
@@ -105,6 +106,7 @@ export function foldRawEventsIntoDeltas(
     addStringCountToDelta(delta, DIMENSION.PAGE, rawMetric, ev.path, 1);
     addStringCountToDelta(delta, DIMENSION.REGION, rawMetric, ev.region || "unknown", 1);
     addStringCountToDelta(delta, DIMENSION.IP, rawMetric, ev.ip || "unknown", 1);
+    addStringCountToDelta(delta, DIMENSION.REFERER, rawMetric, normalizeRefererKey(ev.referer), 1);
   }
   return nextCompactedUpToId;
 }
@@ -182,7 +184,11 @@ export function buildRollupUpsertStatements(
     const cap = CARDINALITY_CAP[delta.tier];
     for (const [tag, entryMap] of sections) {
       const { dimension } = splitSectionTag(tag);
-      if (dimension === DIMENSION.PAGE || dimension === DIMENSION.IP) {
+      if (
+        dimension === DIMENSION.PAGE ||
+        dimension === DIMENSION.IP ||
+        dimension === DIMENSION.REFERER
+      ) {
         foldedTailRows += foldSectionCardinality(entryMap, cap);
       }
     }

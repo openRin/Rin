@@ -57,12 +57,18 @@ export interface AnalyticsVisitSinkInput {
   pagePath: string;
   ip: string;
   region: string;
+  referer?: string;
   entryId?: number;
 }
 
 export interface AnalyticsVisitSink {
   isEnabledFromSettingsJson(rawJson: string | undefined): boolean;
   normalizeRegionKey(request: Request): string;
+  sanitizeRefererUrl?(
+    rawReferer: string | null | undefined,
+    siteOrigin?: string | null,
+    currentPagePath?: string | null,
+  ): string;
   prepareVisitStatement(
     db: D1Database,
     input: AnalyticsVisitSinkInput,
@@ -123,7 +129,7 @@ async function runEntryVisitWrite(
   nextHll: string | null,
   nowIso: string,
   sink: AnalyticsVisitSink | null,
-  insightInput: { pagePath: string; ip: string; region: string },
+  insightInput: { pagePath: string; ip: string; region: string; referer?: string },
   env: ServerEnv["Bindings"],
 ): Promise<void> {
   const entryStatsStmt =
@@ -148,6 +154,7 @@ async function runEntryVisitWrite(
       pagePath: insightInput.pagePath,
       ip: insightInput.ip,
       region: insightInput.region,
+      referer: insightInput.referer,
       entryId,
     },
     env,
@@ -218,13 +225,21 @@ export function createPublicAnalyticsRoutes(getVisitSink?: AnalyticsVisitSinkPro
       skipD1Bookmark(c);
       const db = c.get("rawDb");
       const timing = c.get("timing");
-      const { entryId, path } = c.req.valid<InferOutput<typeof RecordVisitSchema>>("json");
+      const {
+        entryId,
+        path,
+        referer: bodyReferer,
+      } = c.req.valid<InferOutput<typeof RecordVisitSchema>>("json");
       const ip =
         c.req.header("cf-connecting-ip") ??
         c.req.header("x-forwarded-for")?.split(",")[0]?.trim() ??
         "anon";
       const sink = getVisitSink?.() ?? null;
       const region = sink ? sink.normalizeRegionKey(c.req.raw) : "unknown";
+      const siteOrigin = c.env.SITE_ORIGIN || new URL(c.req.url).origin;
+      const rawReferer = bodyReferer?.trim() || c.req.header("referer") || "";
+      const resolveSafeReferer = (targetPath: string) =>
+        sink?.sanitizeRefererUrl ? sink.sanitizeRefererUrl(rawReferer, siteOrigin, targetPath) : "";
 
       if (entryId === undefined) {
         const warmStates = await readWarmModuleStates(c, db);
@@ -247,13 +262,15 @@ export function createPublicAnalyticsRoutes(getVisitSink?: AnalyticsVisitSinkPro
             params: { featureId: "analytics-insights" },
           });
         }
+        const visitPath = path || "/";
         await timing.time("d1_write", () =>
           sink.recordVisit(
             db,
             {
-              pagePath: path || "/",
+              pagePath: visitPath,
               ip,
               region,
+              referer: resolveSafeReferer(visitPath),
             },
             c.env,
           ),
@@ -319,7 +336,7 @@ export function createPublicAnalyticsRoutes(getVisitSink?: AnalyticsVisitSinkPro
           hllToWrite,
           nowIso,
           activeSink,
-          { pagePath, ip, region },
+          { pagePath, ip, region, referer: resolveSafeReferer(pagePath) },
           c.env,
         ),
       );

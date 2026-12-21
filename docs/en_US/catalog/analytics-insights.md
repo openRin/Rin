@@ -35,7 +35,8 @@
 
 | Method | Path | Description |
 | :--- | :--- | :--- |
-| `GET` | `/api/v1/plugins/analytics-insights/timeseries` | Params: `startAt`, `endAt` (≤ 366 days), `granularity`, `groupBy` (`metric`\|`page`\|`region`\|`ip`); Top-24 series plus `__other__`, resolves post titles for `page` |
+| `GET` | `/api/v1/plugins/analytics-insights/timeseries` | Params: `startAt`, `endAt` (≤ 366 days), `granularity`, `groupBy` (`metric`\|`page`\|`referer`\|`region`\|`ip`); Top-24 series plus `__other__`, resolves post titles for `page` |
+| `GET` | `/api/v1/plugins/analytics-insights/recent` | Cursor-paginated raw access logs from `analytics_events` (`limit`, `beforeId`, `metric`, escaped `search`, title enrichment, `Cache-Control: no-store`) |
 | `GET` | `/api/v1/plugins/analytics-insights/storage` | Live counts and byte estimates across `analytics_rollups`, `analytics_dict`, `analytics_events` (incl. pending compaction), and last compaction metadata |
 | `POST` | `/api/v1/plugins/analytics-insights/compact` | Trigger full compaction and return pruned counts (skips D1 bookmark, `Cache-Control: no-store`) |
 

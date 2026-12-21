@@ -168,6 +168,8 @@ declare module "@openrin/plugin-kernel" {
       pagePath?: string;
       ip?: string;
       region?: string;
+      referer?: string;
+      siteOrigin?: string;
     }) => void | Promise<void>;
     "comment:after-moderate": (payload: {
       commentId: number;

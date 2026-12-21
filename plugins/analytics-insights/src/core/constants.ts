@@ -12,8 +12,12 @@ export const DIMENSION = {
   PAGE: 1,
   REGION: 2,
   IP: 3,
+  REFERER: 4,
 } as const;
 export type DimensionCode = (typeof DIMENSION)[keyof typeof DIMENSION];
+
+export const DIRECT_REFERER_KEY = "direct";
+export const INTERNAL_REFERER_KEY = "internal";
 
 export const METRIC = {
   VISIT: 0,
@@ -37,6 +41,7 @@ export const GRANULARITY_SECONDS: Record<Exclude<AnalyticsGranularity, "auto">, 
 export const GROUP_BY_DIMENSION: Record<AnalyticsGroupBy, DimensionCode> = {
   metric: DIMENSION.TOTAL,
   page: DIMENSION.PAGE,
+  referer: DIMENSION.REFERER,
   region: DIMENSION.REGION,
   ip: DIMENSION.IP,
 };

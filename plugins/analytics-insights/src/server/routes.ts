@@ -1,4 +1,7 @@
-import { AnalyticsTimeseriesQuerySchema } from "@openrin/blog-core/contracts";
+import {
+  AnalyticsRecentEventsQuerySchema,
+  AnalyticsTimeseriesQuerySchema,
+} from "@openrin/blog-core/contracts";
 import { v } from "@openrin/contracts";
 import { Router } from "@openrin/contracts/router";
 import type { ServerEnv } from "@openrin/server";
@@ -8,6 +11,7 @@ import { validationErrorResponse } from "@openrin/server/errors";
 import { compactAnalyticsBuckets, enqueueOpportunisticCompaction } from "../core/compactor.ts";
 import { readBucketStorageStats } from "../core/compactor-stats.ts";
 import { queryAnalyticsTimeseries } from "./query.ts";
+import { queryRecentAnalyticsEvents } from "./recent.ts";
 
 export function createAnalyticsInsightsRoutes() {
   const app = new Router<ServerEnv>();
@@ -27,6 +31,26 @@ export function createAnalyticsInsightsRoutes() {
     enqueueOpportunisticCompaction(c.env);
     const data = await queryAnalyticsTimeseries(c.get("rawDb"), parsed.output);
     return c.json(data);
+  });
+
+  app.get("/recent", requirePermission("analytics:view"), async (c) => {
+    const rawQuery = {
+      limit: c.req.query("limit") ?? "50",
+      beforeId: c.req.query("beforeId") || undefined,
+      metric: c.req.query("metric") ?? "all",
+      search: c.req.query("search") ?? "",
+    };
+    const parsed = v.safeParse(AnalyticsRecentEventsQuerySchema, rawQuery);
+    if (!parsed.success) {
+      return validationErrorResponse(c, "analytics.invalidTimeRange", parsed.issues);
+    }
+    enqueueOpportunisticCompaction(c.env);
+    const result = await queryRecentAnalyticsEvents(c.get("rawDb"), {
+      ...parsed.output,
+      siteOrigin: c.env.SITE_ORIGIN || new URL(c.req.url).origin,
+    });
+    c.header("Cache-Control", "no-store");
+    return c.json(result);
   });
 
   app.get("/storage", requirePermission("analytics:view"), async (c) => {

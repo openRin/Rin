@@ -175,5 +175,209 @@
   border-top: 1px solid var(--rin-border);
 }
 
+.rin-insights-storage-val {
+  text-align: right;
+}
+
+.rin-insights-recent-search {
+  width: min(17rem, 100%);
+  min-width: 12rem;
+}
+
+.rin-insights-recent-card {
+  background: var(--rin-surface);
+  overflow: hidden;
+  container-type: inline-size;
+}
+
+.rin-insights-log-head-row,
+.rin-insights-log-row {
+  display: grid;
+  grid-template-columns: 9.75rem minmax(4.5rem, auto) minmax(0, 1.35fr) minmax(0, 1.15fr) minmax(6rem, 0.7fr) minmax(6.5rem, 8.5rem);
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.625rem 1rem;
+}
+
+.rin-insights-log-head-row {
+  font-size: 0.6875rem;
+  font-weight: 500;
+  color: var(--rin-text-muted);
+  border-bottom: 1px solid var(--rin-border);
+}
+
+.rin-insights-log-row {
+  font-size: 0.8125rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--rin-border) 65%, transparent);
+  transition: background-color var(--rin-motion-fast);
+
+  &:last-child {
+    border-bottom: 0;
+  }
+
+  &:hover {
+    background: color-mix(in srgb, var(--rin-surface-muted) 50%, transparent);
+  }
+}
+
+.rin-insights-log-time {
+  font-size: 0.75rem;
+  color: var(--rin-text-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  white-space: nowrap;
+}
+
+.rin-insights-log-metric {
+  font-size: 0.75rem;
+  color: var(--rin-text-muted);
+  white-space: nowrap;
+
+  &[data-kind="comment"] {
+    color: var(--rin-accent);
+    font-weight: 500;
+  }
+}
+
+.rin-insights-log-page {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 0.125rem;
+}
+
+.rin-insights-log-page-title {
+  color: var(--rin-text);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rin-insights-log-page-path {
+  font-size: 0.7rem;
+  color: var(--rin-text-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rin-insights-log-referer {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+
+.rin-insights-log-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  max-width: 100%;
+  font-size: 0.75rem;
+  color: var(--rin-accent);
+  text-decoration: none;
+  border-radius: var(--rin-radius-sm);
+
+  &:hover {
+    text-decoration: underline;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--rin-accent);
+    outline-offset: 2px;
+  }
+
+  svg {
+    flex-shrink: 0;
+  }
+}
+
+.rin-insights-log-internal {
+  font-size: 0.75rem;
+  color: var(--rin-text-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.rin-insights-log-truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rin-insights-log-region {
+  font-size: 0.75rem;
+  color: var(--rin-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rin-insights-log-ip {
+  font-size: 0.75rem;
+  color: var(--rin-text-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rin-insights-log-more {
+  display: flex;
+  justify-content: center;
+  padding: 0.75rem 1rem;
+  border-top: 1px solid var(--rin-border);
+}
+
+@container (max-width: 780px) {
+  .rin-insights-log-head {
+    display: none;
+  }
+
+  .rin-insights-log-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 0.25rem 0.75rem;
+    padding: 0.75rem 0.875rem;
+  }
+
+  .rin-insights-log-page {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+
+  .rin-insights-log-time {
+    grid-column: 1 / 2;
+    grid-row: 2;
+    font-size: 0.6875rem;
+  }
+
+  .rin-insights-log-metric {
+    grid-column: 2 / 3;
+    grid-row: 2;
+    text-align: right;
+    font-size: 0.6875rem;
+
+    &[data-kind="visit"] {
+      display: none;
+    }
+  }
+
+  .rin-insights-log-referer {
+    grid-column: 1 / -1;
+    grid-row: 3;
+  }
+
+  .rin-insights-log-region {
+    grid-column: 1 / 2;
+    grid-row: 4;
+    font-size: 0.6875rem;
+  }
+
+  .rin-insights-log-ip {
+    grid-column: 2 / 3;
+    grid-row: 4;
+    text-align: right;
+    font-size: 0.6875rem;
+  }
+}
 
 @import "./_charts.less";

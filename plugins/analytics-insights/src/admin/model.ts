@@ -17,7 +17,13 @@ export const TIME_PRESETS: Record<TimePresetKey, { hours: number }> = {
 };
 
 export const TIME_PRESET_KEYS: readonly TimePresetKey[] = ["1h", "24h", "7d", "30d"];
-export const GROUP_BY_KEYS: readonly AnalyticsGroupBy[] = ["metric", "page", "region", "ip"];
+export const GROUP_BY_KEYS: readonly AnalyticsGroupBy[] = [
+  "metric",
+  "page",
+  "referer",
+  "region",
+  "ip",
+];
 export const GRANULARITY_KEYS: readonly AnalyticsGranularity[] = ["auto", "5m", "1h", "6h", "1d"];
 
 const GRANULARITY_SEC_MAP: Record<Exclude<AnalyticsGranularity, "auto">, number> = {
@@ -137,6 +143,36 @@ export function formatCompactBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+export interface RefererDisplay {
+  kind: "direct" | "internal" | "external";
+  label: string;
+  href?: string;
+}
+
+export function formatRefererDisplay(referer: string | null | undefined): RefererDisplay {
+  const trimmed = (referer ?? "").trim();
+  if (!trimmed) return { kind: "direct", label: "" };
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//") && !trimmed.startsWith("/\\")) {
+    return { kind: "internal", label: trimmed };
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return { kind: "direct", label: "" };
+    }
+    parsed.username = "";
+    parsed.password = "";
+    parsed.search = "";
+    parsed.hash = "";
+    const host = parsed.hostname.replace(/^www\./i, "");
+    const path = parsed.pathname === "/" ? "" : parsed.pathname;
+    const label = `${host}${path}`.slice(0, 64);
+    return { kind: "external", label: label || host, href: parsed.toString() };
+  } catch {
+    return { kind: "direct", label: "" };
+  }
 }
 
 export interface DashboardChartSeries {

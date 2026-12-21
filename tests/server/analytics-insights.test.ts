@@ -514,7 +514,7 @@ describe("analytics-insights recording, compaction, and queries", () => {
     expect(await maybeRunOpportunisticCompaction(d1, nowSec)).toBe(true);
     const liveAfter = await readBucketStorageStats(d1);
     expect(liveAfter.totalRows).toBe(1);
-    expect(liveAfter.dictEntries).toBe(3);
+    expect(liveAfter.dictEntries).toBe(4);
     expect(liveAfter.rawEvents).toBe(1);
     expect(liveAfter.uncompactedEvents).toBe(0);
 
@@ -526,5 +526,118 @@ describe("analytics-insights recording, compaction, and queries", () => {
 
     // After >= 1h since lastCompactedAt -> runs again cleanly
     expect(await maybeRunOpportunisticCompaction(d1, nowSec + 4_000)).toBe(true);
+  });
+
+  test("sanitizes referers, aggregates groupBy=referer across uncompacted + compacted data, and paginates recent logs safely", async () => {
+    const { d1, sqlite } = setupDb();
+    const { normalizeRefererKey, sanitizeRefererUrl } = await import(
+      "../../plugins/analytics-insights/src/core/referer.ts"
+    );
+    const { queryRecentAnalyticsEvents } = await import(
+      "../../plugins/analytics-insights/src/server/recent.ts"
+    );
+
+    // XSS, credentials, hash, self-referer, internal, external normalization
+    expect(sanitizeRefererUrl("javascript:alert(1)", "https://rin.example", "/post/a")).toBe("");
+    expect(sanitizeRefererUrl("data:text/html,hi", "https://rin.example", "/post/a")).toBe("");
+    expect(
+      sanitizeRefererUrl(
+        "https://user:pass@www.Google.com/search?q=rin&token=secret#frag",
+        "https://rin.example",
+        "/post/a",
+      ),
+    ).toBe("https://www.google.com/search");
+    expect(sanitizeRefererUrl("/\\evil.com", "https://rin.example", "/post/a")).toBe("");
+    expect(
+      sanitizeRefererUrl("https://rin.example/post/a?foo=1", "https://rin.example", "/post/a"),
+    ).toBe("");
+    expect(
+      sanitizeRefererUrl(
+        "https://rin.example/zh-CN/archive/?p=2",
+        "https://rin.example",
+        "/post/a",
+      ),
+    ).toBe("/archive");
+    expect(normalizeRefererKey("")).toBe("direct");
+    expect(normalizeRefererKey("/archive")).toBe("internal");
+    expect(normalizeRefererKey("https://www.google.com/search?q=rin")).toBe("google.com");
+
+    const nowSec = 1_765_800_000;
+    await recordAnalyticsEvent(d1, {
+      metric: METRIC.VISIT,
+      pagePath: "/post/hello-world",
+      ip: "203.0.113.10",
+      region: "CN:SH",
+      referer: "https://www.github.com/openRin/Rin",
+      siteOrigin: "https://rin.example",
+      nowSec,
+    });
+    await compactAnalyticsBuckets(d1, { nowSec });
+
+    // Add uncompacted events (internal + direct + LIKE wildcard test)
+    await recordAnalyticsEvent(d1, {
+      metric: METRIC.VISIT,
+      pagePath: "/post/hello-world",
+      ip: "198.51.100.2",
+      region: "US",
+      referer: "https://rin.example/archive",
+      siteOrigin: "https://rin.example",
+      nowSec: nowSec + 60,
+    });
+    await recordAnalyticsEvent(d1, {
+      metric: METRIC.COMMENT,
+      pagePath: "/post/100%_test",
+      ip: "198.51.100.3",
+      region: "JP",
+      referer: "",
+      siteOrigin: "https://rin.example",
+      nowSec: nowSec + 120,
+    });
+
+    const refTs = await queryAnalyticsTimeseries(d1, {
+      startAt: nowSec - 3600,
+      endAt: nowSec + 600,
+      granularity: "5m",
+      groupBy: "referer",
+      nowSec: nowSec + 600,
+    });
+    expect(refTs.visits.total).toBe(2);
+    expect(refTs.visits.series.map((s) => s.id).sort()).toEqual(["github.com", "internal"]);
+    expect(refTs.comments.series[0]?.id).toBe("direct");
+
+    const page1 = await queryRecentAnalyticsEvents(d1, { limit: 2, metric: "all" });
+    expect(page1.items).toHaveLength(2);
+    expect(page1.hasMore).toBe(true);
+    expect(page1.totalBuffered).toBe(3);
+    expect(page1.items[0]?.metric).toBe("comment");
+    expect(page1.items[1]?.pageTitle).toBe("你好世界");
+    expect(page1.items[1]?.refererKey).toBe("internal");
+
+    const page2 = await queryRecentAnalyticsEvents(d1, {
+      limit: 2,
+      beforeId: page1.nextCursor ?? undefined,
+      metric: "all",
+    });
+    expect(page2.items).toHaveLength(1);
+    expect(page2.hasMore).toBe(false);
+    expect(page2.items[0]?.refererKey).toBe("github.com");
+
+    // Escaped LIKE search matches literal 100%_ without acting as SQL wildcard
+    const literalSearch = await queryRecentAnalyticsEvents(d1, {
+      limit: 10,
+      metric: "all",
+      search: "100%_",
+    });
+    expect(literalSearch.items).toHaveLength(1);
+    expect(literalSearch.items[0]?.path).toBe("/post/100%_test");
+
+    // Verify EXPLAIN QUERY PLAN uses PK reverse scan with zero TEMP B-TREE
+    const plan = sqlite
+      .prepare(
+        "EXPLAIN QUERY PLAN SELECT id, ts FROM analytics_events WHERE id < ? ORDER BY id DESC LIMIT 50",
+      )
+      .all(999) as Array<{ detail: string }>;
+    const detail = plan.map((r) => r.detail).join("\n");
+    expect(detail).not.toContain("TEMP B-TREE");
   });
 });

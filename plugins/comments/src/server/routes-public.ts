@@ -258,8 +258,8 @@ export function createPublicCommentsRoutes(
         normalizePostPermalinkFormat(entriesCfg.postPermalinkFormat),
       );
 
+      const siteOrigin = resolveSiteOrigin(c.env.SITE_ORIGIN, c.req.url);
       if (resolveTaskQueue(c.env)) {
-        const siteOrigin = resolveSiteOrigin(c.env.SITE_ORIGIN, c.req.url);
         await enqueuePublicCommentNotifications(c.env, {
           dto,
           status,
@@ -290,6 +290,8 @@ export function createPublicCommentsRoutes(
           pagePath,
           ip,
           region: /^[A-Z]{2}$/.test(rawCountry) ? rawCountry : "unknown",
+          referer: c.req.header("referer") ?? "",
+          siteOrigin,
         })
         .catch(() => {});
 
