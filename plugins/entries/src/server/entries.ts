@@ -11,6 +11,7 @@ import { resourceCacheScope, setCacheScope } from "@openrin/server/cache-scope";
 import { AppError, validateJson } from "@openrin/server/errors";
 import { parseIdParam } from "@openrin/server/utils";
 import { registerEntryCreateRoute } from "./entries-create.ts";
+import { registerEntryEmbedPreviewRoute } from "./entries-embed-preview.ts";
 import { registerEntryListRoutes } from "./entries-list.ts";
 import { computeNextPinnedAt, loadOwnedEntry, runWithPinnedAtFallback } from "./entries-shared.ts";
 import { registerEntryUpdateRoute } from "./entries-update.ts";
@@ -37,6 +38,7 @@ export function createEntryRoutes(
   );
   app.lazy("/batch", () => import("./entries-bulk.ts").then((m) => m.createEntryBulkRouter()));
 
+  registerEntryEmbedPreviewRoute(app);
   registerEntryListRoutes(app);
   registerEntryCreateRoute(app, emit);
   registerEntryUpdateRoute(app, emit);

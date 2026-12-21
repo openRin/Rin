@@ -143,6 +143,7 @@ export const entriesAdmin = {
     translateApplied: "翻訳を統合して適用しました",
     translateSelectAtLeastOne: "翻訳先言語を1つ以上選択してください",
     translateSelectBlocksEmpty: "翻訳する段落を1つ以上選択してください",
+    embedNotFound: "埋め込みが見つからないか非公開です",
   },
   adminSettings: {
     entriesReadingSection: "表示と閲覧",

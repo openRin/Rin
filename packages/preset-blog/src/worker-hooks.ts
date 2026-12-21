@@ -82,6 +82,18 @@ export const hooks: WorkerLifecycleHooks = {
         });
       }) as never,
     );
+    kernel.provide(
+      "proseEmbedAssetUrls" as never,
+      (async () => {
+        const { getAssetManifest } = await import("@openrin/web-host/asset-manifest");
+        const manifest = getAssetManifest();
+        const pluginCss = manifest.pluginCss ?? {};
+        return Object.values(pluginCss).filter(
+          (url): url is string =>
+            typeof url === "string" && (url.startsWith("/") || url.startsWith("http://localhost:")),
+        );
+      }) as never,
+    );
   },
   onAfterApiMutation: async (ctx) => {
     const { handleMirrorAfterApiMutation } = await import("@openrin/plugin-r2-mirror/mirror-hooks");

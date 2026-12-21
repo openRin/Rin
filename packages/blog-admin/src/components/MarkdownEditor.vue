@@ -23,6 +23,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useEditorScrollSync } from "../lib/editor-scroll-sync.ts";
 import { adminMediaApi } from "../lib/media-api.ts";
 import { createPreviewDomPatcher } from "../lib/preview-dom-patcher.ts";
+import { useEmbedPreview } from "../lib/use-embed-preview.ts";
 import { useProsePreview } from "../lib/use-prose-preview.ts";
 import {
   handlePreviewImageError,
@@ -56,6 +57,9 @@ const { ensureMediaVariantsLoaded, mergeUploadedAsset, rewriteHtml } =
 
 const renderedPreviewHtml = computed(() => rewriteHtml(previewHtml.value));
 const patcher = createPreviewDomPatcher();
+const embedPreview = useEmbedPreview({
+  missingLabel: () => t("adminEditor.embedNotFound"),
+});
 const scrollSync = useEditorScrollSync({
   textareaRef,
   previewRef,
@@ -83,16 +87,22 @@ function applyPreviewPatch(html: string) {
   if (!el || viewMode.value === "edit") return;
   const wasPinned = scrollSync.isEditorPinnedToBottom();
   const res = patcher.patch(el, html);
+  const finishLayout = () => {
+    patcher.clearHeightLocks();
+    scrollSync.invalidateAnchors();
+    scrollSync.syncIfPinnedToBottom(wasPinned);
+  };
   if (res.changed) {
     scrollSync.invalidateAnchors();
     scrollSync.syncIfPinnedToBottom(wasPinned);
   }
+  embedPreview.hydrate(el, {
+    locale: props.locale || "zh-CN",
+    entrySlug: props.entrySlug || "",
+    onLayoutChange: finishLayout,
+  });
   if (res.needsEnhance) {
-    void runPreviewEnhancements().then(() => {
-      patcher.clearHeightLocks();
-      scrollSync.invalidateAnchors();
-      scrollSync.syncIfPinnedToBottom(wasPinned);
-    });
+    void runPreviewEnhancements().then(finishLayout);
   } else {
     patcher.clearHeightLocks();
   }
@@ -362,9 +372,25 @@ watch(
   },
 );
 
+watch(
+  () => props.locale,
+  () => {
+    const el = previewRef.value;
+    if (!el || viewMode.value === "edit") return;
+    embedPreview.hydrate(el, {
+      locale: props.locale || "zh-CN",
+      entrySlug: props.entrySlug || "",
+      onLayoutChange: () => {
+        scrollSync.invalidateAnchors();
+      },
+    });
+  },
+);
+
 onBeforeUnmount(() => {
   window.removeEventListener("keydown", handleEscapeKey);
   if (renderTimer) clearTimeout(renderTimer);
+  embedPreview.dispose();
   patcher.reset();
   scrollSync.dispose();
 });

@@ -44,6 +44,29 @@ describe("extractMarkdownAnchors", () => {
   test("returns empty array for empty content", () => {
     expect(extractMarkdownAnchors("")).toEqual([]);
   });
+
+  test("extracts standalone embed shortcodes outside fenced code blocks", () => {
+    const md = [
+      "# Title",
+      "",
+      "[[download:rin-kit]]",
+      "",
+      "```md",
+      "[[poll:ignored-in-fence]]",
+      "```",
+      "",
+      "Inline [[poll:ignored-inline]] text",
+      "",
+      "[[poll:fav-theme]]",
+    ].join("\n");
+
+    expect(extractMarkdownAnchors(md)).toEqual([
+      { kind: "heading", level: 1, line: 0 },
+      { kind: "embed", line: 2 },
+      { kind: "code", line: 4 },
+      { kind: "embed", line: 10 },
+    ]);
+  });
 });
 
 describe("estimateVisualLineOffsets", () => {
