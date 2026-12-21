@@ -34,28 +34,32 @@ export interface ReleaseWindowDecision {
 
 const STABLE_TAG_RE = /^v(\d+)\.(\d+)\.(\d+)$/;
 const BASE_SEMVER_RE = /^v?(\d+)\.(\d+)\.(\d+)/;
-const RELEASE_BUMP_SUBJECT_RE = /^(?:chore\(release\):|chore:\s*bump\b)/i;
+const RELEASE_COMMIT_SUBJECT_RE =
+  /^(?:(?:chore|feat|fix|ci|docs|refactor|build)\(release\):|chore:\s*bump\b|release(?:\([^)]*\))?:)/i;
+const SHIPPABLE_PREFIX_RE = /^(?:packages|plugins|migrations)\//;
+const SHIPPABLE_EXACT_RE = /^(?:worker-hooks\.ts|rin\.config\.ts)$/;
+const TEST_FILE_RE = /(?:^|\/)__tests__\/|\.(?:test|spec)\.[cm]?[jt]sx?$/i;
 
-export function isNonPackagePath(filePath: string): boolean {
+export function isShippablePackagePath(filePath: string): boolean {
   const normalized = filePath.trim().replace(/^\/+/, "");
-  if (!normalized) return true;
-  if (normalized.startsWith("docs/") || normalized.startsWith(".github/")) return true;
-  if (normalized.toLowerCase().endsWith(".md")) return true;
-  const base = normalized.slice(normalized.lastIndexOf("/") + 1);
-  return /^LICENSE(?:[.-]|$)/i.test(base);
+  if (!normalized) return false;
+  if (normalized.toLowerCase().endsWith(".md")) return false;
+  if (TEST_FILE_RE.test(normalized)) return false;
+  return SHIPPABLE_PREFIX_RE.test(normalized) || SHIPPABLE_EXACT_RE.test(normalized);
 }
 
-export function isReleaseBumpSubject(subject: string): boolean {
-  return RELEASE_BUMP_SUBJECT_RE.test(subject.trim());
+export function isReleaseCommitSubject(subject: string): boolean {
+  return RELEASE_COMMIT_SUBJECT_RE.test(subject.trim());
 }
+
+export const isReleaseBumpSubject = isReleaseCommitSubject;
 
 export function isEligibleReleaseCommit(commit: {
   subject: string;
   files: readonly string[];
 }): boolean {
-  if (isReleaseBumpSubject(commit.subject)) return false;
-  if (commit.files.length > 0 && commit.files.every(isNonPackagePath)) return false;
-  return true;
+  if (isReleaseCommitSubject(commit.subject)) return false;
+  return commit.files.some(isShippablePackagePath);
 }
 
 export function parseStableTagVersion(tag: string): [number, number, number] | null {
@@ -285,6 +289,8 @@ function main(): void {
   const range = lastStableTag ? `${lastStableTag}..HEAD` : "HEAD";
   const logRaw = runGit([
     "log",
+    "--first-parent",
+    "-m",
     "--reverse",
     "--format====COMMIT===%n%H%n%ct%n%s",
     "--name-only",

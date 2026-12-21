@@ -61,8 +61,28 @@ jobs:
         with:
           bun-version: "1.4.5"
 
+      - name: Check If SDK Release Is In Flight
+        id: sdk_flight
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          SKIP="false"
+          for st in in_progress queued; do
+            ACTIVE=$(gh api "repos/openRin/sdk/actions/runs?status=${st}&per_page=20" 2>/dev/null | jq -r '
+              [.workflow_runs[]? | select(.name == "Release" or .name == "Publish @openrin/* SDKs")] | length
+            ' 2>/dev/null || echo "0")
+            if [ "${ACTIVE:-0}" -gt 0 ] 2>/dev/null; then
+              echo "::notice::Deferring Rin auto-release tick: openRin/sdk has ${ACTIVE} ${st} release/publish run(s); waiting for sdk-released."
+              SKIP="true"
+              break
+            fi
+          done
+          echo "skip=${SKIP}" >> "$GITHUB_OUTPUT"
+
       - name: Resolve Target SDK Version
         id: sdk
+        if: steps.sdk_flight.outputs.skip != 'true'
         env:
           INPUT_SDK_VERSION: ${{ inputs.sdk_version }}
           DISPATCH_SDK_VERSION: ${{ github.event.client_payload.sdk_version }}
@@ -99,6 +119,7 @@ jobs:
 
       - name: Evaluate Release Window
         id: window
+        if: steps.sdk_flight.outputs.skip != 'true'
         env:
           EVENT_NAME: ${{ github.event_name }}
           QUIET_MINUTES: ${{ inputs.quiet_minutes || vars.AUTO_RELEASE_QUIET_MINUTES || '120' }}
@@ -126,7 +147,7 @@ jobs:
           bun scripts/lib/release-window.ts "${ARGS[@]}"
 
       - name: Verify HEAD CI & Dispatch release.yml
-        if: steps.window.outputs.should_release == 'true'
+        if: steps.sdk_flight.outputs.skip != 'true' && steps.window.outputs.should_release == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
