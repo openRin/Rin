@@ -1,6 +1,7 @@
 import type { Kernel } from "@openrin/plugin-kernel";
 import type { RinEnv } from "@openrin/server";
 import { resolveMirrorBucket } from "@openrin/server/bindings";
+import { isD1QuotaError } from "@openrin/server/errors";
 import { createBackgroundJob } from "@openrin/server/task-manager";
 import type { WorkerAfterApiMutationContext } from "@openrin/web-host";
 import { finishMirrorTaskIfLive } from "../mirror/task-job-sync.ts";
@@ -203,7 +204,13 @@ export async function handleMirrorQueueBatch(
         env.SITE_ORIGIN,
         result.mutatedTags ?? [],
         result.structuralTables ?? [],
-      );
+      ).catch((err) => {
+        if (isD1QuotaError(err)) {
+          console.error("[queue] Skipping mirror provenance dispatch due to D1 quota limit:", err);
+          return;
+        }
+        throw err;
+      });
     }
   }
 
@@ -245,6 +252,11 @@ export async function handleMirrorQueueBatch(
       }
       msg.ack();
     } catch (err) {
+      if (isD1QuotaError(err)) {
+        console.error(`[queue] Dropping ${body?.type ?? "mirror"} due to D1 quota limit:`, err);
+        msg.ack();
+        continue;
+      }
       console.error(`[queue] ${body?.type ?? "mirror"} failed:`, err);
       msg.retry();
     }

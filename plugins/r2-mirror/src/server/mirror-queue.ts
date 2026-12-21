@@ -1,5 +1,6 @@
 import type { R2CacheConfig } from "@openrin/contracts";
 import type { RinEnv } from "@openrin/server";
+import { isD1QuotaError } from "@openrin/server/errors";
 import { getJobById, markJobRunning } from "@openrin/server/task-manager";
 import type { BackgroundTaskJobEnvelope } from "@openrin/server/task-queue";
 import { finishMirrorTaskIfLive } from "../mirror/task-job-sync.ts";
@@ -127,7 +128,19 @@ export async function processMirrorSyncMessages(
       continue;
     }
 
-    const liveTask = await resolveLiveTaskEnvelope(env.DB, body?._job);
+    let liveTask: Awaited<ReturnType<typeof resolveLiveTaskEnvelope>>;
+    try {
+      liveTask = await resolveLiveTaskEnvelope(env.DB, body?._job);
+    } catch (err) {
+      if (isD1QuotaError(err)) {
+        console.error("[queue] Dropping mirror:sync message due to D1 quota limit:", err);
+        msg.ack();
+        continue;
+      }
+      console.error("[queue] Failed resolving mirror:sync task envelope:", err);
+      msg.retry();
+      continue;
+    }
     if (liveTask.skip) {
       msg.ack();
       continue;
@@ -218,6 +231,11 @@ export async function processMirrorSyncMessages(
       await finishTrackedJobs(env.DB, absorbedByFull, "completed");
       for (const msg of unsettledMessages) msg.ack();
     } catch (err) {
+      if (isD1QuotaError(err)) {
+        console.error("[queue] Dropping mirror:sync full due to D1 quota limit:", err);
+        for (const msg of unsettledMessages) msg.ack();
+        return;
+      }
       console.error("[queue] mirror:sync full failed:", err);
       if (isFinalQueueAttempt(unsettledMessages)) {
         await finishTrackedJobs(
@@ -225,7 +243,9 @@ export async function processMirrorSyncMessages(
           allLiveJobs,
           "failed",
           err instanceof Error ? err.message : String(err),
-        );
+        ).catch((dbErr) => {
+          console.error("[queue] Failed to mark mirror job failed:", dbErr);
+        });
       }
       for (const msg of unsettledMessages) msg.retry();
     }
@@ -249,6 +269,11 @@ export async function processMirrorSyncMessages(
       await finishTrackedJobs(env.DB, group.absorbedJobs, "completed");
       for (const msg of group.msgs) msg.ack();
     } catch (err) {
+      if (isD1QuotaError(err)) {
+        console.error("[queue] Dropping mirror:sync deps due to D1 quota limit:", err);
+        for (const msg of group.msgs) msg.ack();
+        continue;
+      }
       console.error("[queue] mirror:sync deps failed:", err);
       if (isFinalQueueAttempt(group.msgs)) {
         const failedJobs = group.taskJobId
@@ -259,7 +284,9 @@ export async function processMirrorSyncMessages(
           failedJobs,
           "failed",
           err instanceof Error ? err.message : String(err),
-        );
+        ).catch((dbErr) => {
+          console.error("[queue] Failed to mark mirror job failed:", dbErr);
+        });
       }
       for (const msg of group.msgs) msg.retry();
     }
