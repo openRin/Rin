@@ -1,12 +1,11 @@
 import { Database } from "bun:sqlite";
-import { afterEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { BLOG_SETTING_KEYS, type SearchResponseDTO } from "@openrin/blog-core/contracts";
 import { SETTING_KEYS } from "@openrin/blog-core/fast-reader";
 import { Router } from "@openrin/contracts/router";
 import type { RinEnv, ServerEnv } from "@openrin/server";
-import { resetFallbackRateLimiter } from "@openrin/server/rate-limit";
 import { createSqliteD1Mock } from "../../../../tests/server/d1-mock.ts";
 import { searchEntriesFast } from "../server/fast-search.ts";
 import { createSearchRoutes } from "../server/routes.ts";
@@ -186,10 +185,6 @@ function createSearchTestDb(opts?: { includePasswordColumn?: boolean; includeFts
 
   return { sqlite, ...spy, req };
 }
-
-afterEach(() => {
-  resetFallbackRateLimiter();
-});
 
 describe("search security and route unification", () => {
   test("fails closed when entries.password_hash column is missing (FTS, LIKE, and route)", async () => {
