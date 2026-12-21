@@ -109,6 +109,15 @@ export function handleAdminApiMock(pathname: string, res: ServerResponse): void 
     writeJson(res, { pending: [], applied: [] });
     return;
   }
+  if (pathname === "/api/v1/admin/tasks/summary") {
+    writeJson(res, {
+      activeJobs: [],
+      recentFailures: [],
+      cacheNotices: [],
+      serverTime: new Date().toISOString(),
+    });
+    return;
+  }
   if (pathname === "/api/v1/admin/settings") {
     writeJson(res, { settings: {}, siteName: "Rin Stress" });
     return;
