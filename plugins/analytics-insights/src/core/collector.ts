@@ -1,10 +1,10 @@
-import { SUPPORTED_LOCALES } from "@openrin/contracts/lite";
 import type { RinEnv } from "@openrin/server";
 import { resolveAnalyticsEngine } from "@openrin/server/bindings";
 import { enqueueOpportunisticCompaction } from "./compactor.ts";
 import { DIMENSION, floorToStep, METRIC, type MetricCode, TIER, TIER_STEP } from "./constants.ts";
+import { normalizePagePath, normalizeRefererKey, sanitizeRefererUrl } from "./referer.ts";
 
-const LOCALE_PREFIXES = new Set(SUPPORTED_LOCALES.map((loc) => loc.toLowerCase()));
+export { normalizePagePath, normalizeRefererKey, sanitizeRefererUrl };
 
 export function isInsightsEnabledFromSettingsJson(rawJson: string | undefined): boolean {
   if (!rawJson) return true;
@@ -51,20 +51,14 @@ export function normalizeIpKey(rawIp: string | null | undefined): string {
 
   if (ip.startsWith("::ffff:")) {
     const mapped = ip.slice(7);
-    if (/^\d+\.\d+\.\d+\.\d+$/.test(mapped)) {
-      ip = mapped;
-    }
+    if (/^\d+\.\d+\.\d+\.\d+$/.test(mapped)) ip = mapped;
   }
 
-  if (/^\d+\.\d+\.\d+\.\d+$/.test(ip)) {
-    return ip.slice(0, 48);
-  }
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(ip)) return ip.slice(0, 48);
 
   if (ip.includes(":")) {
     const hextets = expandIpv6Hextets(ip);
-    if (hextets) {
-      return `${hextets.slice(0, 4).join(":")}::/64`.slice(0, 48);
-    }
+    if (hextets) return `${hextets.slice(0, 4).join(":")}::/64`.slice(0, 48);
     return ip.toLowerCase().slice(0, 48);
   }
 
@@ -95,42 +89,8 @@ export function normalizeRegionKey(request: Request): string {
         ? cf.region.trim()
         : "";
   const sanitizedRegion = rawRegion.replace(/[\r\n\t:]+/g, " ").trim();
-  if (!sanitizedRegion || sanitizedRegion.toUpperCase() === "XX") {
-    return country;
-  }
-
+  if (!sanitizedRegion || sanitizedRegion.toUpperCase() === "XX") return country;
   return `${country}:${sanitizedRegion}`.slice(0, 48);
-}
-
-export function normalizePagePath(rawPath: string | null | undefined): string {
-  if (!rawPath) return "/";
-  let path = rawPath.trim();
-  if (!path) return "/";
-
-  if (/^https?:\/\//i.test(path)) {
-    try {
-      path = new URL(path).pathname;
-    } catch {
-      return "/";
-    }
-  }
-
-  const queryIdx = path.indexOf("?");
-  if (queryIdx !== -1) path = path.slice(0, queryIdx);
-  const hashIdx = path.indexOf("#");
-  if (hashIdx !== -1) path = path.slice(0, hashIdx);
-
-  if (!path.startsWith("/")) path = `/${path}`;
-  path = path.replace(/\/{2,}/g, "/");
-
-  const segments = path.split("/").filter(Boolean);
-  const firstSegment = segments[0];
-  if (firstSegment && LOCALE_PREFIXES.has(firstSegment.toLowerCase())) {
-    segments.shift();
-  }
-
-  const normalized = `/${segments.join("/")}`;
-  return normalized.slice(0, 96);
 }
 
 export interface AnalyticsEventInput {
@@ -139,13 +99,14 @@ export interface AnalyticsEventInput {
   ip: string;
   region: string;
   referer?: string;
+  siteOrigin?: string;
   nowSec?: number;
   entryId?: number;
 }
 
 function fnv1aHex(value: string): string {
   let hash = 0x811c9dc5;
-  for (let i = 0; i < value.length; i++) {
+  for (let i = 0; i < value.length; i += 1) {
     hash ^= value.charCodeAt(i);
     hash = Math.imul(hash, 0x01000193);
   }
@@ -159,6 +120,7 @@ function writeAnalyticsEnginePoint(
     pagePath: string;
     region: string;
     ip: string;
+    refererKey: string;
     resourceId?: number;
   },
 ): boolean {
@@ -174,6 +136,7 @@ function writeAnalyticsEnginePoint(
         (input.region || "unknown").slice(0, 48),
         fnv1aHex(input.ip),
         input.resourceId !== undefined ? String(input.resourceId) : "",
+        input.refererKey.slice(0, 64),
       ],
       doubles: [1, input.resourceId ?? 0],
     });
@@ -192,14 +155,16 @@ export function prepareAnalyticsEventStatement(
   const normalizedPath = normalizePagePath(input.pagePath);
   const normalizedRegion = input.region || "unknown";
   const normalizedIp = normalizeIpKey(input.ip);
-
-  const normalizedReferer = (input.referer ?? "").trim().slice(0, 256);
+  const siteOrigin = input.siteOrigin ?? (env as { SITE_ORIGIN?: string } | undefined)?.SITE_ORIGIN;
+  const sanitizedReferer = sanitizeRefererUrl(input.referer, siteOrigin, normalizedPath);
+  const refererKey = normalizeRefererKey(sanitizedReferer);
 
   writeAnalyticsEnginePoint(env, {
     metric: input.metric === METRIC.COMMENT ? "comment" : "visit",
     pagePath: normalizedPath,
     region: normalizedRegion,
     ip: normalizedIp,
+    refererKey,
     resourceId: input.entryId,
   });
 
@@ -207,7 +172,7 @@ export function prepareAnalyticsEventStatement(
     .prepare(
       "INSERT INTO analytics_events (ts, metric, path, region, ip, referer) VALUES (?, ?, ?, ?, ?, ?)",
     )
-    .bind(nowSec, input.metric, normalizedPath, normalizedRegion, normalizedIp, normalizedReferer);
+    .bind(nowSec, input.metric, normalizedPath, normalizedRegion, normalizedIp, sanitizedReferer);
 }
 
 function prepareLegacyBucketStatement(
@@ -269,9 +234,7 @@ export async function recordAnalyticsEvent(
         await prepareLegacyBucketStatement(db, input).run();
       } catch (legacyErr) {
         const legacyMsg = legacyErr instanceof Error ? legacyErr.message : String(legacyErr);
-        if (legacyMsg.includes("no such table: analytics_buckets")) {
-          return;
-        }
+        if (legacyMsg.includes("no such table: analytics_buckets")) return;
         throw legacyErr;
       }
       return;
@@ -292,6 +255,7 @@ export function createInsightsVisitSink() {
   return {
     isEnabledFromSettingsJson: isInsightsEnabledFromSettingsJson,
     normalizeRegionKey,
+    sanitizeRefererUrl,
     prepareVisitStatement(
       db: D1Database,
       input: InsightsVisitSinkInput,

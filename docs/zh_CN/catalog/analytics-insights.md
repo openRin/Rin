@@ -35,7 +35,8 @@
 
 | 方法 | 路径 | 说明 |
 | :--- | :--- | :--- |
-| `GET` | `/api/v1/plugins/analytics-insights/timeseries` | 参数 `startAt`、`endAt`（≤ 366 天）、`granularity`、`groupBy`（`metric`\|`page`\|`region`\|`ip`）；每图 Top-24 序列，其余折叠至 `__other__`，按 `page` 分组自动反查文章标题 |
+| `GET` | `/api/v1/plugins/analytics-insights/timeseries` | 参数 `startAt`、`endAt`（≤ 366 天）、`granularity`、`groupBy`（`metric`\|`page`\|`referer`\|`region`\|`ip`）；每图 Top-24 序列，其余折叠至 `__other__`，按 `page` 分组自动反查文章标题 |
+| `GET` | `/api/v1/plugins/analytics-insights/recent` | 游标分页读取 `analytics_events` 原始访问记录（支持 `limit`、`beforeId`、`metric`、`search` 模糊过滤与文章标题反查，禁用缓存） |
 | `GET` | `/api/v1/plugins/analytics-insights/storage` | 实时返回 `analytics_rollups` 各层级行数、`analytics_dict` 词条数、`analytics_events` 缓冲与待压缩数、真实估算字节与最近压缩状态 |
 | `POST` | `/api/v1/plugins/analytics-insights/compact` | 手动执行一次完整压缩并回传各阶段裁剪行数（跳过 D1 Bookmark，禁用缓存） |
 

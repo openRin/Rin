@@ -64,6 +64,8 @@ export const analyticsInsightsServerPlugin = defineServerPlugin({
           pagePath: payload.pagePath,
           ip: payload.ip ?? "anon",
           region: payload.region || "unknown",
+          referer: payload.referer,
+          siteOrigin: payload.siteOrigin,
           entryId: payload.entryId,
         },
         payload.env as never,

@@ -216,11 +216,12 @@ export const RecordVisitSchema = v.pipe(
   v.object({
     entryId: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1))),
     path: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(256))),
+    referer: v.optional(v.pipe(v.string(), v.maxLength(512))),
   }),
   v.check((val) => val.entryId !== undefined || Boolean(val.path), "entryId or path is required"),
 );
 
-export const ANALYTICS_GROUP_BY = ["metric", "page", "region", "ip"] as const;
+export const ANALYTICS_GROUP_BY = ["metric", "page", "referer", "region", "ip"] as const;
 export type AnalyticsGroupBy = (typeof ANALYTICS_GROUP_BY)[number];
 
 export const ANALYTICS_GRANULARITIES = ["auto", "5m", "1h", "6h", "1d"] as const;
@@ -234,11 +235,37 @@ const EpochSecondsQuerySchema = v.pipe(
   v.minValue(0),
 );
 
+const PositiveIntQuerySchema = v.pipe(
+  v.union([v.number(), v.string()]),
+  v.transform((val) => Number(val)),
+  v.number(),
+  v.integer(),
+  v.minValue(1),
+  v.maxValue(Number.MAX_SAFE_INTEGER),
+);
+
 export const AnalyticsTimeseriesQuerySchema = v.object({
   startAt: EpochSecondsQuerySchema,
   endAt: EpochSecondsQuerySchema,
   granularity: v.optional(v.picklist(ANALYTICS_GRANULARITIES), "auto"),
   groupBy: v.optional(v.picklist(ANALYTICS_GROUP_BY), "metric"),
+});
+
+export const AnalyticsRecentEventsQuerySchema = v.object({
+  limit: v.optional(
+    v.pipe(
+      v.union([v.number(), v.string()]),
+      v.transform((val) => Number(val)),
+      v.number(),
+      v.integer(),
+      v.minValue(1),
+      v.maxValue(100),
+    ),
+    50,
+  ),
+  beforeId: v.optional(PositiveIntQuerySchema),
+  metric: v.optional(v.picklist(["all", "visit", "comment"]), "all"),
+  search: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(128)), ""),
 });
 
 export * from "./modules-extra.ts";

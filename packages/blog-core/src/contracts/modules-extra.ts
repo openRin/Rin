@@ -67,6 +67,25 @@ export interface AnalyticsCompactResponseDTO {
   storage: AnalyticsStorageStatsDTO;
 }
 
+export interface AnalyticsRecentEventDTO {
+  id: number;
+  ts: number;
+  metric: "visit" | "comment";
+  path: string;
+  pageTitle?: string;
+  region: string;
+  ip: string;
+  referer: string;
+  refererKey: string;
+}
+
+export interface AnalyticsRecentEventsResponseDTO {
+  items: AnalyticsRecentEventDTO[];
+  hasMore: boolean;
+  nextCursor: number | null;
+  totalBuffered: number;
+}
+
 export interface AnalyticsOverviewDTO {
   totalPv: number;
   totalEntries: number;

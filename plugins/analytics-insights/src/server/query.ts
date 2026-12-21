@@ -22,6 +22,7 @@ import {
   METRIC,
   OTHER_KEY,
 } from "../core/constants.ts";
+import { normalizeRefererKey } from "../core/referer.ts";
 import {
   buildMetricChart,
   type ChartBucketRow,
@@ -101,6 +102,7 @@ async function resolveDictIds(
 
 function dimensionExprForGroupBy(groupBy: AnalyticsGroupBy): string {
   if (groupBy === "page") return "path";
+  if (groupBy === "referer") return "referer";
   if (groupBy === "region") return "region";
   if (groupBy === "ip") return "ip";
   return "'all'";
@@ -224,10 +226,11 @@ export async function queryAnalyticsTimeseries(
     }
 
     for (const r of (tailRes?.results ?? []) as ChartBucketRow[]) {
+      const rawKey = String(r.dim_key ?? "");
       rows.push({
         slot_ts: Number(r.slot_ts),
         metric: Number(r.metric),
-        dim_key: String(r.dim_key),
+        dim_key: groupBy === "referer" ? normalizeRefererKey(rawKey) : rawKey,
         total: Number(r.total ?? 0),
       });
     }

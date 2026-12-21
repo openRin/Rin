@@ -68,4 +68,20 @@ describe("analytics-insights admin model helpers", () => {
     expect(selectAllChartSeries().size).toBe(0);
     expect(clearChartSeries(series).size).toBe(8);
   });
+
+  test("formats referer display safely and includes referer in GROUP_BY_KEYS", async () => {
+    const { formatRefererDisplay, GROUP_BY_KEYS } = await import("../model.ts");
+    expect(GROUP_BY_KEYS).toContain("referer");
+    expect(formatRefererDisplay("")).toEqual({ kind: "direct", label: "" });
+    expect(formatRefererDisplay("/post/a")).toEqual({ kind: "internal", label: "/post/a" });
+    expect(formatRefererDisplay("/\\evil.com")).toEqual({ kind: "direct", label: "" });
+    expect(formatRefererDisplay("javascript:alert(1)")).toEqual({ kind: "direct", label: "" });
+    expect(
+      formatRefererDisplay("https://user:pass@www.github.com/openRin/Rin?token=secret#frag"),
+    ).toEqual({
+      kind: "external",
+      label: "github.com/openRin/Rin",
+      href: "https://www.github.com/openRin/Rin",
+    });
+  });
 });

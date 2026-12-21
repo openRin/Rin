@@ -231,7 +231,24 @@ describe("analytics visit hot-path optimizations", () => {
     expect(storageRes.status).toBe(200);
     expect(storageRes.headers.get("Cache-Control")).toBe("no-store");
 
+    const recentAuthorRes = await authorApp.fetch(
+      new Request("https://blog.example/v1/plugins/analytics-insights/recent"),
+      env,
+      execCtx,
+    );
+    expect(recentAuthorRes.status).toBe(200);
+    expect(recentAuthorRes.headers.get("Cache-Control")).toBe("no-store");
+
     const memberApp = buildApp("member");
+    expect(
+      (
+        await memberApp.fetch(
+          new Request("https://blog.example/v1/plugins/analytics-insights/recent"),
+          env,
+          execCtx,
+        )
+      ).status,
+    ).toBe(403);
     expect(
       (
         await memberApp.fetch(
