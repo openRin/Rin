@@ -47,6 +47,11 @@ declare module "@openrin/db" {
       tag_id: number;
       created_at: string;
     };
+    entry_embeds: {
+      entry_id: number;
+      embed_type: string;
+      embed_key: string;
+    };
     categories: {
       id: number;
       slug: string;

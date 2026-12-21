@@ -66,6 +66,22 @@ export const hooks: WorkerLifecycleHooks = {
         return runMirrorFullSync(origin, env, options);
       }) as never,
     );
+    kernel.provide(
+      "proseEmbedResolver" as never,
+      (async (input: {
+        env: RinEnv;
+        db: D1Database;
+        html: string;
+        entry: Record<string, unknown>;
+        locale: string;
+      }) => {
+        const { resolveProseEmbedsHtml } = await import("@openrin/web-host");
+        return resolveProseEmbedsHtml(input.env, input.db as never, input.html, {
+          entry: input.entry,
+          locale: input.locale,
+        });
+      }) as never,
+    );
   },
   onAfterApiMutation: async (ctx) => {
     const { handleMirrorAfterApiMutation } = await import("@openrin/plugin-r2-mirror/mirror-hooks");

@@ -1,3 +1,4 @@
+import { syncEntryEmbeds } from "@openrin/blog-core";
 import { UpsertEntrySchema } from "@openrin/blog-core/contracts";
 import type { InferOutput, RinD1Database } from "@openrin/contracts";
 import type { Router } from "@openrin/contracts/router";
@@ -220,6 +221,11 @@ export function registerEntryCreateRoute(
         const task = buildCompileTaskPayload(createdId, tr, contentHash);
         return { type: task.type, data: task.data };
       }),
+    );
+    await syncEntryEmbeds(
+      db,
+      createdId,
+      input.translations.map((tr) => tr.contentMd),
     );
     if (compileTasks.length > 0) {
       await enqueueTaskBatch(c.env, compileTasks);

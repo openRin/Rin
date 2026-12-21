@@ -25,6 +25,7 @@ import {
 import { Router, type RouterContext } from "@openrin/contracts/router";
 import { DEFAULT_I18N_SETTINGS, SETTING_KEYS } from "@openrin/core";
 import { normalizeLocaleTag } from "@openrin/i18n/routing";
+import { replaceProseEmbedPlaceholders } from "@openrin/markdown/edge";
 import type { ServerEnv } from "@openrin/server";
 import { setCacheScope, skipD1Bookmark } from "@openrin/server/cache-scope";
 import { AppError, validateJson } from "@openrin/server/errors";
@@ -213,12 +214,34 @@ export function createPublicEntriesRoutes(): Router<ServerEnv> {
       }
       const variantsByUrl: MediaVariantsLookup = batchState.variantsByUrl ?? new Map();
 
+      let unlockedHtml = rewriteResponsiveImagesInHtml(chosen.rendered_html, "lg", variantsByUrl, {
+        blurhashLookup: batchState.blurhashByUrl,
+        blurhashEnabled,
+      });
+      if (unlockedHtml.includes("data-rin-embed=")) {
+        const resolver = c.get("pluginHost")?.kernel.service("proseEmbedResolver" as never) as
+          | ((input: {
+              env: ServerEnv["Bindings"];
+              db: D1Database;
+              html: string;
+              entry: Record<string, unknown>;
+              locale: string;
+            }) => Promise<string>)
+          | undefined;
+        unlockedHtml = resolver
+          ? await resolver({
+              env: c.env,
+              db: c.get("rawDb"),
+              html: unlockedHtml,
+              entry: { id: entryRow.id, slug: entryRow.slug },
+              locale: chosen.locale,
+            })
+          : replaceProseEmbedPlaceholders(unlockedHtml, () => "");
+      }
+
       const payload: UnlockEntryResponseDTO = {
         ok: true,
-        renderedHtml: rewriteResponsiveImagesInHtml(chosen.rendered_html, "lg", variantsByUrl, {
-          blurhashLookup: batchState.blurhashByUrl,
-          blurhashEnabled,
-        }),
+        renderedHtml: unlockedHtml,
         toc: safeJson<TocItem[]>(chosen.toc_json, []),
         features: safeJson<EntryFeatures>(chosen.features_json, DEFAULT_FEATURES),
         summary: chosen.summary,

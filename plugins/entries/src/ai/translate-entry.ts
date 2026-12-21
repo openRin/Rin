@@ -1,6 +1,7 @@
 import {
   prepareDeleteEntryFtsStatement,
   prepareSyncEntryFtsFromDbStatement,
+  syncEntryEmbeds,
 } from "@openrin/blog-core";
 import { BLOG_SETTING_KEYS } from "@openrin/blog-core/contracts";
 import type { I18nSettings, SupportedLocale } from "@openrin/contracts";
@@ -206,5 +207,9 @@ export async function translateEntryToLocale(
   }
 
   await db.batch(writeStmts);
+  await syncEntryEmbeds(db, entryId, [
+    ...translations.filter((tr) => tr.id !== existingTarget?.id).map((tr) => tr.content_md),
+    nextContentMd,
+  ]);
   return { ok: true, skipped: false, published: entry.status === "published" };
 }

@@ -82,7 +82,7 @@ export const entriesServerPlugin = defineServerPlugin({
   name: "Entries & Pages",
   description: "Multilingual posts, pages, and AI entry translation",
   defaultEnabled: true,
-  ownedTables: ["entries", "entry_translations"],
+  ownedTables: ["entries", "entry_translations", "entry_embeds"],
   inject: { required: ["router"], optional: ["queue", "mcp", "markdown", "notifier"] },
   apply(ctx) {
     const router = ctx.require("router");

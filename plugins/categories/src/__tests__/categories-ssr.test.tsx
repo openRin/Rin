@@ -86,6 +86,7 @@ function createTestSsrHost(plugins: readonly SsrPluginDefinition[]) {
       return () => {};
     },
     registerEnhancerTrigger: () => () => {},
+    addProseEmbed: () => () => {},
   };
   for (const plugin of plugins) {
     plugin.apply(
