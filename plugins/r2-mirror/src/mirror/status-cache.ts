@@ -153,12 +153,14 @@ function parseDirtyPayload(raw: string): { dirty: boolean; updatedAt: string | n
 
 export async function readMirrorStatusSnapshot(
   bucket: R2Bucket,
-  options?: { prefix?: string; now?: number },
+  options?: { prefix?: string; now?: number; bypassCache?: boolean },
 ): Promise<MirrorStatusSnapshot> {
   const now = options?.now ?? Date.now();
   const cacheKey = getBucketCacheKey(bucket, options?.prefix ?? "");
-  const cached = getCachedSnapshot(cacheKey, now);
-  if (cached) return cached;
+  if (!options?.bypassCache) {
+    const cached = getCachedSnapshot(cacheKey, now);
+    if (cached) return cached;
+  }
 
   const [summaryObj, progressObj, dirtyObj] = await Promise.all([
     bucket.get(SUMMARY_KEY).catch(() => null),

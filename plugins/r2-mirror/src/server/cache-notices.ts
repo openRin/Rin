@@ -17,7 +17,7 @@ export async function collectMirrorCacheNotices(input: {
   if (!mirror) return;
 
   const [snapshot, siteInitialized, activeFull, activeTail] = await Promise.all([
-    readMirrorStatusSnapshot(mirror.bucket, { prefix: mirror.bindingName }),
+    readMirrorStatusSnapshot(mirror.bucket, { prefix: mirror.bindingName, bypassCache: true }),
     readSetting<boolean>(input.db, SETTING_KEYS.SITE_INITIALIZED, false),
     findActiveJobByDedupeKey(input.db, "mirror:full"),
     findActiveJobByDedupeKey(input.db, "mirror:tail"),
@@ -39,9 +39,8 @@ export async function collectMirrorCacheNotices(input: {
       pluginId: "r2-mirror",
       tone: "warning",
       blocking: true,
-      title: "R2 static cache is initializing",
-      description:
-        "Public pages served via R2 Mirror may return 404 until the initial build finishes.",
+      title: "adminSettings.mirrorNoticeInitTitle",
+      description: "adminSettings.mirrorNoticeInitDesc",
       ...(progressJob
         ? {
             progress: {
@@ -53,7 +52,7 @@ export async function collectMirrorCacheNotices(input: {
           }
         : {
             action: {
-              label: "Sync Now",
+              label: "adminSettings.mirrorNoticeSyncNow",
               endpoint: "/api/v1/admin/mirror/sync?background=1",
               method: "POST",
               kind: "sync",
@@ -77,13 +76,12 @@ export async function collectMirrorCacheNotices(input: {
       tone: "info",
       title:
         scheduled.dedupeKey === "mirror:full"
-          ? "Site-wide cache refresh scheduled"
-          : "Derived pages cache refresh scheduled",
-      description:
-        "Recent changes will sync automatically after the quiet window. Click Refresh Now to apply immediately.",
+          ? "adminSettings.mirrorNoticeScheduledFullTitle"
+          : "adminSettings.mirrorNoticeScheduledTailTitle",
+      description: "adminSettings.mirrorNoticeScheduledDesc",
       runAfter: scheduled.runAfter,
       action: {
-        label: "Refresh Now",
+        label: "adminSettings.mirrorNoticeRunNow",
         endpoint: `/api/v1/admin/tasks/${encodeURIComponent(scheduled.id)}/run-now`,
         method: "POST",
         kind: "run-now",
@@ -98,11 +96,10 @@ export async function collectMirrorCacheNotices(input: {
       id: "r2-mirror:needs-rebuild",
       pluginId: "r2-mirror",
       tone: "warning",
-      title: "Static page cache needs refresh",
-      description:
-        "Previous cache sync was incomplete or site-wide changes are pending. Trigger a refresh to keep R2 pages consistent.",
+      title: "adminSettings.mirrorNoticeStaleTitle",
+      description: "adminSettings.mirrorNoticeStaleDesc",
       action: {
-        label: "Refresh Static Cache",
+        label: "adminSettings.mirrorRebuildNow",
         endpoint: "/api/v1/admin/mirror/sync?background=1",
         method: "POST",
         kind: "sync",

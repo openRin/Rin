@@ -254,11 +254,11 @@ export async function collectEntriesCacheNotices(input: {
     id: "entries:stale-renders",
     pluginId: "entries",
     tone: "warning",
-    title: `${outdatedCount} post(s) use an older render format`,
-    description:
-      "Re-render them in the background to apply the latest Markdown and syntax formatting.",
+    title: "adminEntries.staleRendersTitle",
+    description: "adminEntries.staleRendersDesc",
+    params: { count: outdatedCount },
     action: {
-      label: "Update Renders",
+      label: "adminEntries.staleRendersAction",
       endpoint: "/api/v1/admin/entries/stale-renders/rerender?background=1",
       method: "POST",
       kind: "rerender",

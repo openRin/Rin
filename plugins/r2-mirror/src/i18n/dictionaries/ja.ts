@@ -5,6 +5,18 @@ export const r2MirrorAdmin = {
     mirrorTaskEntryHot: "記事・ホームのキャッシュを即時更新",
     mirrorTaskEntryTail: "アーカイブ・フィードのキャッシュを更新",
     mirrorTaskPlugin: "プラグインの静的キャッシュを更新",
+    mirrorNoticeInitTitle: "R2 静的キャッシュを初期化中",
+    mirrorNoticeInitDesc:
+      "初回ビルドが完了するまで、R2 Mirror 経由の公開ページが一時的に 404 を返す場合があります。",
+    mirrorNoticeSyncNow: "今すぐ同期",
+    mirrorNoticeScheduledFullTitle: "サイト全体のキャッシュ更新を予約済み",
+    mirrorNoticeScheduledTailTitle: "アーカイブ・フィードのキャッシュ更新を予約済み",
+    mirrorNoticeScheduledDesc:
+      "最近の変更は待機期間後に自動同期されます。今すぐ反映するには「今すぐ更新」を押してください。",
+    mirrorNoticeRunNow: "今すぐ更新",
+    mirrorNoticeStaleTitle: "静的ページキャッシュの更新が必要",
+    mirrorNoticeStaleDesc:
+      "前回の同期が未完了か、未反映のサイト全体変更があります。整合性を保つため更新を実行してください。",
     mirrorSection: "静的ページキャッシュ",
     r2CacheSection: "キャッシュポリシー",
     r2CacheSectionDesc:

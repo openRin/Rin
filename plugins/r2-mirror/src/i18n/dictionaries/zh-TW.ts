@@ -5,6 +5,17 @@ export const r2MirrorAdmin = {
     mirrorTaskEntryHot: "即時重新整理文章與首頁快取",
     mirrorTaskEntryTail: "合併重新整理歸檔與訂閱快取",
     mirrorTaskPlugin: "重新整理外掛靜態快取",
+    mirrorNoticeInitTitle: "R2 靜態快取正在初始化",
+    mirrorNoticeInitDesc: "首次建置完成前，經由 R2 Mirror 託管的公開頁面可能會暫時回傳 404。",
+    mirrorNoticeSyncNow: "立即同步",
+    mirrorNoticeScheduledFullTitle: "已排程全站靜態快取重新整理",
+    mirrorNoticeScheduledTailTitle: "已排程歸檔與訂閱快取重新整理",
+    mirrorNoticeScheduledDesc:
+      "最近的變更會在靜默視窗結束後自動同步，也可點擊立即重新整理馬上生效。",
+    mirrorNoticeRunNow: "立即重新整理",
+    mirrorNoticeStaleTitle: "靜態頁面快取待重新整理",
+    mirrorNoticeStaleDesc:
+      "上次快取同步未完成或存在待生效的全站變更，建議立即重新整理以保持 R2 頁面一致。",
     mirrorSection: "靜態頁面加速",
     r2CacheSection: "靜態快取策略",
     r2CacheSectionDesc:

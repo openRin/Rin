@@ -64,6 +64,10 @@ describe("entries stale-renders background queue", () => {
     await collectEntriesCacheNotices({ db: db as unknown as RinD1Database, notices });
     expect(notices).toHaveLength(1);
     expect(notices[0]!.id).toBe("entries:stale-renders");
+    expect(notices[0]!.title).toBe("adminEntries.staleRendersTitle");
+    expect(notices[0]!.description).toBe("adminEntries.staleRendersDesc");
+    expect(notices[0]!.params).toEqual({ count: 2 });
+    expect(notices[0]!.action?.label).toBe("adminEntries.staleRendersAction");
     expect(notices[0]!.action?.endpoint).toBe(
       "/api/v1/admin/entries/stale-renders/rerender?background=1",
     );

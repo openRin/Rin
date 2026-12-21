@@ -5,6 +5,18 @@ export const r2MirrorAdmin = {
     mirrorTaskEntryHot: "Refresh article & home cache",
     mirrorTaskEntryTail: "Refresh archive & feed cache",
     mirrorTaskPlugin: "Refresh plugin static cache",
+    mirrorNoticeInitTitle: "R2 static cache is initializing",
+    mirrorNoticeInitDesc:
+      "Public pages served via R2 Mirror may return 404 until the initial build finishes.",
+    mirrorNoticeSyncNow: "Sync Now",
+    mirrorNoticeScheduledFullTitle: "Site-wide cache refresh scheduled",
+    mirrorNoticeScheduledTailTitle: "Derived pages cache refresh scheduled",
+    mirrorNoticeScheduledDesc:
+      "Recent changes will sync automatically after the quiet window. Click Refresh Now to apply immediately.",
+    mirrorNoticeRunNow: "Refresh Now",
+    mirrorNoticeStaleTitle: "Static page cache needs refresh",
+    mirrorNoticeStaleDesc:
+      "Previous cache sync was incomplete or site-wide changes are pending. Trigger a refresh to keep R2 pages consistent.",
     mirrorSection: "Static Page Cache",
     r2CacheSection: "Cache Policy",
     r2CacheSectionDesc:

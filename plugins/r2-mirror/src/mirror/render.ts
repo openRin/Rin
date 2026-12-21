@@ -181,6 +181,7 @@ export async function renderBatchToR2Detailed(
   d1Bookmark?: string,
   r2Cache?: R2CacheConfig,
   prevHashes?: Readonly<Record<string, string>>,
+  onProgress?: (completed: number, total: number) => void | Promise<void>,
 ): Promise<RenderBatchResult> {
   if (paths.length === 0) {
     return { writtenKeys: [], unchangedKeys: [], failedKeys: [], hashes: {} };
@@ -193,6 +194,7 @@ export async function renderBatchToR2Detailed(
   ]);
   const results: Array<RenderPathResult | null> = new Array(paths.length).fill(null);
   let idx = 0;
+  let done = 0;
   const workers = Array.from({ length: Math.min(CONCURRENCY, paths.length) }, async () => {
     while (idx < paths.length) {
       const current = idx++;
@@ -208,6 +210,10 @@ export async function renderBatchToR2Detailed(
         preloadedSite,
         prevHashes?.[key],
       );
+      done += 1;
+      if (onProgress) {
+        await Promise.resolve(onProgress(done, paths.length)).catch(() => {});
+      }
     }
   });
   await Promise.all(workers);

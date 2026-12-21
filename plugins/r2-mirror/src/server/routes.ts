@@ -151,6 +151,7 @@ export function createAdminMirrorRoutes(getMirrorSync: () => MirrorSyncHandler |
   const app = new Router<ServerEnv>();
 
   app.get("/status", requirePermission("site:manage"), async (c) => {
+    c.header("Cache-Control", "private, no-store");
     const mirror = resolveMirrorBucket(c.env);
     const siteOrigin = c.env.SITE_ORIGIN?.trim() || null;
     if (!mirror) {
@@ -171,6 +172,7 @@ export function createAdminMirrorRoutes(getMirrorSync: () => MirrorSyncHandler |
     const [snapshot, staleEntryCount] = await Promise.all([
       readMirrorStatusSnapshot(mirror.bucket, {
         prefix: mirror.bindingName,
+        bypassCache: true,
       }),
       readStaleEntryCount(c.env.DB),
     ]);
@@ -189,6 +191,7 @@ export function createAdminMirrorRoutes(getMirrorSync: () => MirrorSyncHandler |
   });
 
   app.post("/sync", requirePermission("site:manage"), async (c) => {
+    setCacheScope(c, "none");
     const mirror = resolveMirrorBucket(c.env);
     const onMirrorSync = getMirrorSync();
     if (!mirror || !onMirrorSync) {

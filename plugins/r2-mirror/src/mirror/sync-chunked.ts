@@ -206,8 +206,9 @@ export async function dispatchMirrorSyncChunked(
     plan.r2Cache ?? (await readMirrorR2CacheConfig(resolveMirrorDb(env.DB, options?.d1Bookmark)));
 
   if (plan.pathsToWrite.length <= batchSize) {
+    const totalPaths = Math.max(1, plan.pathsToWrite.length);
     if (options?.taskJobId && env.DB) {
-      await updateJobTotal(env.DB, options.taskJobId, Math.max(1, plan.pathsToWrite.length));
+      await updateJobTotal(env.DB, options.taskJobId, totalPaths);
       await updateJobPhase(env.DB, options.taskJobId, hint.tier ?? plan.scope);
     }
     const rendered = await renderBatchToR2Detailed(
@@ -218,6 +219,31 @@ export async function dispatchMirrorSyncChunked(
       options?.d1Bookmark,
       r2Cache,
       plan.prevHashes,
+      async (done, total) => {
+        if (done < total && (done % 2 === 0 || done === total - 1)) {
+          await setMirrorChunkProgressIdempotent(
+            env.DB,
+            options?.taskJobId,
+            options?.taskGeneration,
+            done,
+            total,
+          );
+          if (trackProgress) {
+            await writeMirrorSyncProgressIfAdvancing(mirror.bucket, {
+              status: "running",
+              total,
+              completed: done,
+              written: done,
+              deleted: 0,
+              purged: 0,
+              startedAt,
+              updatedAt: new Date().toISOString(),
+              finishedAt: null,
+              durationMs: null,
+            }).catch(() => {});
+          }
+        }
+      },
     );
     const finalized = await finalizeSmallMirrorPlan(
       mirror.bucket,
@@ -286,9 +312,10 @@ export async function dispatchMirrorSyncChunked(
     httpMetadata: { contentType: "application/json", cacheControl: "no-store" },
   });
   if (options?.taskJobId && env.DB) {
-    await updateJobTotal(env.DB, options.taskJobId, Math.max(1, totalChunks));
+    await updateJobTotal(env.DB, options.taskJobId, Math.max(1, plan.pathsToWrite.length));
     await updateJobPhase(env.DB, options.taskJobId, hint.tier ?? plan.scope, {
       totalPaths: plan.pathsToWrite.length,
+      totalChunks,
       scope: plan.scope,
     });
   }
@@ -410,13 +437,20 @@ export async function processMirrorRenderBatch(
     const totalChunks = Math.max(1, data.totalChunks ?? 1);
 
     if (data.taskJobId && env.DB && doneChunks < totalChunks) {
-      await setMirrorChunkProgressIdempotent(
-        env.DB,
-        data.taskJobId,
-        data.taskGeneration,
-        doneChunks,
-        totalChunks,
+      const totalPaths = Math.max(1, data.totalPaths ?? totalChunks * batchSize);
+      const completedPages = Math.min(
+        totalPaths - 1,
+        (data.initialOffset ?? 0) + doneChunks * batchSize,
       );
+      if (totalPaths > 1) {
+        await setMirrorChunkProgressIdempotent(
+          env.DB,
+          data.taskJobId,
+          data.taskGeneration,
+          completedPages,
+          totalPaths,
+        );
+      }
     }
 
     if (data.trackProgress && doneChunks < totalChunks) {

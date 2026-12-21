@@ -28,7 +28,10 @@ interface BackgroundRerenderResponse extends Partial<RerenderStaleEntriesRespons
 const mirrorStatus = ref<MirrorStatusDTO | null>(null);
 const startingSync = ref(false);
 let pollTimer: ReturnType<typeof setTimeout> | null = null;
+let inflightStatus: Promise<MirrorStatusDTO | null> | null = null;
 let wasRunning = false;
+let pendingStartUntilMs = 0;
+let consecutiveErrors = 0;
 
 const activeJob = computed<MirrorSyncJobDTO | null>(() => mirrorStatus.value?.job ?? null);
 const hasStaleEntries = computed(() => (mirrorStatus.value?.staleEntryCount ?? 0) > 0);
@@ -46,24 +49,36 @@ function stopPolling() {
   }
 }
 
-function schedulePoll() {
+function schedulePoll(delayMs = 1500) {
   stopPolling();
   pollTimer = setTimeout(() => {
     void refreshMirrorStatus(true);
-  }, 1500);
+  }, delayMs);
 }
 
 function handleJobTransition(next: MirrorStatusDTO | null) {
   const job = next?.job ?? null;
   if (job?.status === "running") {
     wasRunning = true;
+    consecutiveErrors = 0;
+    pendingStartUntilMs = 0;
     invalidateCache(MIRROR_STATUS_PATH);
+    schedulePoll();
+    return;
+  }
+  if (
+    wasRunning &&
+    Date.now() < pendingStartUntilMs &&
+    job?.status !== "completed" &&
+    job?.status !== "failed"
+  ) {
     schedulePoll();
     return;
   }
   stopPolling();
   if (wasRunning && job) {
     wasRunning = false;
+    pendingStartUntilMs = 0;
     const { t } = useAdminI18n();
     if (job.status === "completed") {
       toast.success(
@@ -80,22 +95,35 @@ function handleJobTransition(next: MirrorStatusDTO | null) {
 }
 
 async function refreshMirrorStatus(force = false): Promise<MirrorStatusDTO | null> {
-  try {
-    if (force) {
-      invalidateCache(MIRROR_STATUS_PATH);
+  if (inflightStatus) return inflightStatus;
+  const req = (async () => {
+    try {
+      if (force) {
+        invalidateCache(MIRROR_STATUS_PATH);
+      }
+      const next = await cachedGet<MirrorStatusDTO>(
+        MIRROR_STATUS_PATH,
+        force,
+        MIRROR_STATUS_CACHE_TTL_MS,
+      );
+      consecutiveErrors = 0;
+      mirrorStatus.value = next;
+      handleJobTransition(next);
+      return next;
+    } catch {
+      if (wasRunning && consecutiveErrors < 3) {
+        consecutiveErrors += 1;
+        schedulePoll(1500 * 2 ** consecutiveErrors);
+      } else {
+        stopPolling();
+      }
+      return mirrorStatus.value;
+    } finally {
+      inflightStatus = null;
     }
-    const next = await cachedGet<MirrorStatusDTO>(
-      MIRROR_STATUS_PATH,
-      force,
-      MIRROR_STATUS_CACHE_TTL_MS,
-    );
-    mirrorStatus.value = next;
-    handleJobTransition(next);
-    return next;
-  } catch {
-    stopPolling();
-    return mirrorStatus.value;
-  }
+  })();
+  inflightStatus = req;
+  return req;
 }
 
 export async function loadMirrorStatus(force = false): Promise<MirrorStatusDTO | null> {
@@ -108,6 +136,9 @@ export function setInitialMirrorStatus(next: MirrorStatusDTO | null): void {
     stopPolling();
     startingSync.value = false;
     wasRunning = false;
+    pendingStartUntilMs = 0;
+    consecutiveErrors = 0;
+    inflightStatus = null;
     invalidateCache(MIRROR_STATUS_PATH);
     return;
   }
@@ -151,6 +182,8 @@ export async function triggerMirrorSync(): Promise<void> {
     );
     if (res.background && res.accepted) {
       wasRunning = true;
+      pendingStartUntilMs = Date.now() + 6_000;
+      consecutiveErrors = 0;
       if (mirrorStatus.value) {
         mirrorStatus.value = {
           ...mirrorStatus.value,

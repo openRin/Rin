@@ -11,11 +11,18 @@ import {
 } from "@openrin/server/task-manager";
 import { createSqliteD1Mock } from "../../../../tests/server/d1-mock.ts";
 import { prepareMirrorPlan } from "../mirror/plan.ts";
+import { readMirrorStatusSnapshot } from "../mirror/status-cache.ts";
 import { finishMirrorTaskIfLive } from "../mirror/task-job-sync.ts";
-import { DEPLOY_NONCE_HEADER, DEPLOY_NONCE_KEY, MANIFEST_KEY } from "../mirror/types.ts";
+import {
+  DEPLOY_NONCE_HEADER,
+  DEPLOY_NONCE_KEY,
+  MANIFEST_KEY,
+  MIRROR_DIRTY_KEY,
+  SUMMARY_KEY,
+} from "../mirror/types.ts";
 import { collectMirrorCacheNotices, handleMirrorRunNow } from "../server/cache-notices.ts";
 import { handleMirrorAfterApiMutation, handleMirrorQueueBatch } from "../server/mirror-hooks.ts";
-import { createPublicMirrorRoutes } from "../server/routes.ts";
+import { createAdminMirrorRoutes, createPublicMirrorRoutes } from "../server/routes.ts";
 
 function createRealTestDb() {
   const sqlite = new Database(":memory:");
@@ -271,6 +278,9 @@ describe("r2-mirror unified task manager integration", () => {
     expect(notices).toHaveLength(1);
     expect(notices[0]!.blocking).toBe(true);
     expect(notices[0]!.id).toBe("r2-mirror:uninitialized");
+    expect(notices[0]!.title).toBe("adminSettings.mirrorNoticeInitTitle");
+    expect(notices[0]!.description).toBe("adminSettings.mirrorNoticeInitDesc");
+    expect(notices[0]!.progress).toBeDefined();
     expect(sent).toHaveLength(1);
     const bootstrappedJob = await findActiveJobByDedupeKey(db, "mirror:full");
     expect(bootstrappedJob).not.toBeNull();
@@ -424,6 +434,111 @@ describe("r2-mirror unified task manager integration", () => {
     expect(sent).toHaveLength(0);
     expect(failedNotices).toHaveLength(1);
     expect(failedNotices[0]!.action?.kind).toBe("sync");
+    expect(failedNotices[0]!.action?.label).toBe("adminSettings.mirrorNoticeSyncNow");
     void createBackgroundJob;
+  });
+
+  test("notification channel edits never mark mirror dirty or enqueue sync, and status bypasses cache", async () => {
+    const { db } = createRealTestDb();
+    const { bucket, stored } = createMemoryR2({
+      [SUMMARY_KEY]: JSON.stringify({
+        epoch: 1,
+        pageCount: 5,
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      }),
+    });
+    const sent: unknown[] = [];
+    const env = {
+      DB: db,
+      SITE_BUCKET: bucket,
+      SITE_ORIGIN: "https://blog.example.com",
+      TASK_QUEUE: {
+        send: async (body: unknown) => {
+          sent.push(body);
+        },
+      },
+    } as unknown as RinEnv;
+
+    for (const cacheScopeHeader of ["none", null] as const) {
+      await handleMirrorAfterApiMutation({
+        request: new Request("https://blog.example.com/api/v1/admin/notifications/channels/1", {
+          method: "PUT",
+        }),
+        env,
+        pathname: "/api/v1/admin/notifications/channels/1",
+        method: "PUT",
+        origin: "https://blog.example.com",
+        cacheScopeHeader,
+        parsedBody: { name: "Mail", config: { fromName: "Renamed" } },
+        response: new Response("{}", { status: 200 }),
+      });
+    }
+    expect(sent).toHaveLength(0);
+    expect(stored.has(MIRROR_DIRTY_KEY)).toBe(false);
+
+    // Prime isolate cache, then update R2 dirty flag externally and verify bypassCache sees it
+    const first = await readMirrorStatusSnapshot(bucket, { prefix: "SITE_BUCKET" });
+    expect(first.needsRebuild).toBe(false);
+    stored.set(
+      MIRROR_DIRTY_KEY,
+      JSON.stringify({ dirty: true, updatedAt: new Date().toISOString() }),
+    );
+    const cached = await readMirrorStatusSnapshot(bucket, { prefix: "SITE_BUCKET" });
+    expect(cached.needsRebuild).toBe(false);
+    const bypassed = await readMirrorStatusSnapshot(bucket, {
+      prefix: "SITE_BUCKET",
+      bypassCache: true,
+    });
+    expect(bypassed.needsRebuild).toBe(true);
+
+    // Admin mirror notice emits localized keys
+    const staleNotices: CacheNoticeDTO[] = [];
+    await collectMirrorCacheNotices({
+      db,
+      env,
+      origin: "https://blog.example.com",
+      notices: staleNotices,
+    });
+    expect(staleNotices).toHaveLength(1);
+    expect(staleNotices[0]!.title).toBe("adminSettings.mirrorNoticeStaleTitle");
+    expect(staleNotices[0]!.description).toBe("adminSettings.mirrorNoticeStaleDesc");
+    expect(staleNotices[0]!.action?.label).toBe("adminSettings.mirrorRebuildNow");
+
+    // GET /status emits Cache-Control: private, no-store and POST /sync emits X-Rin-Cache-Scope: none
+    const adminRoutes = createAdminMirrorRoutes(() => async () => ({
+      ok: true,
+      scope: "full",
+      written: 0,
+      deleted: 0,
+      purged: 0,
+      durationMs: 0,
+      accepted: true,
+    }));
+    const authedApp = {
+      async fetch(req: Request) {
+        const { Router } = await import("@openrin/server");
+        const r = new Router<Record<string, never>>();
+        r.use("*", async (c, next) => {
+          (c as unknown as { set: (k: string, v: unknown) => void }).set("user", {
+            id: 1,
+            role: "admin",
+          });
+          await next();
+        });
+        r.route("/", adminRoutes as never);
+        return r.fetch(req, env as never);
+      },
+    };
+    const statusRes = await authedApp.fetch(new Request("https://blog.example.com/status"));
+    expect(statusRes.status).toBe(200);
+    expect(statusRes.headers.get("Cache-Control")).toBe("private, no-store");
+    const statusJson = (await statusRes.json()) as { needsRebuild: boolean };
+    expect(statusJson.needsRebuild).toBe(true);
+
+    const syncRes = await authedApp.fetch(
+      new Request("https://blog.example.com/sync?background=1", { method: "POST" }),
+    );
+    expect(syncRes.status).toBe(202);
+    expect(syncRes.headers.get("X-Rin-Cache-Scope")).toBe("none");
   });
 });
