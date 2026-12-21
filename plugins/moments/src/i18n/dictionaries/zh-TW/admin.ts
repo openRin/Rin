@@ -16,6 +16,7 @@ export const momentsAdmin = {
     batchDelete: "批次刪除",
     batchDeleted: "已刪除 {{count}} 則動態",
     visitPage: "造訪動態頁",
+    taskCompile: "編譯動態 Markdown",
   },
   adminConfirm: {
     deleteMomentTitle: "刪除動態",

@@ -16,6 +16,7 @@ export const momentsAdmin = {
     batchDelete: "一括削除",
     batchDeleted: "{{count}} 件のつぶやきを削除しました",
     visitPage: "つぶやきを表示",
+    taskCompile: "つぶやきの Markdown をコンパイル",
   },
   adminConfirm: {
     deleteMomentTitle: "つぶやきを削除",

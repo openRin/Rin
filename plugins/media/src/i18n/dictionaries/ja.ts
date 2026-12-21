@@ -83,6 +83,10 @@ export const mediaAdmin = {
     blurhashFailed: "{{count}} 件の画像の BlurHash 生成に失敗しました（CORS またはデコード制限）",
     blurhashNone: "対象画像はすべて BlurHash 設定済みです。",
     blurhashClose: "閉じる",
+    taskCompress: "メディア画像を圧縮",
+    taskBackfillRefs: "メディア参照を再構築",
+    taskRewriteUrls: "メディア URL を一括置換",
+    taskBatchDelete: "メディアを一括削除",
   },
   adminSettings: {
     rewriteMediaUrls: "既存メディア URL を同期",

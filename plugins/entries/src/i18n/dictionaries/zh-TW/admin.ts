@@ -53,6 +53,10 @@ export const entriesAdmin = {
     staleRendersDone: "已重新渲染 {{count}} 篇內容",
     staleRendersDoneWithErrors: "重新渲染完成：成功 {{completed}}，失敗 {{failed}}",
     staleRendersFailed: "重新渲染失敗",
+    staleRendersQueued: "已啟動後台重新渲染，可在任務浮層中檢視進度。",
+    taskCompile: "編譯文章 Markdown",
+    taskAiTranslate: "AI 批次翻譯文章",
+    taskRerenderStale: "後台重新渲染舊版文章",
   },
   adminEditor: {
     newEntry: "新增內容",

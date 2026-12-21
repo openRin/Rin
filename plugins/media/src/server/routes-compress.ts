@@ -6,12 +6,13 @@ import {
   needsThumbnailGeneration,
 } from "@openrin/contracts";
 import type { Router } from "@openrin/contracts/router";
-import { isAdmin } from "@openrin/core";
+import { isAdmin, isMissingTableError } from "@openrin/core";
 import { chunkArray } from "@openrin/db";
 import type { ServerEnv } from "@openrin/server";
 import { resolveImagesBinding, resolveTaskQueue } from "@openrin/server/bindings";
 import { validateJson } from "@openrin/server/errors";
 import { isGenericBinaryMime } from "@openrin/server/image-mime";
+import { createBackgroundJob, finishJob } from "@openrin/server/task-manager";
 import {
   type BackgroundTaskPayload,
   enqueueTaskBatch,
@@ -116,13 +117,42 @@ export function registerMediaCompressRoutes(app: Router<ServerEnv>): void {
       requireTaskQueue(c.env);
       const jobId = crypto.randomUUID();
       await startBatchMediaCompressJob(rawDb, jobId, "queue", pendingIds.length);
+      let bgJob: { id: string; generation: number } | null = null;
+      try {
+        bgJob = await createBackgroundJob(rawDb, {
+          id: jobId,
+          type: "media-compress",
+          pluginId: "media",
+          title: "adminMedia.taskCompress",
+          permission: "media:upload",
+          createdBy: user.id,
+          dedupeKey: admin ? "media:compress" : `media:compress:${user.id}`,
+          total: pendingIds.length,
+          status: "running",
+          supersedeActive: true,
+        });
+      } catch (err) {
+        if (!isMissingTableError(err)) {
+          console.warn("[media] Failed to create media-compress background job:", err);
+        }
+      }
 
       const tasks: BackgroundTaskPayload[] = pendingIds.map((assetId) => ({
         type: "media-compress",
         data: { assetId, overwrite: Boolean(input.overwrite), jobId },
+        ...(bgJob ? { _job: { id: bgJob.id, generation: bgJob.generation, managed: true } } : {}),
       }));
 
-      await enqueueTaskBatch(c.env, tasks);
+      try {
+        await enqueueTaskBatch(c.env, tasks);
+      } catch (err) {
+        if (bgJob) {
+          await finishJob(rawDb, bgJob.id, "failed", {
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+        throw err;
+      }
 
       return c.json(
         {

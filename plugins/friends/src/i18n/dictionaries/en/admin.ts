@@ -70,6 +70,8 @@ export const friendsAdmin = {
     moveConfirm: "Move",
     movedToPosition: "Moved to position #{{position}}",
     visitPage: "View Friends Page",
+    taskLocalizeAvatars: "Localize friend avatars",
+    taskRecompressAvatars: "Recompress friend avatars",
   },
   adminSettings: {
     friendsAutoAccept: "Auto-approve friend applications",

@@ -9,13 +9,14 @@ import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
 import { resourceCacheScope, setCacheScope } from "@openrin/server/cache-scope";
 import { AppError, validateJson } from "@openrin/server/errors";
-import { enqueueTaskBatch, requireTaskQueue } from "@openrin/server/task-queue";
+import { requireTaskQueue } from "@openrin/server/task-queue";
 import { parseIdParam } from "@openrin/server/utils";
 import { buildCompileTaskPayload } from "./entries-create.ts";
 import {
   computeNextPinnedAt,
   DEFAULT_FEATURES_JSON,
   emitAfterPublish,
+  enqueueEntryCompileBatch,
   isUniqueSlugError,
   resolveEntryRefLabel,
   runWithPinnedAtFallback,
@@ -313,7 +314,10 @@ export function registerEntryUpdateRoute(
       input.translations.map((tr) => tr.contentMd),
     );
     if (compileTasks.length > 0) {
-      await enqueueTaskBatch(c.env, compileTasks);
+      await enqueueEntryCompileBatch(c.env, c.get("rawDb"), compileTasks, {
+        entryId: id,
+        userId: user.id,
+      });
     }
 
     const skipFtsSync =

@@ -1,10 +1,9 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { getAdminPluginHost, onApiResponse, refreshSystemNotices } from "@openrin/admin-runtime";
+import { getAdminPluginHost, refreshSystemNotices } from "@openrin/admin-runtime";
 import type { RinEnv } from "@openrin/server";
 import { toast } from "@openrin/ui";
 import {
   loadMirrorStatus,
-  markMirrorNeedsRebuild,
   setInitialMirrorStatus,
   triggerMirrorSync,
   useMirrorSync,
@@ -25,39 +24,6 @@ afterEach(() => {
 });
 
 describe("r2-mirror sync", () => {
-  test("markMirrorNeedsRebuild sets needsRebuild once and deduplicates repeated toasts", () => {
-    const toastSpy = spyOn(toast, "info").mockImplementation(() => "" as never);
-    spies.push(toastSpy);
-
-    setInitialMirrorStatus({
-      bound: true,
-      bindingName: "SITE_BUCKET",
-      initialized: false,
-      pageCount: 0,
-      epoch: 1,
-      siteOrigin: "https://blog.example",
-      job: null,
-    });
-    markMirrorNeedsRebuild();
-    expect(useMirrorSync().mirrorStatus.value?.needsRebuild).toBeUndefined();
-    expect(toastSpy).toHaveBeenCalledTimes(0);
-
-    setInitialMirrorStatus({
-      bound: true,
-      bindingName: "SITE_BUCKET",
-      initialized: true,
-      pageCount: 5,
-      epoch: 2,
-      siteOrigin: "https://blog.example",
-      job: null,
-      needsRebuild: false,
-    });
-    markMirrorNeedsRebuild();
-    markMirrorNeedsRebuild();
-    expect(useMirrorSync().mirrorStatus.value?.needsRebuild).toBe(true);
-    expect(toastSpy).toHaveBeenCalledTimes(1);
-  });
-
   test("admin:refresh-notices triggers loadMirrorStatus only for admins", async () => {
     let mirrorCalls = 0;
     const fetchSpy = spyOn(globalThis, "fetch").mockImplementation((async (input) => {
@@ -90,11 +56,6 @@ describe("r2-mirror sync", () => {
         if (isAdmin) await loadMirrorStatus(force);
       },
     );
-    const disposeResp = onApiResponse((res) => {
-      if (res.headers.get("X-Rin-Mirror-Rebuild-Required") === "1") {
-        markMirrorNeedsRebuild();
-      }
-    });
 
     try {
       await refreshSystemNotices(false, true);
@@ -105,7 +66,6 @@ describe("r2-mirror sync", () => {
       expect(useMirrorSync().mirrorStatus.value?.initialized).toBe(false);
     } finally {
       disposeNotice();
-      disposeResp();
     }
   });
 
@@ -127,6 +87,12 @@ describe("r2-mirror sync", () => {
             durationMs: 25,
             background: false,
           }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.includes("/api/v1/admin/tasks/summary")) {
+        return new Response(
+          JSON.stringify({ activeJobs: [], recentFailures: [], cacheNotices: [] }),
           { status: 200, headers: { "Content-Type": "application/json" } },
         );
       }
@@ -331,7 +297,6 @@ describe("r2-mirror sync", () => {
         sendBatch: async () => {},
       } as unknown as Queue<unknown>;
       const env = {
-        DB: { prepare: () => ({}), batch: async () => [] } as unknown as D1Database,
         SITE_BUCKET: bucket,
         TASK_QUEUE: queue,
       } as unknown as RinEnv;
@@ -373,25 +338,25 @@ describe("r2-mirror sync", () => {
     const nonFullCases: Array<{
       pathname: string;
       cacheScopeHeader: string | null;
-      expectQueued: boolean;
+      expectedQueued: number;
     }> = [
-      { pathname: "/api/v1/admin/comments/5", cacheScopeHeader: "comment:10", expectQueued: true },
+      { pathname: "/api/v1/admin/comments/5", cacheScopeHeader: "comment:10", expectedQueued: 1 },
       {
         pathname: "/api/v1/admin/comments/batch",
         cacheScopeHeader: "comment:1,2",
-        expectQueued: true,
+        expectedQueued: 1,
       },
       {
         pathname: "/api/v1/admin/entries/batch",
         cacheScopeHeader: "entry:1,2",
-        expectQueued: true,
+        expectedQueued: 2,
       },
       {
         pathname: "/api/v1/admin/resources/other/items",
         cacheScopeHeader: null,
-        expectQueued: false,
+        expectedQueued: 0,
       },
-      { pathname: "/api/v1/plugins/demo-mode/media", cacheScopeHeader: null, expectQueued: false },
+      { pathname: "/api/v1/plugins/demo-mode/media", cacheScopeHeader: null, expectedQueued: 0 },
     ];
     for (const tc of nonFullCases) {
       const { env, stored, queued } = createMockEnv();
@@ -407,10 +372,10 @@ describe("r2-mirror sync", () => {
       });
       expect(res.headers.get("X-Rin-Mirror-Rebuild-Required")).toBeNull();
       expect(stored.has(MIRROR_DIRTY_KEY)).toBe(false);
-      expect(queued.length).toBe(tc.expectQueued ? 1 : 0);
+      expect(queued.length).toBe(tc.expectedQueued);
     }
 
-    // 2b. Editing/batch-updating legacy type="page" entries emits incremental "entry" (not "full")
+    // 2b. Editing/batch-updating legacy type="page" entries emits tiered incremental "entry" (hot + tail)
     expect(
       classifyMirrorMutation("/api/v1/admin/entries/12", "PUT", {
         id: 12,
@@ -432,10 +397,10 @@ describe("r2-mirror sync", () => {
       });
       expect(res.headers.get("X-Rin-Mirror-Rebuild-Required")).toBeNull();
       expect(stored.has(MIRROR_DIRTY_KEY)).toBe(false);
-      expect(queued).toHaveLength(1);
+      expect(queued).toHaveLength(2);
     }
 
-    // 3. Genuine site-wide routes (including settings with navigation) mark dirty and set X-Rin-Mirror-Rebuild-Required: 1
+    // 3. Genuine site-wide routes (including settings with navigation) mark dirty and auto-schedule full sync
     for (const tc of [
       { pathname: "/api/v1/admin/theme", body: null },
       { pathname: "/api/v1/admin/modules", body: null },
@@ -445,7 +410,7 @@ describe("r2-mirror sync", () => {
       },
     ]) {
       const { env, stored, queued } = createMockEnv();
-      const res = await handleMirrorAfterApiMutation({
+      await handleMirrorAfterApiMutation({
         request: new Request(`https://blog.example${tc.pathname}`, { method: "PATCH" }),
         env,
         pathname: tc.pathname,
@@ -455,41 +420,34 @@ describe("r2-mirror sync", () => {
         parsedBody: tc.body,
         response: new Response(JSON.stringify({ ok: true }), { status: 200 }),
       });
-      expect(res.headers.get("X-Rin-Mirror-Rebuild-Required")).toBe("1");
       expect(stored.has(MIRROR_DIRTY_KEY)).toBe(true);
-      expect(queued).toHaveLength(0);
+      expect(queued).toHaveLength(1);
     }
   });
 
-  test("triggerMirrorSync rerenders stale entries in batches before syncing mirror when staleEntryCount > 0", async () => {
+  test("triggerMirrorSync queues background stale-renders job when staleEntryCount > 0", async () => {
     const calls: string[] = [];
-    const toastSuccess = spyOn(toast, "success").mockImplementation(() => "" as never);
-    let rerenderBatch = 0;
+    const toastInfo = spyOn(toast, "info").mockImplementation(() => "" as never);
     const fetchSpy = spyOn(globalThis, "fetch").mockImplementation((async (input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
       calls.push(url);
-      if (url.includes("/api/v1/admin/entries/stale-renders/rerender")) {
-        rerenderBatch += 1;
-        return new Response(
-          JSON.stringify(
-            rerenderBatch === 1
-              ? { processed: 10, failed: 0, remaining: 3, currentRenderVersion: 5 }
-              : { processed: 3, failed: 0, remaining: 0, currentRenderVersion: 5 },
-          ),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        );
-      }
-      if (url.includes("/api/v1/admin/mirror/sync")) {
+      if (url.includes("/api/v1/admin/entries/stale-renders/rerender?background=1")) {
         return new Response(
           JSON.stringify({
-            ok: true,
-            scope: "full",
-            written: 13,
-            deleted: 0,
-            purged: 0,
-            durationMs: 40,
-            background: false,
+            queued: true,
+            jobId: "job-rerender-1",
+            total: 13,
+            processed: 0,
+            failed: 0,
+            remaining: 13,
+            currentRenderVersion: 5,
           }),
+          { status: 202, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.includes("/api/v1/admin/tasks/summary")) {
+        return new Response(
+          JSON.stringify({ activeJobs: [], recentFailures: [], cacheNotices: [] }),
           { status: 200, headers: { "Content-Type": "application/json" } },
         );
       }
@@ -509,7 +467,7 @@ describe("r2-mirror sync", () => {
         { status: 200, headers: { "Content-Type": "application/json" } },
       );
     }) as typeof fetch);
-    spies.push(toastSuccess, fetchSpy);
+    spies.push(toastInfo, fetchSpy);
 
     setInitialMirrorStatus({
       bound: true,
@@ -525,18 +483,14 @@ describe("r2-mirror sync", () => {
     expect(useMirrorSync().hasStaleEntries.value).toBe(true);
 
     await triggerMirrorSync();
-    expect(calls).toEqual([
-      "/api/v1/admin/entries/stale-renders/rerender",
-      "/api/v1/admin/entries/stale-renders/rerender",
-      "/api/v1/admin/mirror/sync?background=1",
-      "/api/v1/admin/mirror/status",
-    ]);
-    expect(useMirrorSync().rerenderPhase.value.active).toBe(false);
-    expect(useMirrorSync().hasStaleEntries.value).toBe(false);
-    expect(toastSuccess).toHaveBeenCalledTimes(1);
+    expect(
+      calls.some((u) => u.includes("/api/v1/admin/entries/stale-renders/rerender?background=1")),
+    ).toBe(true);
+    expect(calls.some((u) => u.includes("/api/v1/admin/mirror/sync"))).toBe(false);
+    expect(toastInfo).toHaveBeenCalledTimes(1);
   });
 
-  test("triggerMirrorSync aborts before mirror sync when rerender reports failures or throws", async () => {
+  test("triggerMirrorSync aborts before mirror sync when sync fallback rerender reports failures or throws", async () => {
     const calls: string[] = [];
     const toastError = spyOn(toast, "error").mockImplementation(() => "" as never);
     let shouldThrow = false;
@@ -551,7 +505,13 @@ describe("r2-mirror sync", () => {
           });
         }
         return new Response(
-          JSON.stringify({ processed: 2, failed: 1, remaining: 1, currentRenderVersion: 5 }),
+          JSON.stringify({
+            queued: false,
+            processed: 2,
+            failed: 1,
+            remaining: 1,
+            currentRenderVersion: 5,
+          }),
           { status: 200, headers: { "Content-Type": "application/json" } },
         );
       }
@@ -586,14 +546,12 @@ describe("r2-mirror sync", () => {
 
     await triggerMirrorSync();
     expect(calls.some((u) => u.includes("/api/v1/admin/mirror/sync"))).toBe(false);
-    expect(useMirrorSync().rerenderPhase.value.active).toBe(false);
     expect(toastError).toHaveBeenCalledTimes(1);
 
     calls.length = 0;
     shouldThrow = true;
     await triggerMirrorSync();
     expect(calls.some((u) => u.includes("/api/v1/admin/mirror/sync"))).toBe(false);
-    expect(useMirrorSync().rerenderPhase.value.active).toBe(false);
     expect(toastError).toHaveBeenCalledTimes(2);
   });
 
@@ -614,6 +572,12 @@ describe("r2-mirror sync", () => {
             durationMs: 12,
             background: false,
           }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.includes("/api/v1/admin/tasks/summary")) {
+        return new Response(
+          JSON.stringify({ activeJobs: [], recentFailures: [], cacheNotices: [] }),
           { status: 200, headers: { "Content-Type": "application/json" } },
         );
       }
@@ -649,7 +613,7 @@ describe("r2-mirror sync", () => {
 
     await triggerMirrorSync();
     expect(calls.some((u) => u.includes("/stale-renders/rerender"))).toBe(false);
-    expect(calls).toEqual([
+    expect(calls.slice(0, 2)).toEqual([
       "/api/v1/admin/mirror/sync?background=1",
       "/api/v1/admin/mirror/status",
     ]);

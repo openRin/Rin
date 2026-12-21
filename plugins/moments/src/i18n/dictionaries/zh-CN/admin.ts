@@ -16,6 +16,7 @@ export const momentsAdmin = {
     batchDelete: "批量删除",
     batchDeleted: "已删除 {{count}} 条动态",
     visitPage: "访问动态页",
+    taskCompile: "编译动态 Markdown",
   },
   adminConfirm: {
     deleteMomentTitle: "删除动态",

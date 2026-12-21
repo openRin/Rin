@@ -1,5 +1,6 @@
 import type { RinD1Database } from "@openrin/contracts";
 import { prepareCacheEpochBumpStatement, SETTING_KEYS } from "@openrin/core";
+import type { QueueTaskJobHandle } from "@openrin/plugin-kernel/server";
 import type { RinEnv } from "@openrin/server";
 import { invalidateMetaSettingCaches } from "@openrin/server/meta";
 import { DEFAULT_STORAGE_S3, type StoredStorageConfig } from "@openrin/server/settings-store";
@@ -44,8 +45,11 @@ export async function runMediaUrlRewriteChunk(
   db: D1Database,
   env: RinEnv,
   data: MediaUrlRewriteTaskData,
-  opts?: { isFinalAttempt?: boolean; emit?: MediaEventEmitter | null },
+  opts?: { isFinalAttempt?: boolean; emit?: MediaEventEmitter | null; job?: QueueTaskJobHandle },
 ): Promise<{ done: boolean; updatedCount: number }> {
+  if (opts?.job && (await opts.job.isCancelled())) {
+    return { done: true, updatedCount: Number(data.updatedCount ?? 0) || 0 };
+  }
   const stage: MediaUrlRewriteStage = data.stage ?? "assets";
   const offset = Math.max(0, Math.floor(Number(data.offset ?? 0)));
   const useKeyset =
@@ -126,6 +130,10 @@ export async function runMediaUrlRewriteChunk(
     };
     await writeJobState(db, jobBase);
     if (nextStage) {
+      await opts?.job?.setPhase(nextStage);
+      if (opts?.job && (await opts.job.isCancelled())) {
+        return { done: true, updatedCount };
+      }
       await enqueueTask(env, {
         type: MEDIA_URL_REWRITE_TASK,
         data: {
@@ -138,17 +146,24 @@ export async function runMediaUrlRewriteChunk(
           updatedCount,
           startedAt,
         } satisfies MediaUrlRewriteTaskData,
+        ...(opts?.job
+          ? { _job: { id: opts.job.id, generation: opts.job.generation, managed: true } }
+          : {}),
       });
       return { done: false, updatedCount };
     }
     if (updatedCount > 0) {
       await prepareCacheEpochBumpStatement(db, nowIso).run();
       invalidateMetaSettingCaches(db);
+      await opts?.job?.advance("completed", { cacheScope: "full" });
+    } else {
+      await opts?.job?.complete();
     }
     return { done: true, updatedCount };
   } catch (err) {
     if (opts?.isFinalAttempt) {
       const nowIso = new Date().toISOString();
+      const errMsg = err instanceof Error ? err.message : String(err);
       await writeJobState(db, {
         status: "failed",
         stage,
@@ -157,9 +172,12 @@ export async function runMediaUrlRewriteChunk(
         startedAt,
         updatedAt: nowIso,
         finishedAt: nowIso,
-        error: err instanceof Error ? err.message : String(err),
+        error: errMsg,
       }).catch((writeErr) => {
         console.error("[media-url-rewrite] Failed to persist failed job state:", writeErr);
+      });
+      await opts?.job?.fail(errMsg).catch((finishErr: unknown) => {
+        console.warn("[media-url-rewrite] Failed to mark background job failed:", finishErr);
       });
     }
     throw err;

@@ -80,6 +80,10 @@ export const mediaAdmin = {
     blurhashFailed: "未能生成 {{count}} 张图片的 BlurHash（可能因跨域限制或解码失败）",
     blurhashNone: "所有可处理图片均已拥有 BlurHash，无需补全。",
     blurhashClose: "关闭",
+    taskCompress: "压缩媒体图片",
+    taskBackfillRefs: "回填媒体引用索引",
+    taskRewriteUrls: "重写媒体链接地址",
+    taskBatchDelete: "批量删除媒体资源",
   },
   adminSettings: {
     rewriteMediaUrls: "同步历史媒体链接",

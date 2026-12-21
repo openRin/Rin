@@ -205,15 +205,25 @@ export default defineServerPlugin({
     ctx.inject(["queue"], (qCtx) => {
       const queue = qCtx.require("queue");
       qCtx.onDispose(
-        queue.register("search:sync-fts-batch", async (data, taskCtx) => {
-          const action = typeof data.action === "string" ? data.action : "";
-          const rawIds = Array.isArray(data.entryIds) ? data.entryIds : [];
-          const entryIds = rawIds
-            .map((id) => Number(id))
-            .filter((id) => Number.isInteger(id) && id > 0);
-          if (entryIds.length === 0) return;
-          await syncEntryFtsBatch(taskCtx.db as unknown as D1Database, action, entryIds);
-        }),
+        queue.register(
+          "search:sync-fts-batch",
+          async (data, taskCtx) => {
+            const action = typeof data.action === "string" ? data.action : "";
+            const rawIds = Array.isArray(data.entryIds) ? data.entryIds : [];
+            const entryIds = rawIds
+              .map((id) => Number(id))
+              .filter((id) => Number.isInteger(id) && id > 0);
+            if (entryIds.length === 0) return;
+            await syncEntryFtsBatch(taskCtx.db as unknown as D1Database, action, entryIds);
+          },
+          {
+            pluginId: "search",
+            title: "Sync search index",
+            permission: "entries:manage:any",
+            cacheScope: "none",
+            retryable: true,
+          },
+        ),
       );
     });
 

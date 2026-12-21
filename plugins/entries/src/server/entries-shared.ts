@@ -1,9 +1,13 @@
 import { canManageEntry } from "@openrin/blog-core";
 import { isMissingPinnedAtColumnError } from "@openrin/blog-core/fast-reader";
 import type { RinD1Database } from "@openrin/contracts";
+import { isMissingTableError } from "@openrin/core";
 import { findOne, type TableRow } from "@openrin/db";
 import type { ServerEnv } from "@openrin/server";
 import { AppError } from "@openrin/server/errors";
+import { createBackgroundJob, finishJob } from "@openrin/server/task-manager";
+import { type BackgroundTaskPayload, enqueueTaskBatch } from "@openrin/server/task-queue";
+import { COMPILE_TRANSLATION_TASK } from "./translation-compile-constants.ts";
 
 export const DEFAULT_FEATURES_JSON =
   '{"hasCode":false,"hasMath":false,"hasMermaid":false,"hasImages":false}';
@@ -117,4 +121,46 @@ export async function emitAfterPublish(
     siteOrigin: env.SITE_ORIGIN?.trim() || new URL(requestUrl).origin,
     ...payload,
   });
+}
+
+export async function enqueueEntryCompileBatch(
+  env: ServerEnv["Bindings"],
+  db: D1Database,
+  tasks: ReadonlyArray<{ type: string; data: Record<string, unknown> }>,
+  meta: { entryId: number; userId?: number | null },
+): Promise<void> {
+  if (tasks.length === 0) return;
+  let job: { id: string; generation: number } | null = null;
+  try {
+    job = await createBackgroundJob(db, {
+      type: COMPILE_TRANSLATION_TASK,
+      pluginId: "entries",
+      title: "adminEntries.taskCompile",
+      permission: "entries:manage:own",
+      createdBy: meta.userId ?? null,
+      total: tasks.length,
+      status: "queued",
+      cacheScope: `entry:${meta.entryId}`,
+      meta: { entryId: meta.entryId },
+    });
+  } catch (err) {
+    if (!isMissingTableError(err)) {
+      console.warn("[entries] Failed to create compile background job:", err);
+    }
+  }
+  const payloads: BackgroundTaskPayload[] = tasks.map((task) => ({
+    type: task.type,
+    data: task.data,
+    ...(job ? { _job: { id: job.id, generation: job.generation, managed: true } } : {}),
+  }));
+  try {
+    await enqueueTaskBatch(env, payloads);
+  } catch (err) {
+    if (job) {
+      await finishJob(db, job.id, "failed", {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+    throw err;
+  }
 }

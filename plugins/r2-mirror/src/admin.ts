@@ -1,13 +1,12 @@
-import { onApiResponse } from "@openrin/admin-runtime";
 import { defineAdminPlugin } from "@openrin/plugin-kernel/admin";
 import { defineAsyncComponent } from "vue";
-import MirrorSystemNotice from "./admin/MirrorSystemNotice.vue";
-import { loadMirrorStatus, markMirrorNeedsRebuild } from "./admin/use-mirror-sync.ts";
+import { loadMirrorStatus } from "./admin/use-mirror-sync.ts";
 import { loadR2MirrorAdminLocale } from "./i18n/admin-async.ts";
 
 const SiteMirrorSettingsSection = defineAsyncComponent(
   () => import("./admin/SiteMirrorSettingsSection.vue"),
 );
+const MirrorCachePanel = defineAsyncComponent(() => import("./admin/MirrorCachePanel.vue"));
 
 export const r2MirrorAdminPlugin = defineAdminPlugin({
   id: "r2-mirror",
@@ -36,17 +35,10 @@ export const r2MirrorAdminPlugin = defineAdminPlugin({
       }),
     );
     ctx.onDispose(
-      admin.addSlot("root:overlay", {
-        id: "mirror-notice",
-        component: MirrorSystemNotice,
-        order: 20,
-      }),
-    );
-    ctx.onDispose(
-      onApiResponse((res) => {
-        if (res.headers.get("X-Rin-Mirror-Rebuild-Required") === "1") {
-          markMirrorNeedsRebuild();
-        }
+      admin.addSlot("tasks:cache-panel", {
+        id: "r2-mirror-panel",
+        component: MirrorCachePanel,
+        order: 10,
       }),
     );
     ctx.on("admin:refresh-notices", async ({ isAdmin, force }) => {

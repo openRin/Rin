@@ -53,55 +53,65 @@ export const momentsServerPlugin = defineServerPlugin({
     ctx.inject(["queue"], (qPluginCtx) => {
       const queue = qPluginCtx.require("queue");
       qPluginCtx.onDispose(
-        queue.register("moments:compile", async (data, qCtx) => {
-          const momentId = Number(data.momentId);
-          if (!Number.isInteger(momentId) || momentId < 1) return;
-          const db = qCtx.db as unknown as D1Database;
-          const row = await db
-            .prepare("SELECT id, content_md, translations_json FROM moments WHERE id = ? LIMIT 1")
-            .bind(momentId)
-            .first<{ id: number; content_md: string; translations_json: string }>();
-          if (!row) return;
+        queue.register(
+          "moments:compile",
+          async (data, qCtx) => {
+            const momentId = Number(data.momentId);
+            if (!Number.isInteger(momentId) || momentId < 1) return;
+            const db = qCtx.db as unknown as D1Database;
+            const row = await db
+              .prepare("SELECT id, content_md, translations_json FROM moments WHERE id = ? LIMIT 1")
+              .bind(momentId)
+              .first<{ id: number; content_md: string; translations_json: string }>();
+            if (!row) return;
 
-          const { renderMarkdownEdgeFallback } = await import("@openrin/markdown/edge");
-          const compileOpts = { ...markdownService?.getHooks(), allowStyleBlocks: true };
-          const compiled = await renderMarkdownEdgeFallback(row.content_md, compileOpts);
-          let nextTranslationsJson = row.translations_json || "{}";
-          try {
-            const parsed = JSON.parse(nextTranslationsJson) as Record<
-              string,
-              { contentMd?: string; renderedHtml?: string }
-            >;
-            if (parsed && typeof parsed === "object") {
-              const updated: Record<string, { contentMd: string; renderedHtml: string }> = {};
-              for (const [loc, tr] of Object.entries(parsed)) {
-                if (tr?.contentMd) {
-                  updated[loc] = {
-                    contentMd: tr.contentMd,
-                    renderedHtml: (await renderMarkdownEdgeFallback(tr.contentMd, compileOpts))
-                      .renderedHtml,
-                  };
+            const { renderMarkdownEdgeFallback } = await import("@openrin/markdown/edge");
+            const compileOpts = { ...markdownService?.getHooks(), allowStyleBlocks: true };
+            const compiled = await renderMarkdownEdgeFallback(row.content_md, compileOpts);
+            let nextTranslationsJson = row.translations_json || "{}";
+            try {
+              const parsed = JSON.parse(nextTranslationsJson) as Record<
+                string,
+                { contentMd?: string; renderedHtml?: string }
+              >;
+              if (parsed && typeof parsed === "object") {
+                const updated: Record<string, { contentMd: string; renderedHtml: string }> = {};
+                for (const [loc, tr] of Object.entries(parsed)) {
+                  if (tr?.contentMd) {
+                    updated[loc] = {
+                      contentMd: tr.contentMd,
+                      renderedHtml: (await renderMarkdownEdgeFallback(tr.contentMd, compileOpts))
+                        .renderedHtml,
+                    };
+                  }
                 }
+                nextTranslationsJson = JSON.stringify(updated);
               }
-              nextTranslationsJson = JSON.stringify(updated);
+            } catch (err) {
+              console.error(
+                `[moments] Failed to parse translations_json for moment ${momentId}:`,
+                err,
+              );
             }
-          } catch (err) {
-            console.error(
-              `[moments] Failed to parse translations_json for moment ${momentId}:`,
-              err,
-            );
-          }
 
-          const nowIso = new Date().toISOString();
-          await db.batch([
-            db
-              .prepare(
-                "UPDATE moments SET rendered_html = ?, translations_json = ?, updated_at = ? WHERE id = ?",
-              )
-              .bind(compiled.renderedHtml, nextTranslationsJson, nowIso, momentId),
-            prepareCacheEpochBumpStatement(db, nowIso),
-          ]);
-        }),
+            const nowIso = new Date().toISOString();
+            await db.batch([
+              db
+                .prepare(
+                  "UPDATE moments SET rendered_html = ?, translations_json = ?, updated_at = ? WHERE id = ?",
+                )
+                .bind(compiled.renderedHtml, nextTranslationsJson, nowIso, momentId),
+              prepareCacheEpochBumpStatement(db, nowIso),
+            ]);
+          },
+          {
+            pluginId: "moments",
+            title: "adminMoments.taskCompile",
+            permission: "moments:manage:any",
+            cacheScope: "moments",
+            retryable: true,
+          },
+        ),
       );
     });
 

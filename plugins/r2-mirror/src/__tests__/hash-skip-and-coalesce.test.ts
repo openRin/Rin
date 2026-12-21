@@ -349,11 +349,10 @@ describe("r2-mirror hash-skip, failure accuracy, category filter & coalescing", 
     expect(fallbackPlan!.pathsToWrite.some((p) => p.includes("/categories/"))).toBe(false);
   });
 
-  test("handleMirrorQueueBatch coalesces multiple compiled entryIds into one mirror:sync message", async () => {
+  test("handleMirrorQueueBatch coalesces multiple compiled entryIds into tiered hot and tail mirror:sync messages", async () => {
     const sent: unknown[] = [];
     const { bucket } = createMemoryBucket();
     const env = {
-      DB: {} as D1Database,
       SITE_BUCKET: bucket,
       SITE_ORIGIN: "https://blog.example",
       TASK_QUEUE: {
@@ -384,7 +383,7 @@ describe("r2-mirror hash-skip, failure accuracy, category filter & coalescing", 
     } as unknown as MessageBatch<unknown>;
 
     await handleMirrorQueueBatch(batch, env, async () => ({ invalidated: true }));
-    expect(sent).toHaveLength(1);
+    expect(sent).toHaveLength(2);
     expect(sent[0]).toEqual({
       type: "mirror:sync",
       data: {
@@ -393,6 +392,18 @@ describe("r2-mirror hash-skip, failure accuracy, category filter & coalescing", 
         method: "PUT",
         cacheScopeHeader: "entry:5,12",
         entryIds: [5, 12],
+        tier: "hot",
+      },
+    });
+    expect(sent[1]).toEqual({
+      type: "mirror:sync",
+      data: {
+        origin: "https://blog.example",
+        pathname: "/api/v1/admin/entries",
+        method: "PUT",
+        cacheScopeHeader: "entry:5,12",
+        entryIds: [5, 12],
+        tier: "tail",
       },
     });
   });

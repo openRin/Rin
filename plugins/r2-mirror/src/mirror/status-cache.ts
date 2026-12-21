@@ -226,8 +226,8 @@ export async function readMirrorStatusSnapshot(
     dirtyUpdatedAt: needsRebuild ? dirty.updatedAt : null,
   };
 
-  // Never cache an active running job so progress polling always sees live R2 state
-  if (job?.status !== "running") {
+  // Never cache an active running job or uninitialized state so isolates see live bootstrap completion
+  if (initialized && job?.status !== "running") {
     setCachedSnapshot(cacheKey, snapshot, now);
   }
 

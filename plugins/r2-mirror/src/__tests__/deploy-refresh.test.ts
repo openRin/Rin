@@ -55,7 +55,17 @@ function createMockMirrorEnv() {
   } as unknown as Queue<unknown>;
 
   const env = {
-    DB: { prepare: () => ({}), batch: async () => [] } as unknown as D1Database,
+    DB: {
+      prepare: () => ({
+        bind() {
+          return this;
+        },
+        first: async () => null,
+        all: async () => ({ results: [] }),
+        run: async () => ({ success: true, meta: { changes: 0 } }),
+      }),
+      batch: async () => [],
+    } as unknown as D1Database,
     SITE_BUCKET: bucket,
     TASK_QUEUE: queue,
     SITE_ORIGIN: "https://blog.example.com",
@@ -187,6 +197,13 @@ describe("client assets fingerprint & deploy refresh trigger", () => {
         if (url === "https://demo.openrin.org/api/v1/mirror/deploy-refresh" && method === "POST") {
           const headers = new Headers(init?.headers);
           lastRefreshNonce = headers.get(DEPLOY_NONCE_HEADER);
+          if (headers.get("X-Rin-Mirror-Bootstrap") === "1") {
+            r2Objects.delete(DEPLOY_NONCE_KEY);
+            return Response.json(
+              { ok: true, queued: false, skipped: "site-uninitialized" },
+              { status: 200 },
+            );
+          }
           if (refreshStatus >= 200 && refreshStatus < 300) {
             r2Objects.delete(DEPLOY_NONCE_KEY);
             return Response.json({ ok: true, queued: true }, { status: refreshStatus });
@@ -206,11 +223,12 @@ describe("client assets fingerprint & deploy refresh trigger", () => {
         retryDelaysMs: [0, 0],
       };
 
-      // 1. Uninitialized site: stores initial hash without triggering refresh
+      // 1. Uninitialized site: sends bootstrap check, worker reports site-uninitialized -> stores hash without refresh
       const r1 = await triggerDeployMirrorRefreshIfNeeded(base);
       expect(r1.action).toBe("skipped-uninitialized");
-      expect(lastRefreshNonce).toBeNull();
+      expect(lastRefreshNonce).toMatch(/^[0-9a-f]{64}$/);
       expect(JSON.parse(r2Objects.get(ASSETS_HASH_KEY)!).hash).toBe(r1.nextHash);
+      lastRefreshNonce = null;
 
       // 2. Manifest exists + hash unchanged: skips rebuild
       r2Objects.set(

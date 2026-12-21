@@ -2,6 +2,7 @@ import {
   cachedGet,
   invalidateCache,
   mutateJson,
+  refreshTaskSummary,
   setCache,
   toastApiError,
   useAdminI18n,
@@ -17,30 +18,21 @@ import { computed, ref } from "vue";
 
 const MIRROR_STATUS_PATH = "/api/v1/admin/mirror/status";
 const MIRROR_STATUS_CACHE_TTL_MS = 20_000;
-const RERENDER_BATCH_SIZE = 10;
 
-export interface RerenderPhaseState {
-  active: boolean;
-  done: number;
-  total: number;
+interface BackgroundRerenderResponse extends Partial<RerenderStaleEntriesResponse> {
+  queued?: boolean;
+  jobId?: string;
+  total?: number;
 }
 
 const mirrorStatus = ref<MirrorStatusDTO | null>(null);
 const startingSync = ref(false);
-const rerenderPhase = ref<RerenderPhaseState>({ active: false, done: 0, total: 0 });
 let pollTimer: ReturnType<typeof setTimeout> | null = null;
 let wasRunning = false;
 
 const activeJob = computed<MirrorSyncJobDTO | null>(() => mirrorStatus.value?.job ?? null);
 const hasStaleEntries = computed(() => (mirrorStatus.value?.staleEntryCount ?? 0) > 0);
-const syncingMirror = computed(
-  () => startingSync.value || rerenderPhase.value.active || activeJob.value?.status === "running",
-);
-const rerenderProgressPercent = computed(() => {
-  const { done, total } = rerenderPhase.value;
-  if (total <= 0) return 0;
-  return Math.min(100, Math.round((done / total) * 100));
-});
+const syncingMirror = computed(() => startingSync.value || activeJob.value?.status === "running");
 const mirrorProgressPercent = computed(() => {
   const job = activeJob.value;
   if (!job || job.total <= 0) return 0;
@@ -58,7 +50,7 @@ function schedulePoll() {
   stopPolling();
   pollTimer = setTimeout(() => {
     void refreshMirrorStatus(true);
-  }, 1000);
+  }, 1500);
 }
 
 function handleJobTransition(next: MirrorStatusDTO | null) {
@@ -83,6 +75,7 @@ function handleJobTransition(next: MirrorStatusDTO | null) {
     } else if (job.status === "failed") {
       toast.error(job.error || t("adminSettings.mirrorSyncFailed"));
     }
+    void refreshTaskSummary(true);
   }
 }
 
@@ -114,7 +107,6 @@ export function setInitialMirrorStatus(next: MirrorStatusDTO | null): void {
   if (next === null) {
     stopPolling();
     startingSync.value = false;
-    rerenderPhase.value = { active: false, done: 0, total: 0 };
     wasRunning = false;
     invalidateCache(MIRROR_STATUS_PATH);
     return;
@@ -127,30 +119,6 @@ export function setInitialMirrorStatus(next: MirrorStatusDTO | null): void {
   handleJobTransition(next);
 }
 
-export function markMirrorNeedsRebuild(): void {
-  if (!mirrorStatus.value) {
-    void loadMirrorStatus(true);
-    return;
-  }
-  if (!mirrorStatus.value.bound || !mirrorStatus.value.initialized) {
-    return;
-  }
-  const wasDirty = Boolean(mirrorStatus.value.needsRebuild);
-  const next: MirrorStatusDTO = {
-    ...mirrorStatus.value,
-    needsRebuild: true,
-    dirtyUpdatedAt: new Date().toISOString(),
-  };
-  mirrorStatus.value = next;
-  if (next.job?.status !== "running") {
-    setCache(MIRROR_STATUS_PATH, next);
-  }
-  if (!wasDirty && !syncingMirror.value) {
-    const { t } = useAdminI18n();
-    toast.info(t("adminSettings.mirrorRebuildRequiredToast"));
-  }
-}
-
 export async function triggerMirrorSync(): Promise<void> {
   if (syncingMirror.value) return;
   const { t } = useAdminI18n();
@@ -159,42 +127,22 @@ export async function triggerMirrorSync(): Promise<void> {
   try {
     const initialStale = mirrorStatus.value?.staleEntryCount ?? 0;
     if (initialStale > 0) {
-      rerenderPhase.value = { active: true, done: 0, total: initialStale };
-      let succeeded = 0;
-      let failed = 0;
-      while (true) {
-        const batchRes = await mutateJson<RerenderStaleEntriesResponse>(
-          "POST",
-          "/api/v1/admin/entries/stale-renders/rerender",
-          { batchSize: RERENDER_BATCH_SIZE },
-        );
-        succeeded += batchRes.processed;
-        failed += batchRes.failed;
-        const done = succeeded + failed;
-        const total = Math.max(rerenderPhase.value.total, done + batchRes.remaining);
-        rerenderPhase.value = { active: true, done, total };
-        if (mirrorStatus.value) {
-          mirrorStatus.value = {
-            ...mirrorStatus.value,
-            staleEntryCount: batchRes.remaining,
-          };
-        }
-        if (failed > 0) {
-          rerenderPhase.value = { active: false, done, total };
-          toast.error(
-            t("adminSettings.mirrorRerenderPartialFailed", {
-              completed: succeeded,
-              failed,
-            }),
-          );
-          await refreshMirrorStatus(true);
-          return;
-        }
-        if (batchRes.remaining === 0 || batchRes.processed === 0) {
-          break;
-        }
+      const rerenderRes = await mutateJson<BackgroundRerenderResponse>(
+        "POST",
+        "/api/v1/admin/entries/stale-renders/rerender?background=1",
+        { forceMirrorFull: Boolean(mirrorStatus.value?.needsRebuild) },
+      );
+      if (rerenderRes.queued) {
+        toast.info(t("adminSettings.mirrorSyncStarted"));
+        void refreshTaskSummary(true);
+        await refreshMirrorStatus(true);
+        return;
       }
-      rerenderPhase.value = { active: false, done: 0, total: 0 };
+      if ((rerenderRes.failed ?? 0) > 0) {
+        toast.error(t("adminSettings.mirrorSyncFailed"));
+        await refreshMirrorStatus(true);
+        return;
+      }
     }
 
     const res = await mutateJson<MirrorSyncResponseDTO>(
@@ -222,6 +170,7 @@ export async function triggerMirrorSync(): Promise<void> {
       }
       invalidateCache(MIRROR_STATUS_PATH);
       toast.info(t("adminSettings.mirrorSyncStarted"));
+      void refreshTaskSummary(true);
       schedulePoll();
       return;
     }
@@ -233,15 +182,11 @@ export async function triggerMirrorSync(): Promise<void> {
       }),
     );
     await refreshMirrorStatus(true);
+    void refreshTaskSummary(true);
   } catch (err) {
-    const failedInRerender = rerenderPhase.value.active;
-    rerenderPhase.value = { active: false, done: 0, total: 0 };
     wasRunning = false;
     stopPolling();
-    toastApiError(
-      err,
-      t(failedInRerender ? "adminSettings.mirrorRerenderFailed" : "adminSettings.mirrorSyncFailed"),
-    );
+    toastApiError(err, t("adminSettings.mirrorSyncFailed"));
     void refreshMirrorStatus(true);
   } finally {
     startingSync.value = false;
@@ -254,12 +199,9 @@ export function useMirrorSync() {
     syncingMirror,
     mirrorJob: activeJob,
     mirrorProgressPercent,
-    rerenderPhase,
-    rerenderProgressPercent,
     hasStaleEntries,
     loadMirrorStatus,
     setInitialMirrorStatus,
-    markMirrorNeedsRebuild,
     triggerMirrorSync,
   };
 }

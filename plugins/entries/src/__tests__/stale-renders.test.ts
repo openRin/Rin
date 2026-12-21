@@ -184,7 +184,7 @@ describe("stale-renders backend endpoints", () => {
       body: JSON.stringify({ batchSize: 10 }),
     });
     expect(authorRes.status).toBe(200);
-    expect(authorRes.headers.get(CACHE_SCOPE_HEADER)).toBe("all");
+    expect(authorRes.headers.get(CACHE_SCOPE_HEADER)).toBe("full");
     const authorBody = (await authorRes.json()) as RerenderStaleEntriesResponse;
     expect(authorBody).toMatchObject({
       processed: 1,

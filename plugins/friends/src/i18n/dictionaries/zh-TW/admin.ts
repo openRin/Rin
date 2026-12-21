@@ -69,6 +69,8 @@ export const friendsAdmin = {
     moveConfirm: "移動",
     movedToPosition: "已移至第 {{position}} 位",
     visitPage: "造訪友鏈頁",
+    taskLocalizeAvatars: "本地化友鏈頭像",
+    taskRecompressAvatars: "重新壓縮友鏈頭像",
   },
   adminSettings: {
     friendsAutoAccept: "自動通過友鏈申請",
