@@ -71,12 +71,12 @@ export function useProsePreview(
 ) {
   let seq = 0;
 
-  function run() {
+  function run(): Promise<void> {
     seq += 1;
     const current = seq;
     const el = containerRef.value;
-    if (!el || (options.isEnabled && !options.isEnabled())) return;
-    void enhanceProseContainer(el, {
+    if (!el || (options.isEnabled && !options.isEnabled())) return Promise.resolve();
+    return enhanceProseContainer(el, {
       isStale: () =>
         current !== seq ||
         el.isConnected === false ||

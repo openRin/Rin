@@ -19,7 +19,9 @@ import {
   Pencil,
 } from "lucide-vue-next";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useEditorScrollSync } from "../lib/editor-scroll-sync.ts";
 import { adminMediaApi } from "../lib/media-api.ts";
+import { createPreviewDomPatcher } from "../lib/preview-dom-patcher.ts";
 import { useProsePreview } from "../lib/use-prose-preview.ts";
 import {
   handlePreviewImageError,
@@ -49,6 +51,13 @@ const { ensureMediaVariantsLoaded, mergeUploadedAsset, rewriteHtml } =
   useResponsiveMediaPreview("md");
 
 const renderedPreviewHtml = computed(() => rewriteHtml(previewHtml.value));
+const patcher = createPreviewDomPatcher();
+const scrollSync = useEditorScrollSync({
+  textareaRef,
+  previewRef,
+  getSource: () => props.modelValue,
+  isEnabled: () => viewMode.value === "split",
+});
 
 function toggleFullscreen() {
   isFullscreen.value = !isFullscreen.value;
@@ -62,14 +71,41 @@ function handleEscapeKey(ev: KeyboardEvent) {
 
 let renderTimer: ReturnType<typeof setTimeout> | null = null;
 let previewDirty = true;
+let lastScheduledSource: string | null = null;
+let lastCompiledSource: string | null = null;
+
+function applyPreviewPatch(html: string) {
+  const el = previewRef.value;
+  if (!el || viewMode.value === "edit") return;
+  const wasPinned = scrollSync.isEditorPinnedToBottom();
+  const res = patcher.patch(el, html);
+  if (res.changed) {
+    scrollSync.invalidateAnchors();
+    scrollSync.syncIfPinnedToBottom(wasPinned);
+  }
+  if (res.needsEnhance) {
+    void runPreviewEnhancements().then(() => {
+      patcher.clearHeightLocks();
+      scrollSync.invalidateAnchors();
+      scrollSync.syncIfPinnedToBottom(wasPinned);
+    });
+  } else {
+    patcher.clearHeightLocks();
+  }
+}
 
 function triggerPreview(source: string) {
   if (viewMode.value === "edit") {
     previewDirty = true;
     return;
   }
+  if (source === lastCompiledSource && !previewDirty) {
+    return;
+  }
   const compiled = renderMarkdownEdgeSync(source, { allowStyleBlocks: true });
   previewHtml.value = compiled.renderedHtml;
+  lastCompiledSource = source;
+  lastScheduledSource = source;
   previewDirty = false;
   if (compiled.renderedHtml.includes("<img")) {
     ensureMediaVariantsLoaded();
@@ -77,23 +113,30 @@ function triggerPreview(source: string) {
 }
 
 function schedulePreview(source: string) {
-  if (renderTimer) {
-    clearTimeout(renderTimer);
-    renderTimer = null;
-  }
   if (viewMode.value === "edit") {
     previewDirty = true;
     return;
   }
+  if (source === lastScheduledSource && renderTimer) {
+    return;
+  }
+  if (renderTimer) {
+    clearTimeout(renderTimer);
+    renderTimer = null;
+  }
+  if (source === lastCompiledSource && !previewDirty) {
+    lastScheduledSource = source;
+    return;
+  }
+  lastScheduledSource = source;
   renderTimer = setTimeout(() => {
     renderTimer = null;
     triggerPreview(source);
-  }, 100);
+  }, 150);
 }
 
 function updateText(nextText: string, selStart?: number, selEnd?: number) {
   emit("update:modelValue", nextText);
-  schedulePreview(nextText);
   if (selStart !== undefined) {
     void nextTick().then(() => {
       const el = textareaRef.value;
@@ -118,7 +161,6 @@ function insertSnippet(before: string, after = "") {
 function handleInput(event: Event) {
   const text = (event.target as HTMLTextAreaElement).value;
   emit("update:modelValue", text);
-  schedulePreview(text);
 }
 
 function indentSelection(outdent: boolean) {
@@ -242,26 +284,44 @@ onMounted(() => {
   window.addEventListener("keydown", handleEscapeKey);
   if (viewMode.value !== "edit") {
     triggerPreview(props.modelValue);
-    void nextTick().then(runPreviewEnhancements);
+    void nextTick().then(() => applyPreviewPatch(renderedPreviewHtml.value));
   } else {
     previewDirty = true;
   }
 });
 
 watch(viewMode, (mode) => {
-  if (mode !== "edit" && previewDirty) {
+  if (mode === "edit") return;
+  if (previewDirty) {
     if (renderTimer) {
       clearTimeout(renderTimer);
       renderTimer = null;
     }
     triggerPreview(props.modelValue);
   }
+  void nextTick().then(() => {
+    applyPreviewPatch(renderedPreviewHtml.value);
+    if (mode === "split") {
+      scrollSync.syncPreviewToEditorNow();
+    }
+  });
+});
+
+watch(isFullscreen, () => {
+  void nextTick().then(() => {
+    scrollSync.invalidateAnchors();
+    if (viewMode.value === "split") {
+      scrollSync.syncPreviewToEditorNow();
+    }
+  });
 });
 
 watch(
-  [renderedPreviewHtml, viewMode],
-  () => {
-    runPreviewEnhancements();
+  renderedPreviewHtml,
+  (html) => {
+    if (viewMode.value !== "edit") {
+      applyPreviewPatch(html);
+    }
   },
   { flush: "post" },
 );
@@ -276,6 +336,8 @@ watch(
 onBeforeUnmount(() => {
   window.removeEventListener("keydown", handleEscapeKey);
   if (renderTimer) clearTimeout(renderTimer);
+  patcher.reset();
+  scrollSync.dispose();
 });
 </script>
 
@@ -339,6 +401,10 @@ onBeforeUnmount(() => {
         class="admin-editor-textarea"
         spellcheck="false"
         @input="handleInput"
+        @scroll="scrollSync.onEditorScroll"
+        @wheel.passive="scrollSync.onEditorUserInteract"
+        @pointerdown.passive="scrollSync.onEditorUserInteract"
+        @touchstart.passive="scrollSync.onEditorUserInteract"
         @keydown="handleEditorKeydown"
         @blur="clearEscapeTab"
         @paste="handlePaste"
@@ -348,8 +414,12 @@ onBeforeUnmount(() => {
         v-show="viewMode !== 'edit'"
         ref="previewRef"
         class="admin-editor-preview rin-prose"
+        @scroll="scrollSync.onPreviewScroll"
+        @wheel.passive="scrollSync.onPreviewUserInteract"
+        @pointerdown.passive="scrollSync.onPreviewUserInteract"
+        @touchstart.passive="scrollSync.onPreviewUserInteract"
+        @load.capture="scrollSync.invalidateAnchors"
         @error.capture="handlePreviewImageError"
-        v-html="renderedPreviewHtml"
       />
     </div>
   </div>
