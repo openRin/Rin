@@ -78,7 +78,9 @@ export const friendsServerPlugin = defineServerPlugin({
       cron.register("friends:health", async ({ db, env }) => {
         const { checkAllFriendsHealth } = await import("./server/friends-health.ts");
         const selfHost = extractSelfHost(env?.SITE_ORIGIN);
-        await checkAllFriendsHealth(db as unknown as D1Database, { selfHost }).catch(() => {});
+        await checkAllFriendsHealth(db as unknown as D1Database, { selfHost }).catch((err) => {
+          console.warn("[friends] Health check failed:", err);
+        });
       }),
     );
 

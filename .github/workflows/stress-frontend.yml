@@ -13,6 +13,9 @@ concurrency:
   group: stress-frontend-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+permissions:
+  contents: read
+
 jobs:
   stress-frontend:
     name: Real-Browser Frontend Stress Suite
@@ -57,7 +60,7 @@ jobs:
         run: |
           mkdir -p /tmp/pw
           printf '{"private":true}\n' > /tmp/pw/package.json
-          bun add --cwd /tmp/pw playwright-core
+          bun add --cwd /tmp/pw playwright-core@1.52.0
           /tmp/pw/node_modules/.bin/playwright-core install chromium
           /tmp/pw/node_modules/.bin/playwright-core install-deps chromium
 

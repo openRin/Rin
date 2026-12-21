@@ -5,7 +5,7 @@
 **Plugin ID**: `media` · **Default**: Yes · **Admin Entry**: Media · **Optional Bindings**: `r2`, `images`, `TASK_QUEUE`
 
 - **R2 auto-detection + S3 compatibility**: Detects bound R2 buckets automatically and supports any S3-compatible endpoint.
-- **Presigned direct upload & SVG sanitization**: Two-step presign/complete avoids buffering large files in Workers; SVGs are sanitized via `sanitizeRenderedHtml`.
+- **Presigned direct upload & SVG sanitization**: Two-step presign/complete avoids buffering large files in Workers; SVGs are sanitized via `sanitizeSvg` (`@openrin/markdown/edge`).
 - **Responsive variants & BlurHash**: Uses Cloudflare Images + Queue when bound, with browser-side compression and BlurHash backfill fallbacks.
 - **Live reference protection**: Protects media used in entries, moments, comments, site avatar/favicon, footer HTML, friend notices, and friend avatars (`media-live-refs.ts`).
 - **URL rewrite & orphan cleanup**: Rewrites stored media hosts in bulk and scans buckets for unindexed objects.

@@ -158,7 +158,9 @@ export async function runMediaUrlRewriteChunk(
         updatedAt: nowIso,
         finishedAt: nowIso,
         error: err instanceof Error ? err.message : String(err),
-      }).catch(() => {});
+      }).catch((writeErr) => {
+        console.error("[media-url-rewrite] Failed to persist failed job state:", writeErr);
+      });
     }
     throw err;
   }

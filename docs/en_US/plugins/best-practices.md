@@ -6,7 +6,7 @@ Engineering guardrails for Cloudflare Workers Free Tier, Rin's acyclic DAG, plug
 
 - **Workers Free Tier**: Never use `waitUntil`—enqueue heavy work onto `TASK_QUEUE` (`max_batch_size: 1`). Use Workers-native APIs only (`HTMLRewriter`, `CompressionStream("deflate-raw")`, `node:crypto`, `node:buffer`).
 - **Lifecycle**: Wrap every registration in `ctx.onDispose(...)`. Keep collaborating services in `optional` / `ctx.inject`. Declare subscribed events under `serverCapabilities` in `rin.plugin.json`.
-- **Input & HTML safety**: Validate JSON bodies with `validateJson`, parameterize SQL via `@openrin/db`, sanitize user/editor HTML & SVGs with `sanitizeRenderedHtml`, and use `type: "secret"` for credentials.
+- **Input & HTML safety**: Validate JSON bodies with `validateJson`, parameterize SQL via `@openrin/db`, sanitize user/editor HTML with `sanitizeRenderedHtml` and SVGs with `sanitizeSvg`, and use `type: "secret"` for credentials.
 - **Edge cache & D1 pitfalls**:
   - Public `POST` mutations that do not alter public SSR pages (e.g. `/entries/:slug/unlock`, `/analytics/visit`) **must** call `setCacheScope(c, "none")` + `skipD1Bookmark(c)`.
   - D1 binds JS numbers as `REAL`—always wrap SQL integer division in `CAST(... AS INTEGER)`.
