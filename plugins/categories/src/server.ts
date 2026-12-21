@@ -38,36 +38,55 @@ export const categoriesServerPlugin = defineServerPlugin({
       ),
     );
 
-    ctx.on("entry:write-batch", ({ entryId, entrySlug, body, statements, db: reqDb }) => {
-      const targetDb = reqDb ?? dbSvc.raw;
-      if (body.categoryId === undefined) return;
-      if (body.categoryId === null) {
-        statements.push(
-          entrySlug
-            ? targetDb
-                .prepare("UPDATE entries SET category_id = NULL WHERE slug = ?")
-                .bind(entrySlug)
-            : targetDb.prepare("UPDATE entries SET category_id = NULL WHERE id = ?").bind(entryId),
-        );
-        return;
-      }
-      const catId = Number(body.categoryId);
-      if (Number.isSafeInteger(catId) && catId > 0) {
+    ctx.on(
+      "entry:write-batch",
+      async ({ entryId, entrySlug, isNew, body, statements, db: reqDb }) => {
+        const targetDb = reqDb ?? dbSvc.raw;
+        if (body.categoryId === undefined) return;
+        const nextCatId =
+          body.categoryId === null
+            ? null
+            : Number.isSafeInteger(Number(body.categoryId)) && Number(body.categoryId) > 0
+              ? Number(body.categoryId)
+              : undefined;
+        if (nextCatId === undefined) return;
+        if (!isNew && entryId) {
+          const current = await targetDb
+            .prepare("SELECT category_id FROM entries WHERE id = ? LIMIT 1")
+            .bind(entryId)
+            .first<{ category_id: number | null }>()
+            .catch(() => null);
+          if (current && (current.category_id ?? null) === nextCatId) {
+            return;
+          }
+        }
+        if (nextCatId === null) {
+          statements.push(
+            entrySlug
+              ? targetDb
+                  .prepare("UPDATE entries SET category_id = NULL WHERE slug = ?")
+                  .bind(entrySlug)
+              : targetDb
+                  .prepare("UPDATE entries SET category_id = NULL WHERE id = ?")
+                  .bind(entryId),
+          );
+          return;
+        }
         statements.push(
           entrySlug
             ? targetDb
                 .prepare(
                   "UPDATE entries SET category_id = CASE WHEN EXISTS(SELECT 1 FROM categories WHERE id = ?) THEN ? ELSE NULL END WHERE slug = ?",
                 )
-                .bind(catId, catId, entrySlug)
+                .bind(nextCatId, nextCatId, entrySlug)
             : targetDb
                 .prepare(
                   "UPDATE entries SET category_id = CASE WHEN EXISTS(SELECT 1 FROM categories WHERE id = ?) THEN ? ELSE NULL END WHERE id = ?",
                 )
-                .bind(catId, catId, entryId),
+                .bind(nextCatId, nextCatId, entryId),
         );
-      }
-    });
+      },
+    );
 
     const applyCategoryRows = (
       results: ReadonlyArray<{ results?: unknown[] }>,

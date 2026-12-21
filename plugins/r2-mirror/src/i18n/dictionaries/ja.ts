@@ -3,6 +3,8 @@ export const r2MirrorAdmin = {
     mirrorRebuildNow: "静的キャッシュを更新",
     mirrorTaskFull: "静的キャッシュを全量更新",
     mirrorTaskEntryHot: "記事・ホームのキャッシュを即時更新",
+    mirrorTaskEntryTail: "アーカイブ・フィードのキャッシュを更新",
+    mirrorTaskDeps: "影響を受けた静的ページを更新",
     mirrorTaskPlugin: "プラグインの静的キャッシュを更新",
     mirrorNoticeInitTitle: "R2 静的キャッシュを初期化中",
     mirrorNoticeInitDesc:

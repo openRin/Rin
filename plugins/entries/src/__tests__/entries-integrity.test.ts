@@ -768,5 +768,30 @@ describe("entries data integrity and incremental skip regressions", () => {
     expect(batchedSql.some((s) => s.includes("INSERT INTO entry_translations"))).toBe(false);
     expect(batchedSql.some((s) => s.includes("DELETE FROM entry_tags"))).toBe(false);
     expect(batchedSql.some((s) => s.includes("DELETE FROM entries_fts"))).toBe(false);
+
+    // Body-only edit uses UPDATE entry_translations (not INSERT), omits unchanged columns, and defers mirror
+    batchedSql.length = 0;
+    const bodyOnlyRes = await req(`/v1/admin/entries/${id}`, {
+      method: "PUT",
+      headers: authHeaders,
+      body: JSON.stringify({
+        slug: "skip-unchanged",
+        type: "post",
+        status: "published",
+        tagSlugs: ["workers", "cloudflare"],
+        translations: [
+          { locale: "en", title: "Hello", summary: "Sum", contentMd: "# Hello Updated" },
+        ],
+      }),
+    });
+    expect(bodyOnlyRes.status).toBe(200);
+    expect(bodyOnlyRes.headers.get("X-Rin-Task-Defer-Mirror")).toBe("1");
+    expect(batchedSql.some((s) => s.includes("INSERT INTO entry_translations"))).toBe(false);
+    expect(batchedSql.some((s) => s.includes("UPDATE entry_translations"))).toBe(true);
+    const entryUpdateSql = batchedSql.find((s) => s.startsWith("UPDATE entries SET")) ?? "";
+    expect(entryUpdateSql).not.toContain("slug =");
+    expect(entryUpdateSql).not.toContain("status =");
+    expect(entryUpdateSql).not.toContain("type =");
+    expect(entryUpdateSql).not.toContain("listed =");
   });
 });
