@@ -102,8 +102,15 @@ export function createAdminCommentsRoutes(emit?: PluginRuntimeContext["emit"]) {
       `FROM comments c INNER JOIN entries e ON c.entry_id = e.id LEFT JOIN users u ON c.user_id = u.id ${whereClause} ` +
       `ORDER BY c.created_at DESC, c.id DESC ${pagination ? "LIMIT ? OFFSET ?" : "LIMIT 200"}`;
 
-    const [countRes, result, cfgRes] = await rawDb.batch([
+    const pendingSql =
+      validEntryId !== null
+        ? "SELECT COUNT(*) AS pending_total FROM comments WHERE status = 'pending' AND entry_id = ?"
+        : "SELECT COUNT(*) AS pending_total FROM comments WHERE status = 'pending'";
+    const pendingArgs = validEntryId !== null ? [validEntryId] : [];
+
+    const [countRes, pendingRes, result, cfgRes] = await rawDb.batch([
       rawDb.prepare(countSql).bind(...bindArgs),
+      rawDb.prepare(pendingSql).bind(...pendingArgs),
       rawDb
         .prepare(listSql)
         .bind(...(pagination ? [...bindArgs, pagination.limit, pagination.offset] : bindArgs)),
@@ -112,12 +119,15 @@ export function createAdminCommentsRoutes(emit?: PluginRuntimeContext["emit"]) {
         .bind(BLOG_SETTING_KEYS.COMMENTS_CONFIG),
     ]);
     const total = Number((countRes?.results?.[0] as { total?: number } | undefined)?.total ?? 0);
+    const pendingCount = Number(
+      (pendingRes?.results?.[0] as { pending_total?: number } | undefined)?.pending_total ?? 0,
+    );
     const cfgRow = cfgRes?.results?.[0] as { value_json?: string } | undefined;
     const commentsCfg = parseCommentsConfigJson(cfgRow?.value_json);
     const items = ((result?.results ?? []) as AdminCommentRow[]).map((r) =>
       mapAdminCommentRow(r, commentsCfg),
     );
-    return c.json({ items, total });
+    return c.json({ items, total, pendingCount });
   });
 
   registerAdminCommentWriteRoutes(app, emit);

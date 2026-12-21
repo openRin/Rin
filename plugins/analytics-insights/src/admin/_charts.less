@@ -5,6 +5,59 @@
   color: var(--rin-text);
 }
 
+.rin-insights-chart-shell {
+  display: contents;
+}
+
+.rin-insights-fullscreen-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+  background: rgb(9 9 11 / 0.5);
+  backdrop-filter: blur(2px);
+}
+
+.rin-insights-chart-card[data-fullscreen="true"] {
+  width: min(1280px, 100%);
+  height: min(86vh, 100%);
+  display: flex;
+  flex-direction: column;
+  box-shadow: var(--rin-shadow-lg);
+  overflow: auto;
+
+  .rin-insights-chart-inner {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  .rin-insights-chart-body {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  .rin-insights-chart-body[data-layout="panel"] {
+    align-items: stretch;
+  }
+
+  .rin-insights-canvas-wrap {
+    flex: 1 1 auto;
+    height: 100%;
+    min-height: 20rem;
+  }
+
+  .rin-insights-legend[data-layout="panel"] .rin-insights-legend-list {
+    max-height: min(60vh, 32rem);
+  }
+}
+
+.rin-insights-chart-actions {
+  flex-shrink: 0;
+}
+
 .rin-insights-chart-body {
   display: flex;
   flex-direction: column;
@@ -34,7 +87,7 @@
 
 .rin-insights-tooltip {
   position: fixed;
-  z-index: 60;
+  z-index: 130;
   pointer-events: none;
   box-sizing: border-box;
   min-width: 9.5rem;
@@ -208,6 +261,14 @@
 
   .rin-insights-month-extra {
     display: none;
+  }
+
+  .rin-insights-fullscreen-overlay {
+    padding: 0.75rem;
+  }
+
+  .rin-insights-chart-card[data-fullscreen="true"] {
+    height: min(92vh, 100%);
   }
 
   .rin-insights-charts-grid {

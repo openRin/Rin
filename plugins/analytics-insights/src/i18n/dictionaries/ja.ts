@@ -43,6 +43,8 @@ export const analyticsInsightsAdmin = {
     scaleLinear: "線形軸",
     scaleLog: "対数軸",
     toggleScale: "線形 / 対数スケールを切替",
+    enterFullscreen: "全画面表示",
+    exitFullscreen: "全画面を終了",
     legendSelected: "{{count}} / {{total}} 件選択",
     legendTopN: "上位 {{count}} 件",
     legendSelectAll: "すべて選択",

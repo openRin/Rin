@@ -20,11 +20,16 @@ import { useCommentsActions } from "./use-comments-actions.ts";
 
 export const ADMIN_COMMENTS_PAGE_SIZE = 20;
 
+function parseStatusQuery(raw: unknown): "" | CommentStatus {
+  return raw === "pending" || raw === "approved" || raw === "rejected" ? raw : "";
+}
+
 export function useCommentsPage() {
   const { t } = useAdminI18n();
   const route = useRoute();
   const router = useRouter();
-  const filter = ref<"" | CommentStatus>("");
+  const filter = ref<"" | CommentStatus>(parseStatusQuery(route.query.status));
+  const pendingCount = ref(0);
 
   function readCachedTimeZone(): string {
     const cached = coreApi.peekSiteBootstrap()?.site ?? coreApi.peekAdminSettings();
@@ -60,20 +65,30 @@ export function useCommentsPage() {
     handleAfterShrink: handleAfterListShrink,
   } = useAdminPaginatedList<AdminCommentDTO>({
     pageSize: ADMIN_COMMENTS_PAGE_SIZE,
-    peek: (limit, offset) =>
-      commentsApi.peekAdminComments({
+    peek: (limit, offset) => {
+      const peeked = commentsApi.peekAdminComments({
         status: filter.value || undefined,
         entryId: selectedEntryId.value ?? undefined,
         limit,
         offset,
-      }),
-    fetch: (limit, offset) =>
-      commentsApi.listAdminComments({
+      });
+      if (typeof peeked?.pendingCount === "number") {
+        pendingCount.value = peeked.pendingCount;
+      }
+      return peeked;
+    },
+    fetch: async (limit, offset) => {
+      const res = await commentsApi.listAdminComments({
         status: filter.value || undefined,
         entryId: selectedEntryId.value ?? undefined,
         limit,
         offset,
-      }),
+      });
+      if (typeof res.pendingCount === "number") {
+        pendingCount.value = res.pendingCount;
+      }
+      return res;
+    },
     errorMessage: () => t("adminComments.loadFailed"),
     onPageChange: () => clearSelection(),
     hydrateOnPageChange: true,
@@ -203,6 +218,12 @@ export function useCommentsPage() {
     filter.value = tab;
     page.value = 1;
     batch.clearSelection();
+    const nextQuery: Record<string, string> = {};
+    if (selectedEntryId.value !== null) nextQuery.entryId = String(selectedEntryId.value);
+    if (tab) nextQuery.status = tab;
+    if (parseStatusQuery(route.query.status) !== tab) {
+      void router.replace({ path: "/comments", query: nextQuery });
+    }
     void load();
   }
 
@@ -225,6 +246,28 @@ export function useCommentsPage() {
       if (entryId !== null) void loadEntrySummaries();
     }
   };
+
+  watch(
+    () => route.query.status,
+    (rawStatus) => {
+      const nextFilter = parseStatusQuery(rawStatus);
+      if (nextFilter === filter.value) return;
+      filter.value = nextFilter;
+      page.value = 1;
+      batch.clearSelection();
+      if (viewMode.value === "all") void load();
+    },
+  );
+
+  watch(
+    activeEntrySummary,
+    (summary) => {
+      if (selectedEntryId.value !== null && summary) {
+        pendingCount.value = summary.pendingCount;
+      }
+    },
+    { flush: "post" },
+  );
 
   watch(
     [selectedEntryId, viewMode],
@@ -258,12 +301,16 @@ export function useCommentsPage() {
     optimisticRemove,
     loadEntrySummaries,
     onAfterListShrink: handleAfterListShrink,
+    onPendingCountDelta: (delta) => {
+      pendingCount.value = Math.max(0, pendingCount.value + delta);
+    },
   });
 
   return {
     t,
     siteTimeZone,
     filter,
+    pendingCount,
     page,
     total,
     totalPages,
