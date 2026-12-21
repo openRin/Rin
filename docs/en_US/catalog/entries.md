@@ -7,7 +7,7 @@
 - **Multilingual & async compilation**: Atomic D1 batch writes paired with Cloudflare Queue HTML compilation and sanitization (syntax highlighting, KaTeX, Mermaid, lightbox).
 - **Post password protection**: Optional per-post password and hint with a flash-free unlock island, rate limiting, and author/admin auto-unlock.
 - **Pin ordering & scheduled publishing**: `pinned_at` orders multiple pinned entries cleanly, and future `published_at` timestamps schedule public visibility.
-- **Feeds & SEO**: Serves `/rss.xml`, `/atom.xml`, `/feed.json`, and multilingual `hreflang` `/sitemap.xml` (protected posts emit a placeholder message only).
+- **Feeds & SEO**: Serves `/rss.xml`, `/atom.xml`, `/feed.json`, and `/sitemap.xml` (`hreflang` emitted only for multi-locale entries, with `/sitemap.xsl` for readable browser rendering; protected posts emit a placeholder message only).
 - **AI translation**: Real-time and batch translation powered by Workers AI or OpenAI-compatible APIs configured under **Settings → AI**.
 
 
@@ -45,7 +45,7 @@
 | `GET` | `/api/v1/entries` | Public | Paginated public list (`type`, `tag`, `locale`, `limit` default 20 / max 50, `offset`) |
 | `GET` | `/api/v1/entries/:slug` | Public | Fetch single entry; protected posts return hint and unlock placeholder only |
 | `POST` | `/api/v1/entries/:slug/unlock` | Public (10 / 60s limit) | Verify `password` (or author/admin `autoUnlock`); sets `setCacheScope(c, "none")` + `skipD1Bookmark(c)` |
-| `GET` | `/rss.xml`, `/atom.xml`, `/feed.json`, `/sitemap.xml` | Public | Mounted via `metaExtraRoutes` in `worker-hooks.ts` (with locale prefixes) |
+| `GET` | `/rss.xml`, `/atom.xml`, `/feed.json`, `/sitemap.xml`, `/sitemap.xsl` | Public | Mounted via `metaExtraRoutes` in `worker-hooks.ts` (feeds support locale prefixes) |
 | `GET` | `/api/v1/admin/entries` | `entries:manage:own` / `any` | Admin list with plugin `entries:filter` support |
 | `GET` | `/api/v1/admin/entries/:id` | Author or `entries:manage:any` | Fetch entry and all translations (`includeRenderedHtml=0` omits HTML) |
 | `POST` | `/api/v1/admin/entries` | `entries:manage:own` | Create entry (supports `password`/`passwordHint`), enqueue compilation |

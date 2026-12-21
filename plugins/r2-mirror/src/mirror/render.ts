@@ -130,10 +130,14 @@ export async function renderPathToR2Detailed(
   const bytes = new Uint8Array(await res.arrayBuffer());
   const contentType =
     res.headers.get("content-type") ||
-    (pathname === "/robots.txt" ? "text/plain; charset=utf-8" : "text/html; charset=utf-8");
+    (pathname === "/robots.txt"
+      ? "text/plain; charset=utf-8"
+      : pathname === "/sitemap.xsl"
+        ? "application/xslt+xml; charset=utf-8"
+        : "text/html; charset=utf-8");
   const cfg = r2Cache ?? DEFAULT_R2_CACHE_CONFIG;
   const cacheControl =
-    pathname === "/robots.txt"
+    pathname === "/robots.txt" || pathname === "/sitemap.xsl"
       ? "public, max-age=86400"
       : isMeta
         ? buildR2CacheControl(cfg.feeds, "public, max-age=300, s-maxage=600")

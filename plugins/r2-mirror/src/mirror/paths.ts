@@ -3,10 +3,10 @@ import { buildLocalizedPath } from "@openrin/i18n/routing";
 import type { MirrorMutationHint } from "./types.ts";
 
 const EXACT_FILE_RE =
-  /^(?:robots\.txt|sitemap\.xml|rss\.xml|atom\.xml|feed\.json|[a-z]{2}(?:-[a-z]{2})?\/(?:rss\.xml|atom\.xml|feed\.json))$/i;
+  /^(?:robots\.txt|sitemap\.xml|sitemap\.xsl|rss\.xml|atom\.xml|feed\.json|[a-z]{2}(?:-[a-z]{2})?\/(?:rss\.xml|atom\.xml|feed\.json))$/i;
 
 export const FEED_OR_META_PATH_RE =
-  /^\/(?:robots\.txt|sitemap\.xml|rss\.xml|atom\.xml|feed\.json|[a-z]{2}(?:-[a-z]{2})?\/(?:rss\.xml|atom\.xml|feed\.json))$/i;
+  /^\/(?:robots\.txt|sitemap\.xml|sitemap\.xsl|rss\.xml|atom\.xml|feed\.json|[a-z]{2}(?:-[a-z]{2})?\/(?:rss\.xml|atom\.xml|feed\.json))$/i;
 
 export function publicPathToR2Key(pathname: string): string {
   const trimmed = pathname.replace(/^\/+/, "");
@@ -230,7 +230,7 @@ export function buildCorePaths(
   pageSize: number,
   modules: Record<string, boolean>,
 ): string[] {
-  const paths = new Set<string>(["/sitemap.xml", "/robots.txt"]);
+  const paths = new Set<string>(["/sitemap.xml", "/sitemap.xsl", "/robots.txt"]);
   const totalPages = Math.max(1, Math.ceil(totalListedPosts / Math.max(1, pageSize)));
   for (const loc of locales) {
     const lp = (p: string) => buildLocalizedPath(p, loc as never, defaultLocale as never);

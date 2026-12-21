@@ -54,7 +54,7 @@ Exports `./types`, `./mirror`, and `./mirror-hooks` for `@openrin/web-host`:
 
 ### R2 Keys & Metadata Files
 
-- **Path mapping**: `/` → `index.html`; `/post/hello` → `post/hello/index.html`; `/en/archive` → `en/archive/index.html`; `robots.txt`, `sitemap.xml`, `rss.xml`, `atom.xml`, and `feed.json` (plus locale prefixes) keep their exact paths.
+- **Path mapping**: `/` → `index.html`; `/post/hello` → `post/hello/index.html`; `/en/archive` → `en/archive/index.html`; `robots.txt`, `sitemap.xml`, `sitemap.xsl`, `rss.xml`, `atom.xml`, and `feed.json` (plus locale prefixes) keep their exact paths.
 - **Metadata**: `_rin_mirror_manifest.json`, `_rin_mirror_progress.json`, `_rin_mirror_dirty.json`, `_rin_mirror_assets_hash.json`, `_rin_mirror_deploy_nonce.json` (5-min TTL).
 
 ### Controlling Cache Scope in Custom Plugins

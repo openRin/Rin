@@ -495,6 +495,105 @@ describe("entries data integrity and incremental skip regressions", () => {
     expect(sm304.status).toBe(304);
   });
 
+  test("sitemap emits XSLT declaration, omits single-locale hreflang, preserves multi-locale hreflang, and serves /sitemap.xsl in 0 D1 RTTs", async () => {
+    const { spy, env, now, sqlite } = await setupIntegrityEnv();
+    sqlite
+      .prepare(
+        "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, 1, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json",
+      )
+      .run(
+        "i18n.config",
+        JSON.stringify({ defaultLocale: "zh-CN", enabledLocales: ["zh-CN", "en"] }),
+        now,
+      );
+
+    // Insert one single-locale post and one dual-locale post
+    const singlePostId = Number(
+      sqlite
+        .prepare(
+          "INSERT INTO entries (author_id, slug, type, status, listed, pinned, published_at, created_at, updated_at) VALUES (1, 'only-zh', 'post', 'published', 1, 0, ?, ?, ?)",
+        )
+        .run(now, now, now).lastInsertRowid,
+    );
+    sqlite
+      .prepare(
+        "INSERT INTO entry_translations (entry_id, locale, title, summary, content_md, sort_order, updated_at) VALUES (?, 'zh-CN', '仅中文', 'S', 'C', 0, ?)",
+      )
+      .run(singlePostId, now);
+
+    const dualPostId = Number(
+      sqlite
+        .prepare(
+          "INSERT INTO entries (author_id, slug, type, status, listed, pinned, published_at, created_at, updated_at) VALUES (1, 'both-locales', 'post', 'published', 1, 0, ?, ?, ?)",
+        )
+        .run(now, now, now).lastInsertRowid,
+    );
+    sqlite
+      .prepare(
+        "INSERT INTO entry_translations (entry_id, locale, title, summary, content_md, sort_order, updated_at) VALUES (?, 'zh-CN', '双语中文', 'S', 'C', 0, ?)",
+      )
+      .run(dualPostId, now);
+    sqlite
+      .prepare(
+        "INSERT INTO entry_translations (entry_id, locale, title, summary, content_md, sort_order, updated_at) VALUES (?, 'en', 'Dual EN', 'S', 'C', 1, ?)",
+      )
+      .run(dualPostId, now);
+
+    const meta = createPublicMetaApp({
+      extraRoutes: [registerSitemapRoute],
+    });
+
+    const smRes = await meta.fetch(new Request("https://rin.example/sitemap.xml"), env);
+    expect(smRes.status).toBe(200);
+    const smXml = await smRes.text();
+    expect(
+      smXml.startsWith(
+        '<?xml version="1.0" encoding="UTF-8"?>\n<?xml-stylesheet type="text/xsl" href="/sitemap.xsl"?>',
+      ),
+    ).toBe(true);
+
+    const extractBlock = (loc: string) => {
+      const m = smXml.match(
+        new RegExp(
+          `<url>\\s*<loc>${loc.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</loc>[\\s\\S]*?</url>`,
+        ),
+      );
+      return m?.[0] ?? "";
+    };
+
+    const singleBlock = extractBlock("https://rin.example/post/only-zh");
+    expect(singleBlock).toContain("<loc>https://rin.example/post/only-zh</loc>");
+    expect(singleBlock).not.toContain("<xhtml:link");
+
+    const dualZhBlock = extractBlock("https://rin.example/post/both-locales");
+    expect(dualZhBlock).toContain('hreflang="zh-CN"');
+    expect(dualZhBlock).toContain('hreflang="en"');
+
+    // /sitemap.xsl returns 200 in 0 D1 RTTs with XSLT Content-Type and 24h Cache-Control
+    spy.reset();
+    const xslRes = await meta.fetch(new Request("https://rin.example/sitemap.xsl"), env);
+    expect(xslRes.status).toBe(200);
+    expect(spy.queries.length).toBe(0);
+    expect(spy.getBatchCount()).toBe(0);
+    expect(xslRes.headers.get("Content-Type")).toBe("application/xslt+xml; charset=utf-8");
+    expect(xslRes.headers.get("Cache-Control")).toBe("public, max-age=86400");
+    const xslBody = await xslRes.text();
+    expect(xslBody).toContain("<xsl:stylesheet");
+    expect(xslBody).toContain("sitemap:urlset/sitemap:url");
+    expect(xslBody.toLowerCase()).not.toContain("<script");
+    expect(xslBody.toLowerCase()).not.toContain("border-left");
+    expect(xslBody.toLowerCase()).not.toContain("border-inline-start");
+
+    // Single-locale site omits hreflang even on home
+    sqlite
+      .prepare("UPDATE site_settings SET value_json = ? WHERE key = 'i18n.config'")
+      .run(JSON.stringify({ defaultLocale: "zh-CN", enabledLocales: ["zh-CN"] }));
+    const singleSiteRes = await meta.fetch(new Request("https://rin.example/sitemap.xml"), env);
+    expect(singleSiteRes.status).toBe(200);
+    const singleSiteXml = await singleSiteRes.text();
+    expect(singleSiteXml).not.toContain("<xhtml:link");
+  });
+
   test("PUT /v1/admin/entries/:id skips unchanged translation UPSERT and unchanged entry_tags DELETE/INSERT", async () => {
     const { sqlite, spy, req, authHeaders } = await setupIntegrityEnv();
     const createRes = await req("/v1/admin/entries", {

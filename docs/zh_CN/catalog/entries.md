@@ -7,7 +7,7 @@
 - **多语言与异步编译**：保存时单批次原子写入并投递 Cloudflare Queue 编译与清洗 HTML（支持代码高亮、KaTeX、Mermaid 与图片灯箱）。
 - **单篇密码保护**：可为任意文章设置阅读密码与提示文案，前台通过无闪烁客户端解锁岛验证（含限流与作者/管理员免密直看）。
 - **置顶排序与定时发布**：支持按 `pinned_at` 精确控制多篇置顶文章顺序，并支持设定未来 `published_at` 定时公开。
-- **订阅与 SEO**：自动生成 `/rss.xml`、`/atom.xml`、`/feed.json` 与多语言 `hreflang` `/sitemap.xml`（受保护文章在 Feed 中仅输出提示文案）。
+- **订阅与 SEO**：自动生成 `/rss.xml`、`/atom.xml`、`/feed.json` 与 `/sitemap.xml`（仅多语言条目输出 `hreflang`，内置 `/sitemap.xsl` 浏览器可读样式；受保护文章在 Feed 中仅输出提示文案）。
 - **AI 翻译**：在「设置 → AI 配置」填写模型凭据后，支持编辑器实时翻译与批量多语言翻译。
 
 
@@ -45,7 +45,7 @@
 | `GET` | `/api/v1/entries` | 公开 | 分页查询已发布列表（`type`、`tag`、`locale`、`limit` 默认 20 / 最大 50、`offset`） |
 | `GET` | `/api/v1/entries/:slug` | 公开 | 查询单篇详情；受保护文章仅返回提示与解锁占位 |
 | `POST` | `/api/v1/entries/:slug/unlock` | 公开（10 次/60s 限流） | 校验 `password`（或作者/管理员 `autoUnlock`），返回解锁后的正文、`toc` 与 `features`；响应附加 `setCacheScope(c, "none")` + `skipD1Bookmark(c)` |
-| `GET` | `/rss.xml`、`/atom.xml`、`/feed.json`、`/sitemap.xml` | 公开 | 由 `worker-hooks.ts` 的 `metaExtraRoutes` 挂载（支持语言前缀变体） |
+| `GET` | `/rss.xml`、`/atom.xml`、`/feed.json`、`/sitemap.xml`、`/sitemap.xsl` | 公开 | 由 `worker-hooks.ts` 的 `metaExtraRoutes` 挂载（Feed 支持语言前缀变体） |
 | `GET` | `/api/v1/admin/entries` | `entries:manage:own` / `any` | 后台文章列表；支持插件 `entries:filter` 参数 |
 | `GET` | `/api/v1/admin/entries/:id` | 作者或 `entries:manage:any` | 获取详情与全部译文；传 `includeRenderedHtml=0` 可省去编译 HTML |
 | `POST` | `/api/v1/admin/entries` | `entries:manage:own` | 创建文章（支持 `password`/`passwordHint`），异步入队编译 |

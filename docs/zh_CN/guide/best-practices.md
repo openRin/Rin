@@ -60,6 +60,21 @@ Rin 默认无需任何付费绑定即可运行，按以下方式配置可进一�
 
 ---
 
+## 搜索引擎收录排查
+
+如果站点上线一段时间后仍难以被百度、搜狗或 Petal 等搜索引擎收录，通常不是 Rin 的站点地图格式问题，而是 Cloudflare 默认注入的托管规则拦截了爬虫：
+
+1. **检查线上 `/robots.txt`**
+   - 访问 `https://你的域名/robots.txt`，如果顶部出现 `# BEGIN Cloudflare Managed content`，并包含针对 `Baiduspider`、`PetalBot` 等爬虫的 `Disallow: /`，说明 Cloudflare 托管 `robots.txt` 正在阻止这些搜索引擎抓取全站。
+2. **关闭或调整 Cloudflare 托管 `robots.txt`**
+   - 登录 Cloudflare Dashboard，进入对应域名，在 **AI Crawl Control**（旧称 AI Audit / 爬虫控制）或 **Security → Bots** 中找到 **Managed `robots.txt`**（托管 `robots.txt`）并关闭，或放行需要收录的搜索引擎爬虫。
+   - 变更生效后，重新访问 `/robots.txt` 确认顶部不再包含拦截目标搜索引擎的 `Disallow: /` 规则。
+3. **验证站点地图与主动提交**
+   - 直接在浏览器打开 `/sitemap.xml`（Rin 内置 `/sitemap.xsl` 样式表，会自动渲染为可读列表），确认文章 URL 正常且无多余的跨语言跳转标记。
+   - 放行 `robots.txt` 后，在百度搜索资源平台、Google Search Console 或 Bing Webmaster Tools 中重新提交 `https://你的域名/sitemap.xml` 即可加速收录。
+
+---
+
 ## 常见问题排查速查
 
 | 现象 | 常见原因 | 处理方式 |
