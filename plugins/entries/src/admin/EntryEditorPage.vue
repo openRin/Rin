@@ -145,6 +145,7 @@ useTopbarPublicLink(() =>
           id="t-title"
           v-model="currentTranslation.title"
           :placeholder="t('adminEditor.titleLabel', { locale: LOCALE_LABELS[currentTranslation.locale] })"
+          :aria-label="t('adminEditor.titleLabel', { locale: LOCALE_LABELS[currentTranslation.locale] })"
           required
         />
 

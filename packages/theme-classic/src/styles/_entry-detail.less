@@ -233,7 +233,7 @@
   height: 2.75rem;
   padding: 0 2.75rem 0 0.875rem;
   border-radius: 0.625rem;
-  border: 1px solid rgb(var(--classic-border-rgb) / 0.16);
+  border: 1px solid rgb(var(--classic-border-rgb) / 0.42);
   background: var(--classic-surface);
   color: var(--classic-text);
   font-family: inherit;
@@ -243,19 +243,20 @@
     border-color 0.15s ease,
     box-shadow 0.15s ease;
 
-  @media (max-width: 640px) {
+  @media (max-width: 640px), (pointer: coarse) {
     font-size: 1rem;
   }
 
   &::placeholder {
-    color: rgb(var(--classic-border-rgb) / 0.52);
+    color: rgb(var(--classic-border-rgb) / 0.56);
   }
 
   &:hover:not(:disabled) {
-    border-color: rgb(var(--classic-border-rgb) / 0.3);
+    border-color: rgb(var(--classic-border-rgb) / 0.62);
   }
 
-  &:focus {
+  &:focus,
+  &:focus-visible {
     outline: none;
     border-color: var(--classic-theme);
     box-shadow: 0 0 0 3px var(--classic-focus-ring);

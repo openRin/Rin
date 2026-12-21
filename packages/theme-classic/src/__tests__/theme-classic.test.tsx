@@ -2016,4 +2016,17 @@ describe("@openrin/theme-classic settings and palette", () => {
       expect(match[1] ?? "").not.toContain("255 255 255");
     }
   });
+
+  test("wraps global :focus-visible in :where() and suppresses double focus outlines on inputs", () => {
+    const stylesDir = resolve(import.meta.dir, "../styles");
+    const tokensLess = readFileSync(resolve(stylesDir, "_tokens-base.less"), "utf8");
+    expect(tokensLess).toContain(":where(html.theme-classic) :where(:focus-visible)");
+    expect(tokensLess).not.toMatch(/^html\.theme-classic\s+:focus-visible\s*\{/m);
+    expect(tokensLess).toContain("@media (forced-colors: active)");
+
+    const entryLess = readFileSync(resolve(stylesDir, "_entry-detail.less"), "utf8");
+    expect(entryLess).toContain("rgb(var(--classic-border-rgb) / 0.42)");
+    expect(entryLess).toMatch(/&:focus,\s*&:focus-visible\s*\{[^}]*outline:\s*none;/);
+    expect(entryLess).toContain("@media (max-width: 640px), (pointer: coarse)");
+  });
 });
