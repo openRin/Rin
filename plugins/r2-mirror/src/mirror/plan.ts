@@ -39,6 +39,46 @@ import { type MirrorMutationHint, PUBLISHED_SQL, type PublishedEntryRow } from "
 
 export { MIRROR_FULL_ENTRIES_CHUNK_SIZE };
 
+async function addPathsForEmbed(
+  db: D1Database,
+  embedType: string,
+  embedKey: string | undefined,
+  enabledLocales: readonly string[],
+  defaultLocale: string,
+  permalinkFormat: ReturnType<typeof getPostPermalinkFormatFromSite>,
+  pathsToWrite: Set<string>,
+): Promise<void> {
+  try {
+    const sql = embedKey
+      ? `SELECT e.id, e.slug, e.type, e.published_at, e.updated_at
+         FROM entry_embeds ee
+         INNER JOIN entries e ON e.id = ee.entry_id
+         WHERE ee.embed_type = ? AND ee.embed_key = ? AND e.${PUBLISHED_SQL}`
+      : `SELECT DISTINCT e.id, e.slug, e.type, e.published_at, e.updated_at
+         FROM entry_embeds ee
+         INNER JOIN entries e ON e.id = ee.entry_id
+         WHERE ee.embed_type = ? AND e.${PUBLISHED_SQL}`;
+    const stmt = embedKey
+      ? db.prepare(sql).bind(embedType, embedKey)
+      : db.prepare(sql).bind(embedType);
+    const res = await stmt.all<{
+      id: number;
+      slug: string;
+      type: "post" | "page";
+      published_at: string | null;
+      updated_at: string;
+    }>();
+    for (const row of res.results ?? []) {
+      for (const p of entryToLocalizedPaths(row, enabledLocales, defaultLocale, permalinkFormat)) {
+        pathsToWrite.add(p);
+      }
+    }
+  } catch (err) {
+    if (isMissingTableError(err)) return;
+    throw err;
+  }
+}
+
 export interface PreparedMirrorPlan {
   scope: string;
   epoch: number;
@@ -351,6 +391,31 @@ export async function prepareMirrorPlan(
       } else if (nextPluginKeys) {
         delete nextPluginKeys[pluginId];
       }
+    }
+    if (hint.embedType) {
+      await addPathsForEmbed(
+        db,
+        hint.embedType,
+        hint.embedKey,
+        enabledLocales,
+        defaultLocale,
+        permalinkFormat,
+        pathsToWrite,
+      );
+    }
+  } else if (hint.scope === "embed") {
+    const cacheRes = await prepareR2CacheStatement(db).all();
+    r2Cache = parseR2CacheFromSettingResult(cacheRes);
+    if (hint.embedType) {
+      await addPathsForEmbed(
+        db,
+        hint.embedType,
+        hint.embedKey,
+        enabledLocales,
+        defaultLocale,
+        permalinkFormat,
+        pathsToWrite,
+      );
     }
   } else if (hint.scope === "comment") {
     const targetEntryIds = collectHintEntryIds(hint);

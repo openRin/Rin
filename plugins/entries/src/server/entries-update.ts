@@ -1,4 +1,4 @@
-import { canManageEntry } from "@openrin/blog-core";
+import { canManageEntry, syncEntryEmbeds } from "@openrin/blog-core";
 import { UpsertEntrySchema } from "@openrin/blog-core/contracts";
 import type { InferOutput, RinD1Database, SupportedLocale } from "@openrin/contracts";
 import type { Router } from "@openrin/contracts/router";
@@ -307,6 +307,11 @@ export function registerEntryUpdateRoute(
         )
       : undefined;
 
+    await syncEntryEmbeds(
+      db,
+      id,
+      input.translations.map((tr) => tr.contentMd),
+    );
     if (compileTasks.length > 0) {
       await enqueueTaskBatch(c.env, compileTasks);
     }

@@ -75,6 +75,17 @@ SELECT e.* FROM entries e
 WHERE e.status = 'published' AND e.listed = 1
   AND (e.published_at IS NULL OR e.published_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));`,
   },
+  {
+    name: "0005_entry_embeds.sql",
+    ownedTables: ["entry_embeds"],
+    sql: `CREATE TABLE IF NOT EXISTS entry_embeds (
+  entry_id INTEGER NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
+  embed_type TEXT NOT NULL,
+  embed_key TEXT NOT NULL,
+  PRIMARY KEY (entry_id, embed_type, embed_key)
+);
+CREATE INDEX IF NOT EXISTS idx_entry_embeds_lookup ON entry_embeds (embed_type, embed_key, entry_id);`,
+  },
 ];
 
 export default ENTRIES_MIGRATIONS;

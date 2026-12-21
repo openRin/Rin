@@ -79,6 +79,7 @@ function getDetailPage(): SsrPageDefinition<unknown> {
     addNavItem: () => () => {},
     addLiveFragment: () => () => {},
     registerEnhancerTrigger: () => () => {},
+    addProseEmbed: () => () => {},
     extendPageBatch: () => () => {},
   };
   kernel.provide("ssr", registry);

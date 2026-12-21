@@ -151,6 +151,9 @@ useTopbarPublicLink(() =>
         <MarkdownEditor
           :key="currentTranslation.locale"
           :model-value="currentTranslation.contentMd"
+          :entry-slug="slug"
+          :entry-id="entryId"
+          :locale="activeLocale"
           @update:model-value="currentTranslation.contentMd = $event"
         />
       </template>

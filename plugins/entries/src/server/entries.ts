@@ -1,3 +1,4 @@
+import { deleteEntryEmbeds } from "@openrin/blog-core";
 import { type InferOutput, type RinD1Database, v } from "@openrin/contracts";
 import { Router } from "@openrin/contracts/router";
 import { parseCacheEpochFromBatchResult, prepareCacheEpochBumpStatement } from "@openrin/core";
@@ -130,6 +131,7 @@ export function createEntryRoutes(
       ? parseCacheEpochFromBatchResult(results[1] as D1Result<{ value_json?: string }>)
       : undefined;
 
+    await deleteEntryEmbeds(c.get("rawDb"), id);
     await emit?.parallel(
       "media:sync-references" as never,
       {

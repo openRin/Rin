@@ -2,6 +2,7 @@
 import "@openrin/ui/styles/prose.less";
 import "../styles/editor.less";
 import { toastApiError, useAdminI18n } from "@openrin/admin-runtime";
+import { PluginSlot } from "@openrin/admin-ui";
 import { renderMarkdownEdgeSync } from "@openrin/markdown/browser";
 import { RinButton, RinFileUpload, RinRow } from "@openrin/ui";
 import { appendBlurHashFragment } from "@openrin/ui/blurhash";
@@ -31,6 +32,9 @@ import {
 const props = defineProps<{
   modelValue: string;
   placeholder?: string;
+  entrySlug?: string;
+  entryId?: number | null;
+  locale?: string;
 }>();
 
 const emit = defineEmits<{
@@ -156,6 +160,31 @@ function insertSnippet(before: string, after = "") {
   const replacement = `${before}${selected}${after}`;
   const nextText = `${props.modelValue.slice(0, from)}${replacement}${props.modelValue.slice(to)}`;
   updateText(nextText, from + before.length, from + before.length + selected.length);
+}
+
+function insertBlock(blockMarkdown: string) {
+  const trimmed = blockMarkdown.trim();
+  if (!trimmed) return;
+  const el = textareaRef.value;
+  const text = props.modelValue;
+  const from = el?.selectionStart ?? text.length;
+  const to = el?.selectionEnd ?? from;
+  const before = text.slice(0, from);
+  const after = text.slice(to);
+  const prefix =
+    before.length === 0 ? "" : before.endsWith("\n\n") ? "" : before.endsWith("\n") ? "\n" : "\n\n";
+  const suffix =
+    after.length === 0
+      ? "\n"
+      : after.startsWith("\n\n")
+        ? ""
+        : after.startsWith("\n")
+          ? "\n"
+          : "\n\n";
+  const replacement = `${prefix}${trimmed}${suffix}`;
+  const nextText = `${before}${replacement}${after}`;
+  const cursor = from + replacement.length;
+  updateText(nextText, cursor, cursor);
 }
 
 function handleInput(event: Event) {
@@ -365,6 +394,16 @@ onBeforeUnmount(() => {
             <ImagePlus :size="15" />
           </RinButton>
         </RinFileUpload>
+        <PluginSlot
+          name="editor:toolbar"
+          :slot-props="{
+            insertSnippet,
+            insertBlock,
+            entrySlug: props.entrySlug ?? '',
+            entryId: props.entryId ?? null,
+            locale: props.locale ?? '',
+          }"
+        />
       </RinRow>
 
       <RinRow :gap="1" align="center" wrap>

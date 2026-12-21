@@ -63,8 +63,22 @@ function parsePositiveIdList(raw: string): number[] {
 }
 
 const PLUGIN_SCOPE_ID_RE = /^[a-z0-9][a-z0-9-]{1,48}$/;
+const EMBED_TYPE_RE = /^[a-z][a-z0-9-]{0,31}$/;
+const EMBED_KEY_RE = /^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,159}$/;
 
 const COLON_RESOURCE_SCOPE_RE = /^([a-z][a-z0-9-]*):(.*)$/;
+
+function parseEmbedClause(raw: string): { embedType: string; embedKey?: string } | null {
+  const body = raw.startsWith("embed:") ? raw.slice(6) : raw;
+  const sepIdx = body.indexOf(":");
+  if (sepIdx === -1) {
+    return EMBED_TYPE_RE.test(body) ? { embedType: body } : null;
+  }
+  const embedType = body.slice(0, sepIdx);
+  const embedKey = body.slice(sepIdx + 1);
+  if (!EMBED_TYPE_RE.test(embedType) || !EMBED_KEY_RE.test(embedKey)) return null;
+  return { embedType, embedKey };
+}
 
 export function isNoOpMirrorHint(hint: MirrorMutationHint): boolean {
   if (hint.scope === "none") return true;
@@ -77,6 +91,9 @@ export function isNoOpMirrorHint(hint: MirrorMutationHint): boolean {
   if (hint.scope === "plugin") {
     return !hint.pluginId?.trim();
   }
+  if (hint.scope === "embed") {
+    return !hint.embedType?.trim();
+  }
   return false;
 }
 
@@ -87,11 +104,18 @@ export function parseCacheScopeHeader(raw: string | null): MirrorMutationHint | 
     return { scope: trimmed };
   }
   if (trimmed.startsWith("plugin:")) {
-    const pluginId = trimmed.slice(7);
-    if (PLUGIN_SCOPE_ID_RE.test(pluginId)) {
-      return { scope: "plugin", pluginId };
+    const [pluginPart, embedPart] = trimmed.slice(7).split("|", 2);
+    const pluginId = pluginPart ?? "";
+    if (!PLUGIN_SCOPE_ID_RE.test(pluginId)) return null;
+    if (embedPart?.startsWith("embed:")) {
+      const embed = parseEmbedClause(embedPart);
+      if (embed) return { scope: "plugin", pluginId, ...embed };
     }
-    return null;
+    return { scope: "plugin", pluginId };
+  }
+  if (trimmed.startsWith("embed:")) {
+    const embed = parseEmbedClause(trimmed);
+    return embed ? { scope: "embed", ...embed } : null;
   }
   const resourceMatch = COLON_RESOURCE_SCOPE_RE.exec(trimmed);
   if (resourceMatch) {

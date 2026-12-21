@@ -52,10 +52,12 @@ export interface MirrorSyncResult {
 }
 
 export interface MirrorMutationHint {
-  scope: "none" | "entry" | "comment" | "moments" | "friends" | "plugin" | "full";
+  scope: "none" | "entry" | "comment" | "moments" | "friends" | "plugin" | "embed" | "full";
   entryId?: number;
   entryIds?: number[];
   pluginId?: string;
+  embedType?: string;
+  embedKey?: string;
 }
 
 export interface MirrorManifest {

@@ -19,7 +19,12 @@ import type {
 } from "@openrin/blog-core/theme";
 import type { PublicSiteConfig, SupportedLocale } from "@openrin/contracts/lite";
 import { buildLocalizedPath } from "@openrin/i18n/routing";
-import { defineSsrPlugin, type SsrRegistryService } from "@openrin/plugin-kernel/ssr";
+import {
+  defineSsrPlugin,
+  PROSE_EMBEDS_EXTRAS_KEY,
+  type SsrLoadedProseEmbeds,
+  type SsrRegistryService,
+} from "@openrin/plugin-kernel/ssr";
 import type { RinTheme, ThemeBaseSlots, ThemeSiteViewModel } from "@openrin/theme-sdk";
 import { registerEntriesPublicI18n } from "./i18n/public.ts";
 import { resolveEntryNavSite } from "./server/entry-nav.ts";
@@ -248,6 +253,30 @@ export const entriesSsrPlugin = defineSsrPlugin({
           if (!built || built.entry.type !== expectedType) {
             return null;
           }
+          if (
+            !built.entry.isProtected &&
+            built.entry.renderedHtml?.includes("data-rin-embed=") &&
+            matchCtx.loadProseEmbeds
+          ) {
+            const proseEmbeds = await matchCtx.loadProseEmbeds(built.entry.renderedHtml, {
+              entry: built.entry as unknown as Record<string, unknown>,
+              locale,
+            });
+            if (proseEmbeds) {
+              const extras =
+                built.extras && typeof built.extras === "object"
+                  ? (built.extras as Record<string, unknown>)
+                  : {};
+              extras[PROSE_EMBEDS_EXTRAS_KEY] = proseEmbeds;
+              built.extras = extras;
+              const batchExtras =
+                batch.extras && typeof batch.extras === "object"
+                  ? (batch.extras as Record<string, unknown>)
+                  : {};
+              batchExtras[PROSE_EMBEDS_EXTRAS_KEY] = proseEmbeds;
+              batch.extras = batchExtras;
+            }
+          }
           const defaultLocale = (batch.site.i18n?.defaultLocale ??
             siteHint?.i18n?.defaultLocale ??
             "en") as SupportedLocale;
@@ -331,7 +360,7 @@ export const entriesSsrPlugin = defineSsrPlugin({
 
           return hasCode || hasMath || hasMermaid || hasImages || hasTables;
         },
-        render({ data, theme, site, render, slots }) {
+        render({ data, theme, site, render, slots, renderProseEmbeds }) {
           const t = theme as unknown as RinTheme;
           const s = resolveEntryNavSite(data.entry, site as unknown as ThemeSiteViewModel);
           const baseSlots = slots as unknown as ThemeBaseSlots;
@@ -342,9 +371,25 @@ export const entriesSsrPlugin = defineSsrPlugin({
             afterProse: baseSlots.extra?.["entry:after-prose"],
             afterContent: baseSlots.extra?.["entry:after-content"],
           };
+          const loadedEmbeds = (data.extras as Record<string, unknown> | undefined)?.[
+            PROSE_EMBEDS_EXTRAS_KEY
+          ] as SsrLoadedProseEmbeds | undefined;
+          const resolvedEntry =
+            !data.entry.isProtected &&
+            data.entry.renderedHtml?.includes("data-rin-embed=") &&
+            renderProseEmbeds
+              ? {
+                  ...data.entry,
+                  renderedHtml: renderProseEmbeds(data.entry.renderedHtml, loadedEmbeds, {
+                    site: s as unknown as Record<string, unknown>,
+                    entry: data.entry as unknown as Record<string, unknown>,
+                    extras: data.extras ?? {},
+                  }),
+                }
+              : data.entry;
           const model: EntryPageViewModel = {
             site: s,
-            entry: data.entry,
+            entry: resolvedEntry,
             stats: data.stats,
             comments: data.comments,
           };
