@@ -64,6 +64,7 @@ function applyUnlocked(box: HTMLElement, slug: string, data: UnlockEntryResponse
   const prose = mk("div", "rin-prose");
   prose.style.marginTop = "1rem";
   prose.dataset.rinUnlocked = "1";
+  // allow-guard:no-island-inner-html: server-sanitized unlocked entry HTML
   prose.innerHTML = html;
   box.replaceWith(prose);
 

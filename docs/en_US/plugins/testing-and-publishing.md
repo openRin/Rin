@@ -81,7 +81,7 @@ describe("my-plugin", () => {
 ## Pre-Release Checklist
 
 - `rin.plugin.json` declares `"manifestVersion": 2`.
-- Passes `openrin check-i18n` and `openrin check-styles` (see [OpenRin CLI Guide](/en/sdk/cli)).
+- Passes `openrin check-i18n`, `openrin check-styles`, and `openrin check-guards` (see [OpenRin CLI Guide](/en/sdk/cli)).
 - Themes export `Layout: (props: ThemeLayoutProps) => SsrNode` on `RinTheme`.
 - All user-submitted rich text and SVGs pass through `sanitizeRenderedHtml` (`@openrin/markdown/edge`).
 - Public pages remain statically cacheable; dynamic sections use `<cf-live>`.

@@ -14,7 +14,7 @@
     "build": "bun run scripts/ensure-sdk.ts && openrin build",
     "plugins:sync": "openrin sync",
     "check": "turbo check && openrin check-i18n",
-    "lint": "biome check . && openrin check-styles",
+    "lint": "biome check . && openrin check-styles && openrin check-guards",
     "lint:fix": "biome check --write .",
     "test": "bun test packages/ plugins/ tests/ scripts/",
     "test:stress": "bun scripts/stress/run.ts",
