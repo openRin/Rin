@@ -126,6 +126,13 @@ export async function handleMirrorAfterApiMutation(
   if (!mirror || pathname === "/api/v1/admin/mirror/sync") return res;
 
   const d1Bookmark = res.headers.get("X-D1-Bookmark")?.trim() || undefined;
+  if (
+    res.headers.get("X-Rin-Task-Defer-Mirror") === "1" &&
+    !overflow &&
+    structuralTables.length === 0
+  ) {
+    return res;
+  }
   let queued = false;
 
   if (pathname === "/api/v1/setup") {

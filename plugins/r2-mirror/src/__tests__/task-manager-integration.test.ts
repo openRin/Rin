@@ -540,4 +540,88 @@ describe("r2-mirror unified task manager integration", () => {
     expect(syncRes.status).toBe(202);
     expect(syncRes.headers.get("X-Rin-Task-Queued")).toBe("1");
   });
+
+  test("dedupes mirror:queue:deps against mirror:full, merges paths, and honors X-Rin-Task-Defer-Mirror", async () => {
+    const { db } = createRealTestDb();
+    await db
+      .prepare(
+        "CREATE TABLE IF NOT EXISTS page_input_deps (tag TEXT NOT NULL, path TEXT NOT NULL, PRIMARY KEY (tag, path))",
+      )
+      .run();
+    await db
+      .prepare("INSERT INTO page_input_deps (tag, path) VALUES (?, ?), (?, ?)")
+      .bind("entry:1", "/posts/hello", "entry:2", "/posts/world")
+      .run();
+
+    const { bucket } = createMemoryR2({
+      [SUMMARY_KEY]: JSON.stringify({
+        epoch: 1,
+        pageCount: 5,
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      }),
+    });
+    const sent: unknown[] = [];
+    const env = {
+      DB: db,
+      SITE_BUCKET: bucket,
+      SITE_ORIGIN: "https://blog.example.com",
+      TASK_QUEUE: {
+        send: async (msg: unknown) => {
+          sent.push(msg);
+        },
+      },
+    } as unknown as RinEnv;
+
+    const { dispatchQueueProvenance, enqueueMirrorFullDebounced } = await import(
+      "../server/mirror-dispatch.ts"
+    );
+
+    // 1. First queue provenance call schedules mirror:queue:deps with mirrorTaskDeps title
+    await dispatchQueueProvenance(env, "https://blog.example.com", ["entry:1"], []);
+    const firstDeps = await findActiveJobByDedupeKey(db, "mirror:queue:deps");
+    expect(firstDeps).not.toBeNull();
+    expect(firstDeps!.title).toBe("adminSettings.mirrorTaskDeps");
+    expect(firstDeps!.meta.paths).toEqual(["/posts/hello"]);
+
+    // 2. Second queue provenance call merges paths into the existing scheduled job
+    await dispatchQueueProvenance(env, "https://blog.example.com", ["entry:2"], []);
+    const mergedDeps = await findActiveJobByDedupeKey(db, "mirror:queue:deps");
+    expect(mergedDeps!.id).toBe(firstDeps!.id);
+    expect([...(mergedDeps!.meta.paths as string[])].sort()).toEqual([
+      "/posts/hello",
+      "/posts/world",
+    ]);
+
+    // 3. Scheduling mirror:full cancels pending scheduled mirror:queue:deps
+    await enqueueMirrorFullDebounced(env, "https://blog.example.com", "settings:theme");
+    const cancelledDeps = await getJobById(db, firstDeps!.id);
+    expect(cancelledDeps?.status).toBe("cancelled");
+    expect(cancelledDeps?.retryable).toBe(false);
+    expect(cancelledDeps?.lastError).toBe("adminTasks.errSuperseded");
+
+    // 4. While mirror:full is scheduled, dispatchQueueProvenance skips creating mirror:queue:deps
+    await dispatchQueueProvenance(env, "https://blog.example.com", ["entry:1"], []);
+    expect(await findActiveJobByDedupeKey(db, "mirror:queue:deps")).toBeNull();
+
+    // 5. handleMirrorAfterApiMutation defers non-structural writes when X-Rin-Task-Defer-Mirror: 1
+    const sentBefore = sent.length;
+    const deferredRes = new Response("{}", {
+      status: 200,
+      headers: { "X-Rin-Task-Defer-Mirror": "1" },
+    });
+    await handleMirrorAfterApiMutation({
+      request: new Request("https://blog.example.com/api/v1/admin/entries/1", { method: "PUT" }),
+      env,
+      pathname: "/api/v1/admin/entries/1",
+      method: "PUT",
+      origin: "https://blog.example.com",
+      mutatedTags: ["entry:1"],
+      affectedPaths: ["/posts/hello"],
+      overflow: false,
+      structuralTables: [],
+      parsedBody: {},
+      response: deferredRes,
+    });
+    expect(sent.length).toBe(sentBefore);
+  });
 });

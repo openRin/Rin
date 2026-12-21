@@ -1,11 +1,44 @@
 import type { RinEnv } from "@openrin/server";
 import { resolveMirrorBucket, resolveTaskQueue } from "@openrin/server/bindings";
 import { lookupAffectedPages } from "@openrin/server/input-provenance";
-import { createBackgroundJob, scheduleDebouncedBackgroundJob } from "@openrin/server/task-manager";
+import {
+  createBackgroundJob,
+  findActiveJobByDedupeKey,
+  scheduleDebouncedBackgroundJob,
+} from "@openrin/server/task-manager";
 import { finishMirrorTaskIfLive } from "../mirror/task-job-sync.ts";
 import { MIRROR_DEBOUNCE_FULL_SECONDS, MIRROR_DEBOUNCE_PLUGIN_SECONDS } from "../mirror/types.ts";
 import { markMirrorDirty } from "./mirror.ts";
 import type { MirrorSyncTaskData } from "./mirror-queue.ts";
+
+/** Preserves i18n lookup for historical background_jobs rows in D1. */
+export const LEGACY_MIRROR_TASK_TITLE_KEYS = [
+  "adminSettings.mirrorTaskEntryTail",
+  "adminSettings.mirrorTaskPlugin",
+] as const;
+
+async function cancelPendingQueueDepsMirror(db: D1Database): Promise<void> {
+  const nowIso = new Date().toISOString();
+  await db
+    .prepare(
+      "UPDATE background_jobs SET status = 'cancelled', retryable = 0, last_error = 'adminTasks.errSuperseded', finished_at = ?, updated_at = ? WHERE dedupe_key = 'mirror:queue:deps' AND status = 'scheduled'",
+    )
+    .bind(nowIso, nowIso)
+    .run();
+}
+
+function mergeStringPaths(existing: unknown, incoming: readonly string[]): string[] {
+  const out = new Set<string>();
+  if (Array.isArray(existing)) {
+    for (const p of existing) {
+      if (typeof p === "string" && p.trim()) out.add(p.trim());
+    }
+  }
+  for (const p of incoming) {
+    if (p.trim()) out.add(p.trim());
+  }
+  return [...out];
+}
 
 export async function enqueueMirrorFullDebounced(
   env: RinEnv,
@@ -35,6 +68,7 @@ export async function enqueueMirrorFullDebounced(
     ...(options?.d1Bookmark ? { d1Bookmark: options.d1Bookmark } : {}),
   };
   if (options?.immediate) {
+    if (env.DB) await cancelPendingQueueDepsMirror(env.DB);
     const supersede = options.supersedeActive ?? true;
     const requestedId = crypto.randomUUID();
     const job = env.DB
@@ -71,6 +105,7 @@ export async function enqueueMirrorFullDebounced(
     return true;
   }
   if (env.DB) {
+    await cancelPendingQueueDepsMirror(env.DB);
     await scheduleDebouncedBackgroundJob(env.DB, env, {
       type: "mirror:sync",
       data: data as Record<string, unknown>,
@@ -159,6 +194,15 @@ export async function dispatchQueueProvenance(
   if (lookup.paths.length > 0) {
     const queue = resolveTaskQueue(env);
     if (!queue) return;
+    const activeFull = await findActiveJobByDedupeKey(env.DB, "mirror:full");
+    if (activeFull && (activeFull.status === "scheduled" || activeFull.status === "queued")) {
+      return;
+    }
+    const existingDeps = await findActiveJobByDedupeKey(env.DB, "mirror:queue:deps");
+    const mergedPaths =
+      existingDeps?.status === "scheduled"
+        ? mergeStringPaths(existingDeps.meta?.paths, lookup.paths)
+        : [...new Set(lookup.paths.filter(Boolean))];
     await scheduleDebouncedBackgroundJob(env.DB, env, {
       type: "mirror:sync",
       data: {
@@ -166,15 +210,23 @@ export async function dispatchQueueProvenance(
         pathname: "/api/v1/admin/queue",
         method: "POST",
         scope: "deps",
-        paths: lookup.paths,
+        paths: mergedPaths,
       },
       dedupeKey: "mirror:queue:deps",
       delaySeconds: MIRROR_DEBOUNCE_PLUGIN_SECONDS,
       pluginId: "r2-mirror",
-      title: "adminSettings.mirrorTaskPlugin",
+      title: "adminSettings.mirrorTaskDeps",
       permission: "site:manage",
       retryable: true,
-      meta: { scope: "deps", paths: lookup.paths },
+      meta: { scope: "deps", paths: mergedPaths },
+      mergeMeta: (prev, next) => ({
+        ...prev,
+        ...next,
+        paths: mergeStringPaths(
+          prev.paths,
+          Array.isArray(next.paths) ? (next.paths as string[]) : [],
+        ),
+      }),
     }).catch((err) => console.warn("[mirror] queue deps sync failed:", err));
   }
 }
