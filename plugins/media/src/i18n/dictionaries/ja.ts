@@ -85,6 +85,17 @@ export const mediaAdmin = {
     blurhashClose: "閉じる",
     taskCompress: "メディア画像を圧縮",
     taskBackfillRefs: "メディア参照を再構築",
+    taskBackfillRefsReason:
+      "メディア参照インデックスを初回構築（メディアが 20 件超の状態でライブラリを開いた際に一度だけ自動実行されます）",
+    taskBackfillRefsRunning:
+      "サイト設定・リンク・つぶやき・コメント・記事のメディア参照をスキャン中（{{scanned}} 件処理・{{refs}} 件登録）",
+    taskBackfillRefsDone:
+      "{{scanned}} 件をスキャンし {{refs}} 件のメディア参照インデックスを構築しました（使用数表示・未使用クリーンアップ用）",
+    backfillStageLight: "サイト設定・リンク",
+    backfillStageEntries: "記事・固定ページ",
+    backfillStageMoments: "つぶやき",
+    backfillStageComments: "コメント",
+    backfillStageDone: "完了",
     taskRewriteUrls: "メディア URL を一括置換",
     taskBatchDelete: "メディアを一括削除",
   },

@@ -287,12 +287,53 @@ describe("listMediaWithReferenceCountsAndS3", () => {
       expect(queued.length).toBe(1);
       expect(queued[0]).toEqual({
         type: "media:backfill-refs",
-        data: { stage: "light", offset: 0 },
+        data: { stage: "light", offset: 0, scannedRecords: 0, indexedRefs: 0 },
       });
 
-      // Run 4-stage chunks manually (light -> moments -> comments -> entries)
-      const cLight = await runMediaRefsBackfillChunk(d1, env, 0, 10, "light");
+      // Run 4-stage chunks manually (light -> moments -> comments -> entries) with a stub job handle
+      const phases: Array<{ phase: string; meta?: Record<string, unknown> }> = [];
+      const completions: Array<Record<string, unknown> | undefined> = [];
+      let totalSet = 0;
+      let advances = 0;
+      const stubJob = {
+        id: "backfill-job-1",
+        generation: 1,
+        isCancelled: async () => false,
+        setTotal: async (n: number) => {
+          totalSet = n;
+        },
+        setPhase: async (phase: string, meta?: Record<string, unknown>) => {
+          phases.push({ phase, meta });
+        },
+        advance: async () => {
+          advances += 1;
+        },
+        complete: async (meta?: Record<string, unknown>) => {
+          completions.push(meta);
+        },
+        fail: async () => {},
+      };
+      const cLight = await runMediaRefsBackfillChunk(
+        d1,
+        env,
+        0,
+        10,
+        "light",
+        undefined,
+        undefined,
+        {
+          job: stubJob,
+          scannedRecords: 0,
+          indexedRefs: 0,
+        },
+      );
       expect(cLight.done).toBe(false);
+      expect(totalSet).toBe(4);
+      expect(advances).toBe(1);
+      expect(queued[1]).toMatchObject({
+        type: "media:backfill-refs",
+        _job: { id: "backfill-job-1", generation: 1, managed: true },
+      });
       const cMoments = await runMediaRefsBackfillChunk(d1, env, 0, 20, "moments");
       expect(cMoments.done).toBe(false);
       const cComments = await runMediaRefsBackfillChunk(d1, env, 0, 20, "comments");
@@ -300,9 +341,38 @@ describe("listMediaWithReferenceCountsAndS3", () => {
       const c1 = await runMediaRefsBackfillChunk(d1, env, 0, 15, "entries");
       expect(c1.done).toBe(false);
       expect(c1.processedEntries).toBe(15);
-      const c2 = await runMediaRefsBackfillChunk(d1, env, 15, 15, "entries");
+      const c2 = await runMediaRefsBackfillChunk(d1, env, 15, 15, "entries", undefined, undefined, {
+        job: stubJob,
+        scannedRecords: 15,
+        indexedRefs: 1,
+      });
       expect(c2.done).toBe(true);
       expect(c2.processedEntries).toBe(10);
+      expect(completions).toEqual([
+        {
+          reason: "adminMedia.taskBackfillRefsReason",
+          summary: "adminMedia.taskBackfillRefsDone",
+          summaryParams: { scanned: 25, refs: 2 },
+        },
+      ]);
+      expect(phases.some((p) => p.phase === "adminMedia.backfillStageDone")).toBe(true);
+
+      // Stale duplicate light message short-circuits cleanly once media.refs_indexed is true
+      const sentBeforeDup = queued.length;
+      const dupRes = await runMediaRefsBackfillChunk(
+        d1,
+        env,
+        0,
+        10,
+        "light",
+        undefined,
+        undefined,
+        {
+          job: stubJob,
+        },
+      );
+      expect(dupRes.done).toBe(true);
+      expect(queued.length).toBe(sentBeforeDup);
 
       const indexed = sqlite
         .prepare("SELECT value_json FROM site_settings WHERE key = 'media.refs_indexed'")
