@@ -1,4 +1,7 @@
 import type { AnalyticsCompactResponseDTO } from "@openrin/blog-core/contracts";
+import type { RinEnv } from "@openrin/server";
+import { resolveTaskQueue } from "@openrin/server/bindings";
+import { enqueueTask } from "@openrin/server/task-queue";
 import { decodeRollupAllStrict, mergeSectionMaps, splitSectionTag } from "./codec.ts";
 import {
   type DictKeyEntry,
@@ -255,21 +258,40 @@ export async function compactAnalyticsBuckets(
   }
 }
 
+export function resetOpportunisticCompactionGate(): void {
+  lastOpportunisticCheckMs = 0;
+}
+
+export function shouldCheckOpportunisticCompaction(nowMs = Date.now()): boolean {
+  return nowMs - lastOpportunisticCheckMs >= OPPORTUNISTIC_CHECK_INTERVAL_MS;
+}
+
+export function enqueueOpportunisticCompaction(env: RinEnv | undefined): boolean {
+  if (!env || !shouldCheckOpportunisticCompaction() || !resolveTaskQueue(env)) return false;
+  lastOpportunisticCheckMs = Date.now();
+  enqueueTask(env, { type: "analytics-insights:compact", data: {} }).catch((err) => {
+    console.warn("[analytics-insights] Failed to enqueue opportunistic compaction:", err);
+  });
+  return true;
+}
+
 export async function maybeRunOpportunisticCompaction(
   db: D1Database,
   nowSec = Math.floor(Date.now() / 1000),
-): Promise<void> {
+): Promise<boolean> {
   const nowMs = nowSec * 1000;
-  if (nowMs - lastOpportunisticCheckMs < OPPORTUNISTIC_CHECK_INTERVAL_MS) return;
+  if (!shouldCheckOpportunisticCompaction(nowMs)) return false;
   lastOpportunisticCheckMs = nowMs;
   try {
     const state = await readCompactionState(db);
     if (state.lastCompactedAt) {
       const lastSec = Math.floor(Date.parse(state.lastCompactedAt) / 1000);
-      if (Number.isFinite(lastSec) && nowSec - lastSec < COMPACT_MIN_INTERVAL_SEC) return;
+      if (Number.isFinite(lastSec) && nowSec - lastSec < COMPACT_MIN_INTERVAL_SEC) return false;
     }
     await compactAnalyticsBuckets(db, { nowSec });
+    return true;
   } catch (error) {
     console.warn("[analytics-insights] Opportunistic compaction failed:", error);
+    return false;
   }
 }

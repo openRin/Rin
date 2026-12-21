@@ -6,7 +6,7 @@
 
 - **多维堆叠时序图**：基于原生 HiDPI Canvas 2D 绘制，支持时间范围双月历选择、对数/线性刻度切换与可交互图例。
 - **隐私归一化**：路径剥离域名/查询串/语言前缀；IPv6 自动折叠为 `/64` 网段前缀以兼顾隐私与基数收敛。
-- **三级自动滚动压缩**：Cron 定时执行 `5m → 1h → 1d` 聚合与长尾折叠（`__other__`），将总行数控制在可控上限内。
+- **三级自动滚动压缩**：每小时定时任务（`0 * * * *`）+ 后台机会式兜底自动执行 `5m → 1h → 1d` 聚合、字典回收与长尾折叠（`__other__`）。
 - **可独立开关**：关闭 `analytics` 而保留本插件时，文章页仍会自动通过 Meta Beacon 上报全站访问。
 
 
@@ -31,29 +31,21 @@
 - 服务与事件：注册 `analytics-insights-sink`；监听 `comment:after-create` 记录评论指标；注册 Cron `analytics-insights:compact`
 - 依赖：`inject: { required: ["router", "cron"], optional: ["analytics"] }`
 
-### 管理端 HTTP API（需 `site:manage`）
+### 管理端 HTTP API（读取需 `analytics:view`，压缩需 `site:manage`）
 
 | 方法 | 路径 | 说明 |
 | :--- | :--- | :--- |
 | `GET` | `/api/v1/plugins/analytics-insights/timeseries` | 参数 `startAt`、`endAt`（≤ 366 天）、`granularity`、`groupBy`（`metric`\|`page`\|`region`\|`ip`）；每图 Top-24 序列，其余折叠至 `__other__`，按 `page` 分组自动反查文章标题 |
-| `GET` | `/api/v1/plugins/analytics-insights/storage` | 返回各层级行数、估算字节（约 48 B/行）与最近压缩状态 |
-| `POST` | `/api/v1/plugins/analytics-insights/compact` | 手动执行一次完整压缩并回传各阶段裁剪行数 |
+| `GET` | `/api/v1/plugins/analytics-insights/storage` | 实时返回 `analytics_rollups` 各层级行数、`analytics_dict` 词条数、`analytics_events` 缓冲与待压缩数、真实估算字节与最近压缩状态 |
+| `POST` | `/api/v1/plugins/analytics-insights/compact` | 手动执行一次完整压缩并回传各阶段裁剪行数（跳过 D1 Bookmark，禁用缓存） |
 
-### 三级滚动保留策略
+### 紧凑二进制存储与自动压缩
 
-| 层级（`tier`） | 步长 | 保留时长 | 每桶基数上限（`PAGE` / `IP`） |
-| :--- | :--- | :--- | :--- |
-| `0`（`FINE_5M`） | 300 秒（5 分钟） | 48 小时 | 40（超出归入 `__other__`） |
-| `1`（`HOURLY_1H`） | 3600 秒（1 小时） | 30 天 | 60（超出归入 `__other__`） |
-| `2`（`DAILY_1D`） | 86400 秒（1 天） | 365 天 | 80（超出归入 `__other__`） |
-
-总行数超过 `MAX_TOTAL_ROWS`（`100_000`）时，自动收紧 `IP` 每桶上限至 `20` 并从旧到新裁剪日级 `IP` 溢出记录。压缩状态持久化在 `site_settings` 键 `analytics.insights.state`。
-
-### 数据库表（`0001_init_analytics_insights.sql`）
-
-- `analytics_buckets`：复合主键 `(tier, dimension, bucket_ts, metric, dim_key)`，列含 `count`（`ON CONFLICT ... DO UPDATE` 原子累加）。
-  - `dimension`：`0` = `TOTAL`、`1` = `PAGE`、`2` = `REGION`、`3` = `IP`
-  - `metric`：`0` = `VISIT`、`1` = `COMMENT`
+- `analytics_events`：单行写入缓冲（`AUTOINCREMENT` 主键），保留最近 500 条且最多 7 天。
+- `analytics_dict`：维度字符串字典（`AUTOINCREMENT` 主键 + `UNIQUE(dim, val)`），支持孤儿词条回收。
+- `analytics_rollups`：`WITHOUT ROWID` 表（主键 `(tier, bucket_ts)`），标量 `visits`/`comments` + ULEB128 delta-varint 二进制 `payload` BLOB。
+- `wrangler.jsonc` 默认开启 `"triggers": { "crons": ["0 * * * *"] }`（可通过 `WORKER_CRONS=off` 关闭），并在访问与查询请求中内置 30 分钟进程内冷却的 `TASK_QUEUE` 机会式兜底压缩（间隔 ≥ 1 小时才真正执行）。
+- 兼容迁移历史 `analytics_buckets` 表并保留零丢失读取。
 
 ### 页面级 Meta Beacon 契约
 

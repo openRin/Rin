@@ -13,7 +13,7 @@ export const analyticsInsightsServerPlugin = defineServerPlugin({
   defaultEnabled: true,
   ownedTables: ["analytics_buckets", "analytics_events", "analytics_dict", "analytics_rollups"],
   migrations: ANALYTICS_INSIGHTS_MIGRATIONS,
-  inject: { required: ["router", "cron"], optional: ["analytics"] },
+  inject: { required: ["router", "cron"], optional: ["analytics", "queue"] },
   apply(ctx) {
     const router = ctx.require("router");
     const cron = ctx.require("cron");
@@ -35,6 +35,25 @@ export const analyticsInsightsServerPlugin = defineServerPlugin({
         });
       }),
     );
+
+    ctx.inject(["queue"], (qCtx) => {
+      const queue = qCtx.require("queue");
+      qCtx.onDispose(
+        queue.register(
+          "analytics-insights:compact",
+          async (_data, jobCtx) => {
+            const { maybeRunOpportunisticCompaction } = await import("./core/compactor.ts");
+            await maybeRunOpportunisticCompaction(jobCtx.db as unknown as D1Database);
+          },
+          {
+            pluginId: "analytics-insights",
+            title: "Compact analytics rollups",
+            permission: "site:manage",
+            retryable: true,
+          },
+        ),
+      );
+    });
 
     ctx.on("comment:after-create", async (payload) => {
       if (!payload.db || !payload.pagePath) return;

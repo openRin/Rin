@@ -1,6 +1,7 @@
 import { SUPPORTED_LOCALES } from "@openrin/contracts/lite";
 import type { RinEnv } from "@openrin/server";
 import { resolveAnalyticsEngine } from "@openrin/server/bindings";
+import { enqueueOpportunisticCompaction } from "./compactor.ts";
 import { DIMENSION, floorToStep, METRIC, type MetricCode, TIER, TIER_STEP } from "./constants.ts";
 
 const LOCALE_PREFIXES = new Set(SUPPORTED_LOCALES.map((loc) => loc.toLowerCase()));
@@ -217,10 +218,12 @@ function prepareLegacyBucketStatement(
     input.nowSec ?? Math.floor(Date.now() / 1000),
     TIER_STEP[TIER.FINE_5M],
   );
-  const p = normalizePagePath(input.pagePath);
-  const r = input.region || "unknown";
-  const ip = normalizeIpKey(input.ip);
-  const m = input.metric;
+  const [p, r, ip, m] = [
+    normalizePagePath(input.pagePath),
+    input.region || "unknown",
+    normalizeIpKey(input.ip),
+    input.metric,
+  ];
   const sql =
     "INSERT INTO analytics_buckets (tier, dimension, bucket_ts, metric, dim_key, count) VALUES " +
     "(?, ?, ?, ?, ?, 1), (?, ?, ?, ?, ?, 1), (?, ?, ?, ?, ?, 1), (?, ?, ?, ?, ?, 1) " +
@@ -298,6 +301,9 @@ export function createInsightsVisitSink() {
     },
     recordVisit(db: D1Database, input: InsightsVisitSinkInput, env?: RinEnv): Promise<void> {
       return recordAnalyticsEvent(db, { ...input, metric: METRIC.VISIT }, env);
+    },
+    maybeCompactInBackground(env?: RinEnv): void {
+      enqueueOpportunisticCompaction(env);
     },
   };
 }

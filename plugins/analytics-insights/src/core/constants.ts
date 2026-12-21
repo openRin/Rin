@@ -77,8 +77,8 @@ export function computeRetentionCutoffs(nowSec: number): {
   };
 }
 
-export const OPPORTUNISTIC_CHECK_INTERVAL_MS = 3_600_000;
-export const COMPACT_MIN_INTERVAL_SEC = 6 * 3600;
+export const OPPORTUNISTIC_CHECK_INTERVAL_MS = 1_800_000;
+export const COMPACT_MIN_INTERVAL_SEC = 3_600;
 
 export interface AnalyticsCompactionTierCounts {
   fine5m: number;
