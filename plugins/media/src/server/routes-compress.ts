@@ -62,9 +62,10 @@ export function registerMediaCompressRoutes(app: Router<ServerEnv>): void {
           args.push(...chunk);
         }
         const whereSql = conds.length > 0 ? `WHERE ${conds.join(" AND ")} ` : "";
+        const limitSql = chunk ? "" : " LIMIT 500";
         return rawDb
           .prepare(
-            `SELECT a.id, a.mime_type, a.width, (SELECT COUNT(*) FROM media_variants mv WHERE mv.asset_id = a.id) AS variant_count FROM media_assets a ${whereSql}ORDER BY a.id DESC`,
+            `SELECT a.id, a.mime_type, a.width, (SELECT COUNT(*) FROM media_variants mv WHERE mv.asset_id = a.id) AS variant_count FROM media_assets a ${whereSql}ORDER BY a.id DESC${limitSql}`,
           )
           .bind(...args);
       });

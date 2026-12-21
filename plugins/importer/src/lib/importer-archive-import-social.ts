@@ -54,18 +54,23 @@ export function prepareArchiveFriends(params: {
     const rssUrl = typeof fr.rssUrl === "string" ? sanitizeHttpUrl(fr.rssUrl) : null;
     const friendStatus = fr.status ?? (Number(fr.accepted ?? 1) === 1 ? "approved" : "pending");
     friendStmts.push(
-      prepInsert(db, "friends", {
-        name,
-        description: typeof fr.desc === "string" ? fr.desc : "",
-        avatar_url: avatarUrl,
-        site_url: siteUrl,
-        rss_url: rssUrl,
-        status: friendStatus,
-        health_status: "unknown",
-        sort_order: Number(fr.sortOrder ?? 0) || 0,
-        created_at: nowIso,
-        updated_at: nowIso,
-      }),
+      prepInsert(
+        db,
+        "friends",
+        {
+          name,
+          description: typeof fr.desc === "string" ? fr.desc : "",
+          avatar_url: avatarUrl,
+          site_url: siteUrl,
+          rss_url: rssUrl,
+          status: friendStatus,
+          health_status: "unknown",
+          sort_order: Number(fr.sortOrder ?? 0) || 0,
+          created_at: nowIso,
+          updated_at: nowIso,
+        },
+        { returning: true },
+      ),
     );
     stats.importedFriends += 1;
   }
@@ -92,7 +97,8 @@ export async function importArchiveComments(params: {
   existingEntryIdBySlug: ReadonlyMap<string, number>;
   nowIso: string;
   stats: ImportResultDTO;
-}): Promise<void> {
+  hasPriorPublicChange?: boolean;
+}): Promise<{ hasPublicChange: boolean }> {
   const {
     db,
     archive,
@@ -102,6 +108,7 @@ export async function importArchiveComments(params: {
     existingEntryIdBySlug,
     nowIso,
     stats,
+    hasPriorPublicChange = false,
   } = params;
 
   const userByUsername = new Map(allUsers.map((u) => [u.username, u]));
@@ -199,6 +206,7 @@ export async function importArchiveComments(params: {
 
   let remaining = pending;
   const deferredParents: Array<{ newId: number; oldParentId: number }> = [];
+  let importedApprovedComments = 0;
 
   while (remaining.length > 0) {
     const ready: PendingComment[] = [];
@@ -255,6 +263,9 @@ export async function importArchiveComments(params: {
         if (item.tsKey) existingCommentsByKey.set(item.tsKey, inserted.id);
         existingCommentsByKey.set(item.fallbackKey, inserted.id);
         stats.importedComments += 1;
+        if (item.status === "approved") {
+          importedApprovedComments += 1;
+        }
       }
     }
   }
@@ -268,6 +279,12 @@ export async function importArchiveComments(params: {
       );
     }
   }
-  finalStmts.push(prepareCacheEpochBumpStatement(db, nowIso));
-  await batchStatements(db, finalStmts, 50);
+  const hasPublicChange = hasPriorPublicChange || importedApprovedComments > 0;
+  if (hasPublicChange) {
+    finalStmts.push(prepareCacheEpochBumpStatement(db, nowIso));
+  }
+  if (finalStmts.length > 0) {
+    await batchStatements(db, finalStmts, 50);
+  }
+  return { hasPublicChange };
 }

@@ -1,33 +1,18 @@
-import { getPostPermalinkFormatFromSite } from "@openrin/blog-core/contracts";
-import { fetchSiteContextFast } from "@openrin/blog-core/fast-reader";
-import { buildLocalizedPath } from "@openrin/i18n/routing";
 import { type RinEnv, resolveMirrorBucket } from "@openrin/server";
-import {
-  buildCorePaths,
-  collectPurgeUrls,
-  entryToLocalizedPaths,
-  publicPathToR2Key,
-} from "./paths.ts";
+import { collectPurgeUrls, publicPathToR2Key } from "./paths.ts";
 import { prepareMirrorPlan } from "./plan.ts";
-import { buildEntryTagsMap } from "./plan-queries.ts";
 import { renderPathToR2Detailed, runBounded } from "./render.ts";
 import {
   clearMirrorDirty,
   deleteR2KeysBulk,
   purgeCloudflareZoneUrls,
-  readMirrorManifest,
   readMirrorR2CacheConfig,
   resolveMirrorDb,
   writeMirrorManifest,
   writeMirrorSyncProgress,
 } from "./storage.ts";
 import { mergeMirrorKeys } from "./sync-chunked-finalize.ts";
-import {
-  type MirrorMutationHint,
-  type MirrorSyncResult,
-  PUBLISHED_SQL,
-  type PublishedEntryRow,
-} from "./types.ts";
+import type { MirrorMutationHint, MirrorSyncResult } from "./types.ts";
 
 export async function syncMirrorFull(
   env: RinEnv,
@@ -55,46 +40,22 @@ export async function syncMirrorFull(
   let unchanged = 0;
   let failed = 0;
   try {
-    const db = resolveMirrorDb(env.DB, options?.d1Bookmark);
-    const prev = await readMirrorManifest(mirror.bucket);
-    const prevHashes = prev?.hashes ?? {};
-    const [site, r2Cache] = await Promise.all([
-      fetchSiteContextFast(db),
-      readMirrorR2CacheConfig(db),
-    ]);
-    const permalinkFormat = getPostPermalinkFormatFromSite(site);
-    const [entriesRes, tagsRes, entryTagsRes] = await db.batch([
-      db.prepare(
-        `SELECT id, slug, type, listed, published_at, updated_at FROM entries WHERE type IN ('post', 'page') AND ${PUBLISHED_SQL}`,
-      ),
-      db.prepare(
-        `SELECT DISTINCT t.slug FROM tags t INNER JOIN entry_tags et ON et.tag_id = t.id INNER JOIN entries e ON e.id = et.entry_id WHERE e.type = 'post' AND e.listed = 1 AND e.${PUBLISHED_SQL}`,
-      ),
-      db.prepare(
-        `SELECT et.entry_id, tg.slug FROM entry_tags et INNER JOIN tags tg ON tg.id = et.tag_id INNER JOIN entries e ON e.id = et.entry_id WHERE e.type = 'post' AND e.listed = 1 AND e.${PUBLISHED_SQL}`,
-      ),
-    ]);
-    const entries = (entriesRes?.results ?? []) as PublishedEntryRow[];
-    const entryTags = buildEntryTagsMap(
-      (entryTagsRes?.results ?? []) as Array<{ entry_id?: number; slug?: string }>,
-    );
-    const listedPosts = entries.filter((e) => e.type === "post" && Boolean(e.listed)).length;
-    const { enabledLocales, defaultLocale } = site.i18n;
-    const paths = new Set(
-      buildCorePaths(enabledLocales, defaultLocale, listedPosts, site.pageSize, site.modules),
-    );
-    for (const row of (tagsRes?.results ?? []) as Array<{ slug: string }>) {
-      for (const loc of enabledLocales) {
-        paths.add(buildLocalizedPath(`/tags/${row.slug}`, loc as never, defaultLocale as never));
-      }
+    const plan = await prepareMirrorPlan(env, { scope: "full" }, options?.d1Bookmark);
+    if (!plan) {
+      return {
+        ok: true,
+        scope: "full",
+        written: 0,
+        deleted: 0,
+        purged: 0,
+        durationMs: Math.round(performance.now() - t0),
+        skipped: true,
+      };
     }
-    const entryKeys: Record<string, string[]> = {};
-    for (const entry of entries) {
-      const ePaths = entryToLocalizedPaths(entry, enabledLocales, defaultLocale, permalinkFormat);
-      entryKeys[String(entry.id)] = ePaths.map(publicPathToR2Key);
-      for (const p of ePaths) paths.add(p);
-    }
-    total = paths.size;
+    const prevHashes = plan.prevHashes ?? {};
+    const r2Cache =
+      plan.r2Cache ?? (await readMirrorR2CacheConfig(resolveMirrorDb(env.DB, options?.d1Bookmark)));
+    total = plan.pathsToWrite.length;
     if (trackProgress) {
       await writeMirrorSyncProgress(mirror.bucket, {
         status: "running",
@@ -113,7 +74,7 @@ export async function syncMirrorFull(
     const unchangedKeys = new Set<string>();
     const failedKeys: string[] = [];
     const nextHashes: Record<string, string> = {};
-    await runBounded([...paths], async (p) => {
+    await runBounded(plan.pathsToWrite, async (p) => {
       const targetKey = publicPathToR2Key(p);
       const result = await renderPathToR2Detailed(
         mirror.bucket,
@@ -122,7 +83,7 @@ export async function syncMirrorFull(
         p,
         options?.d1Bookmark,
         r2Cache,
-        site,
+        plan.preloadedSite,
         prevHashes[targetKey],
       );
       completed += 1;
@@ -153,10 +114,8 @@ export async function syncMirrorFull(
         }).catch(() => {});
       }
     });
-    const presentKeys = new Set<string>([...writtenKeys, ...unchangedKeys]);
-    const failedSet = new Set(failedKeys);
-    const prevKeys = prev?.keys ?? [];
-    const staleKeys = prevKeys.filter((k) => !presentKeys.has(k) && !failedSet.has(k));
+    const prevKeys = plan.prevKeys ?? [];
+    const staleKeys = plan.keysToDelete;
     await deleteR2KeysBulk(mirror.bucket, staleKeys);
     if (failedKeys.length > 0) {
       for (const fk of failedKeys) {
@@ -164,17 +123,18 @@ export async function syncMirrorFull(
       }
     }
     await writeMirrorManifest(mirror.bucket, {
-      epoch: site.cacheEpoch,
+      epoch: plan.epoch,
       keys: mergeMirrorKeys(
-        [],
+        plan.baseKeys,
         [...writtenKeys],
         [...unchangedKeys],
         failedKeys,
         prevKeys,
         staleKeys,
       ),
-      entryKeys,
-      ...(Object.keys(entryTags).length > 0 ? { entryTags } : {}),
+      entryKeys: plan.entryKeys,
+      ...(plan.entryTags ? { entryTags: plan.entryTags } : {}),
+      ...(plan.pluginKeys ? { pluginKeys: plan.pluginKeys } : {}),
       hashes: nextHashes,
     });
     if (failedKeys.length === 0) {

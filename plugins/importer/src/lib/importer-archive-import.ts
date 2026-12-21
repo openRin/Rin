@@ -29,6 +29,7 @@ export async function importRinArchive(params: {
   includeMoments: boolean;
   includeFriends: boolean;
   includeComments: boolean;
+  onPublicChange?: () => void;
 }): Promise<ImportResultDTO> {
   const {
     db,
@@ -244,7 +245,7 @@ export async function importRinArchive(params: {
       })
     : [];
 
-  await persistArchiveImport({
+  const persistRes = await persistArchiveImport({
     db,
     d1,
     env,
@@ -261,6 +262,9 @@ export async function importRinArchive(params: {
     allUsers: readSlice<{ id: number; username: string; display_name: string }>("users"),
     stats,
   });
+  if (persistRes.hasPublicChange) {
+    params.onPublicChange?.();
+  }
 
   return stats;
 }

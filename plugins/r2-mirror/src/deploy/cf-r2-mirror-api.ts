@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 export { ensureMirrorBootstrapIndex, purgeZoneUrls } from "./lib-r2-zone-ops.ts";
 
 const CF_API_BASE = "https://api.cloudflare.com/client/v4";
+const CF_API_TIMEOUT_MS = 15_000;
 
 export interface ResolvedZone {
   zoneId: string;
@@ -40,6 +41,7 @@ export async function resolveZoneForDomain(params: {
           Authorization: `Bearer ${params.apiToken}`,
           "Content-Type": "application/json",
         },
+        signal: AbortSignal.timeout(CF_API_TIMEOUT_MS),
       });
       if (!res.ok) continue;
       const data = (await res.json()) as { result?: Array<{ id?: string; name?: string }> };
@@ -74,6 +76,7 @@ export async function ensureR2Bucket(params: {
             "Content-Type": "application/json",
           },
           body: JSON.stringify({ name: params.bucketName }),
+          signal: AbortSignal.timeout(CF_API_TIMEOUT_MS),
         },
       );
       if (res.status === 200 || res.status === 201) {
@@ -148,13 +151,14 @@ export async function ensureR2CustomDomain(params: {
             zoneId: params.zoneId,
             enabled: true,
           }),
+          signal: AbortSignal.timeout(CF_API_TIMEOUT_MS),
         },
       );
 
     try {
       const existingRes = await fetchImpl(
         `${CF_API_BASE}/accounts/${accountEncoded}/r2/buckets/${bucketEncoded}/domains/custom/${domainEncoded}`,
-        { method: "GET", headers },
+        { method: "GET", headers, signal: AbortSignal.timeout(CF_API_TIMEOUT_MS) },
       );
       if (existingRes.status === 200) {
         await existingRes.body?.cancel().catch(() => {});
@@ -172,7 +176,7 @@ export async function ensureR2CustomDomain(params: {
         await res.body?.cancel().catch(() => {});
         const recordsRes = await fetchImpl(
           `${CF_API_BASE}/accounts/${accountEncoded}/workers/domains/records?hostname=${domainEncoded}`,
-          { method: "GET", headers },
+          { method: "GET", headers, signal: AbortSignal.timeout(CF_API_TIMEOUT_MS) },
         );
         if (recordsRes.ok) {
           const data = (await recordsRes.json()) as {
@@ -187,7 +191,7 @@ export async function ensureR2CustomDomain(params: {
           if (match?.id) {
             const delRes = await fetchImpl(
               `${CF_API_BASE}/accounts/${accountEncoded}/workers/domains/records/${encodeURIComponent(match.id)}`,
-              { method: "DELETE", headers },
+              { method: "DELETE", headers, signal: AbortSignal.timeout(CF_API_TIMEOUT_MS) },
             );
             await delRes.body?.cancel().catch(() => {});
             if (delRes.ok) {

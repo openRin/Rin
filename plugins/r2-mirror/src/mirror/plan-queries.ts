@@ -186,7 +186,7 @@ export async function loadPluginMirrorPaths(
   db: D1Database,
   site: PublicSiteConfig,
   pluginId?: string,
-): Promise<string[]> {
+): Promise<string[] | null> {
   try {
     const webHost = (await import("@openrin/web-host")) as {
       collectPluginMirrorPaths?: (
@@ -203,8 +203,12 @@ export async function loadPluginMirrorPaths(
     return Array.isArray(result)
       ? result.filter((p): p is string => typeof p === "string" && p.startsWith("/"))
       : [];
-  } catch {
-    return [];
+  } catch (err) {
+    console.error(
+      `[r2-mirror] Failed to load plugin mirror paths${pluginId ? ` for ${pluginId}` : ""}:`,
+      err,
+    );
+    return null;
   }
 }
 

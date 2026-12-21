@@ -5,7 +5,6 @@ import { toast } from "@openrin/ui";
 import {
   loadMirrorStatus,
   markMirrorNeedsRebuild,
-  resetMirrorSyncForTest,
   setInitialMirrorStatus,
   triggerMirrorSync,
   useMirrorSync,
@@ -22,7 +21,7 @@ afterEach(() => {
   for (const spy of spies.splice(0)) {
     spy.mockRestore();
   }
-  resetMirrorSyncForTest();
+  setInitialMirrorStatus(null);
 });
 
 describe("r2-mirror sync", () => {

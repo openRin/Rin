@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { compareSemver, computeDistTagUpdates } from "../lib/dist-tags.ts";
+import {
+  compareSemver,
+  computeDistTagUpdates,
+  parseNpmViewDistTagsOutput,
+} from "../lib/dist-tags.ts";
 
 describe("compareSemver", () => {
   test("compares major, minor, patch, and prerelease ordering per SemVer 2.0.0", () => {
@@ -128,5 +132,57 @@ describe("computeDistTagUpdates", () => {
     });
     expect(plan.tagsToAdd).toEqual(["rc", "alpha"]);
     expect(plan.skippedNewer).toEqual([]);
+  });
+});
+
+describe("parseNpmViewDistTagsOutput", () => {
+  test("returns empty map only for confirmed 404/not-found errors", () => {
+    expect(
+      parseNpmViewDistTagsOutput({
+        pkgName: "@openrin/new-pkg",
+        exitCode: 1,
+        stdout: "",
+        stderr:
+          "npm error code E404\nnpm error 404 Not Found - GET https://registry.npmjs.org/@openrin%2fnew-pkg",
+      }),
+    ).toEqual({});
+  });
+
+  test("throws on transient network/registry failures, empty stdout, or malformed JSON", () => {
+    expect(() =>
+      parseNpmViewDistTagsOutput({
+        pkgName: "@openrin/preset-blog",
+        exitCode: 1,
+        stdout: "",
+        stderr: "npm error code ETIMEDOUT",
+      }),
+    ).toThrow(/Failed to fetch dist-tags/);
+    expect(() =>
+      parseNpmViewDistTagsOutput({
+        pkgName: "@openrin/preset-blog",
+        exitCode: 0,
+        stdout: "  ",
+        stderr: "",
+      }),
+    ).toThrow(/Empty stdout/);
+    expect(() =>
+      parseNpmViewDistTagsOutput({
+        pkgName: "@openrin/preset-blog",
+        exitCode: 0,
+        stdout: "{bad json",
+        stderr: "",
+      }),
+    ).toThrow(/Invalid JSON/);
+  });
+
+  test("parses valid dist-tags JSON object", () => {
+    expect(
+      parseNpmViewDistTagsOutput({
+        pkgName: "@openrin/preset-blog",
+        exitCode: 0,
+        stdout: JSON.stringify({ latest: "1.2.3", nightly: "1.2.4-nightly.1" }),
+        stderr: "",
+      }),
+    ).toEqual({ latest: "1.2.3", nightly: "1.2.4-nightly.1" });
   });
 });

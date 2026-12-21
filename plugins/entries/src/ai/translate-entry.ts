@@ -45,7 +45,7 @@ export async function translateEntryToLocale(
   entryId: number,
   targetLocale: SupportedLocale,
   options?: TranslateEntryOptions,
-): Promise<{ ok: boolean; skipped?: boolean; reason?: string }> {
+): Promise<{ ok: boolean; skipped?: boolean; reason?: string; published?: boolean }> {
   const finishEarly = async (
     outcome: "skipped" | "failed",
     result: { ok: boolean; skipped?: boolean; reason?: string },
@@ -206,5 +206,5 @@ export async function translateEntryToLocale(
   }
 
   await db.batch(writeStmts);
-  return { ok: true, skipped: false };
+  return { ok: true, skipped: false, published: entry.status === "published" };
 }

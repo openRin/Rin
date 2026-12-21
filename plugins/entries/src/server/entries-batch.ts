@@ -246,7 +246,12 @@ export function createTranslateBatchRouter(): Router<ServerEnv> {
         jobId: input.jobId,
       });
       const job = await readBatchTranslateJob(rawDb);
-      setCacheScope(c, resourceCacheScope("entry", input.entryId));
+      setCacheScope(
+        c,
+        res.ok && !res.skipped && res.published
+          ? resourceCacheScope("entry", input.entryId)
+          : "none",
+      );
       return c.json({ ok: res.ok, skipped: res.skipped, reason: res.reason, job });
     },
   );

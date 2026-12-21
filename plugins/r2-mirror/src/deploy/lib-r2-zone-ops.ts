@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const CF_API_BASE = "https://api.cloudflare.com/client/v4";
+const CF_API_TIMEOUT_MS = 15_000;
 type SpawnSyncFn = typeof spawnSync;
 
 const BOOTSTRAP_HTML =
@@ -24,6 +25,7 @@ export async function ensureMirrorBootstrapIndex(params: {
       const getRes = await fetchImpl(objectUrl, {
         method: "GET",
         headers: { Authorization: `Bearer ${params.apiToken}` },
+        signal: AbortSignal.timeout(CF_API_TIMEOUT_MS),
       });
       void getRes.body?.cancel().catch(() => {});
       if (getRes.status !== 404) return false;
@@ -35,6 +37,7 @@ export async function ensureMirrorBootstrapIndex(params: {
           "Cache-Control": "no-store",
         },
         body: BOOTSTRAP_HTML,
+        signal: AbortSignal.timeout(CF_API_TIMEOUT_MS),
       });
       return putRes.ok;
     } catch {
@@ -109,6 +112,7 @@ export async function purgeZoneUrls(params: {
             "Content-Type": "application/json",
           },
           body: JSON.stringify({ files: chunk }),
+          signal: AbortSignal.timeout(CF_API_TIMEOUT_MS),
         },
       );
       await res.body?.cancel().catch(() => {});

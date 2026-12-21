@@ -139,8 +139,9 @@ export async function batchInsertPreparedEntries(params: {
   items: PreparedImportEntry[];
   stats: ImportResultDTO;
   existingSlugs: Set<string>;
+  onPublicChange?: () => void;
 }): Promise<void> {
-  const { db, d1, env, authorId, items, stats, existingSlugs } = params;
+  const { db, d1, env, authorId, items, stats, existingSlugs, onPublicChange } = params;
   const toInsert: PreparedImportEntry[] = [];
 
   for (const item of items) {
@@ -157,6 +158,7 @@ export async function batchInsertPreparedEntries(params: {
   requireTaskQueue(env);
   const nowIso = new Date().toISOString();
   const compileTasks: Array<{ type: string; data: Record<string, unknown> }> = [];
+  let importedPublishedEntries = 0;
 
   for (let start = 0; start < toInsert.length; start += CHUNK_SIZE) {
     const chunkItems = toInsert.slice(start, start + CHUNK_SIZE);
@@ -220,10 +222,14 @@ export async function batchInsertPreparedEntries(params: {
         },
       });
       stats.importedEntries += 1;
+      if (item.status === "published") {
+        importedPublishedEntries += 1;
+      }
     }
 
-    if (isLastChunk && stats.importedEntries > 0) {
+    if (isLastChunk && importedPublishedEntries > 0) {
       childStmts.push(prepareCacheEpochBumpStatement(db, nowIso));
+      onPublicChange?.();
     }
     if (childStmts.length > 0) {
       await batchStatements(db, childStmts, 50);

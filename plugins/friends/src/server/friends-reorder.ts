@@ -87,6 +87,7 @@ async function commitRebalance(
   updateStmts: D1PreparedStatement[],
   nowIso: string,
 ): Promise<number> {
+  if (updateStmts.length === 0) return 0;
   updateStmts.push(prepareCacheEpochBumpStatement(db, nowIso));
   const results = await batchStatements(db, updateStmts, REBALANCE_BATCH_CHUNK);
   return parseCacheEpochFromBatchResult(

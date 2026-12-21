@@ -32,6 +32,7 @@ export async function importMarkdownItems(params: {
   env: ServerEnv["Bindings"];
   authorId: number;
   input: ImportMarkdownInput;
+  onPublicChange?: () => void;
 }): Promise<ImportResultDTO> {
   const stats: ImportResultDTO = {
     importedEntries: 0,
@@ -133,6 +134,7 @@ export async function importMarkdownItems(params: {
     })),
     stats,
     existingSlugs,
+    onPublicChange: params.onPublicChange,
   });
 
   return stats;
@@ -144,6 +146,7 @@ export async function importWordPressXml(params: {
   env: ServerEnv["Bindings"];
   authorId: number;
   input: ImportWordPressInput;
+  onPublicChange?: () => void;
 }): Promise<ImportResultDTO> {
   const stats: ImportResultDTO = {
     importedEntries: 0,
@@ -251,6 +254,7 @@ export async function importWordPressXml(params: {
     items: parsedItems.map((it) => ({ ...it, locale: resolvedLocale })),
     stats,
     existingSlugs,
+    onPublicChange: params.onPublicChange,
   });
 
   return stats;

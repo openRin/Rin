@@ -9,6 +9,7 @@ import {
 } from "@openrin/theme-sdk";
 import { Column, Container, Row, Text } from "@openrin/ui/ssr";
 import { registerMomentsPublicI18n } from "./i18n/public.ts";
+import { scopeMomentStyleBlocks } from "./lib/scope-styles.ts";
 import { fetchMomentsPageFast } from "./server/fast-reader.ts";
 
 registerMomentsPublicI18n();
@@ -106,7 +107,12 @@ export const momentsSsrPlugin = defineSsrPlugin({
           const d = data as MomentsPageData;
           const page = Math.max(1, d.page ?? 1);
           const pageSize = Math.max(1, d.pageSize ?? MOMENTS_PAGE_SIZE);
-          const { items, total } = d.localizeMoments(s.locale);
+          const { items: rawItems, total } = d.localizeMoments(s.locale);
+          const items = rawItems.map((m) =>
+            m.renderedHtml.includes("<style") || m.renderedHtml.includes("<STYLE")
+              ? { ...m, renderedHtml: scopeMomentStyleBlocks(m.renderedHtml, m.id) }
+              : m,
+          );
           const hasCode = items.some((m) => m.renderedHtml.includes("<pre"));
           const hasMath = items.some(
             (m) =>
@@ -145,7 +151,9 @@ export const momentsSsrPlugin = defineSsrPlugin({
                     {s.t("nav.moments")}
                   </Text>
                   {items.map((m) => (
-                    <div key={m.id}>{raw(m.renderedHtml)}</div>
+                    <div key={m.id} data-rin-moment-scope={`m-${m.id}`}>
+                      {raw(m.renderedHtml)}
+                    </div>
                   ))}
                   {totalPages > 1 ? (
                     <nav aria-label="Pagination">

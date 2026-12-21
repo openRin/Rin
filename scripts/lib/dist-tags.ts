@@ -149,21 +149,55 @@ export function computeDistTagUpdates(input: {
   return { tagsToAdd, skippedNewer };
 }
 
+const NPM_NOT_FOUND_RE = /\b(?:E404|404 Not Found|is not in this registry|no matching version)\b/i;
+
+export function parseNpmViewDistTagsOutput(input: {
+  pkgName: string;
+  exitCode: number | null;
+  stdout: string;
+  stderr: string;
+}): Record<string, string> {
+  const { pkgName, exitCode, stdout, stderr } = input;
+  if (exitCode !== 0) {
+    const combined = `${stderr}\n${stdout}`.trim();
+    if (NPM_NOT_FOUND_RE.test(combined)) {
+      return {};
+    }
+    throw new Error(
+      `Failed to fetch dist-tags for ${pkgName} (exit ${exitCode ?? "unknown"}): ${combined.slice(0, 300) || "no output"}`,
+    );
+  }
+  const trimmed = stdout.trim();
+  if (!trimmed) {
+    throw new Error(`Empty stdout returned by npm view ${pkgName} dist-tags --json`);
+  }
+  let raw: unknown;
+  try {
+    raw = JSON.parse(trimmed);
+  } catch (err) {
+    throw new Error(
+      `Invalid JSON returned by npm view ${pkgName} dist-tags --json: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error(`Unexpected dist-tags payload for ${pkgName}`);
+  }
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (typeof v === "string" && v.trim()) out[k] = v.trim();
+  }
+  return out;
+}
+
 export function fetchPackageDistTags(pkgName: string): Record<string, string> {
   const proc = Bun.spawnSync(["npm", "view", pkgName, "dist-tags", "--json"], {
     stdout: "pipe",
     stderr: "pipe",
   });
-  if (proc.exitCode !== 0) return {};
-  try {
-    const raw = JSON.parse(proc.stdout.toString()) as unknown;
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
-    const out: Record<string, string> = {};
-    for (const [k, v] of Object.entries(raw)) {
-      if (typeof v === "string" && v.trim()) out[k] = v.trim();
-    }
-    return out;
-  } catch {
-    return {};
-  }
+  return parseNpmViewDistTagsOutput({
+    pkgName,
+    exitCode: proc.exitCode,
+    stdout: proc.stdout.toString(),
+    stderr: proc.stderr.toString(),
+  });
 }

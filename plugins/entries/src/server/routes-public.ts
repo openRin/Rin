@@ -30,6 +30,7 @@ import { setCacheScope, skipD1Bookmark } from "@openrin/server/cache-scope";
 import { AppError, validateJson } from "@openrin/server/errors";
 import { checkRateLimit } from "@openrin/server/rate-limit";
 import { verifyEntryPassword } from "./entry-password.ts";
+import { buildContentEtag, matchesIfNoneMatch } from "./http-etag.ts";
 
 const DEFAULT_FEATURES: EntryFeatures = {
   hasCode: false,
@@ -245,8 +246,14 @@ export function createPublicEntriesRoutes(): Router<ServerEnv> {
     if (!built) {
       throw new AppError("NOT_FOUND", 404, "entries.slugNotFound", { params: { slug } });
     }
+    const body = JSON.stringify(built.entry);
+    const etag = await buildContentEtag(body);
     c.header("Cache-Control", "public, max-age=15, s-maxage=60, stale-while-revalidate=300");
-    return c.json(built.entry);
+    c.header("ETag", etag);
+    if (matchesIfNoneMatch(c.req.header("if-none-match"), etag)) {
+      return c.body(null, 304);
+    }
+    return c.body(body, 200, { "Content-Type": "application/json; charset=UTF-8" });
   });
 
   return app;

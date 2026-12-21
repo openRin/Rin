@@ -57,7 +57,12 @@ export default defineServerPlugin<AiSummaryConfig>({
           undefined,
           "en",
           payload.env as RinEnv | undefined,
-        ).catch(() => {});
+        ).catch((err) => {
+          console.error(
+            `[ai-summary] autoSummarizeOnPublish failed for entry ${payload.entryId}:`,
+            err,
+          );
+        });
       });
     }
 

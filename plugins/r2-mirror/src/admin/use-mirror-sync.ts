@@ -111,7 +111,15 @@ export async function loadMirrorStatus(force = false): Promise<MirrorStatusDTO |
 
 export function setInitialMirrorStatus(next: MirrorStatusDTO | null): void {
   mirrorStatus.value = next;
-  if (next !== null && next.job?.status !== "running") {
+  if (next === null) {
+    stopPolling();
+    startingSync.value = false;
+    rerenderPhase.value = { active: false, done: 0, total: 0 };
+    wasRunning = false;
+    invalidateCache(MIRROR_STATUS_PATH);
+    return;
+  }
+  if (next.job?.status !== "running") {
     setCache(MIRROR_STATUS_PATH, next);
   } else {
     invalidateCache(MIRROR_STATUS_PATH);
@@ -238,15 +246,6 @@ export async function triggerMirrorSync(): Promise<void> {
   } finally {
     startingSync.value = false;
   }
-}
-
-export function resetMirrorSyncForTest(): void {
-  stopPolling();
-  mirrorStatus.value = null;
-  startingSync.value = false;
-  rerenderPhase.value = { active: false, done: 0, total: 0 };
-  wasRunning = false;
-  invalidateCache(MIRROR_STATUS_PATH);
 }
 
 export function useMirrorSync() {

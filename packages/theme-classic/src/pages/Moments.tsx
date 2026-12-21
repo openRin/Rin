@@ -77,7 +77,10 @@ export function Moments({ model, slots, render }: ThemePageProps<MomentsPageView
                   <div class="classic-moment-author">{moment.authorName}</div>
 
                   {moment.renderedHtml.trim() ? (
-                    <div class="rin-prose classic-prose classic-moment-prose">
+                    <div
+                      class="rin-prose classic-prose classic-moment-prose"
+                      data-rin-moment-scope={`m-${moment.id}`}
+                    >
                       <RawHtml html={moment.renderedHtml} />
                     </div>
                   ) : null}

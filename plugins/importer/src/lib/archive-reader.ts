@@ -12,7 +12,7 @@ import type {
   RinArchiveTranslation,
 } from "./archive-types.ts";
 import { parseFrontmatter, resolveArchiveRelativePath } from "./archive-yaml.ts";
-import { unzipNative } from "./zip-native.ts";
+import { MAX_TOTAL_BYTES, unzipNative } from "./zip-native.ts";
 
 function parseJsonEntry<T>(entries: Record<string, Uint8Array>, name: string, fallback: T): T {
   const raw = entries[name];
@@ -236,7 +236,8 @@ function parseV2MarkdownArchive(
 export async function parseRinArchiveZip(bytes: Uint8Array): Promise<RinArchiveData> {
   let entries: Record<string, Uint8Array>;
   try {
-    entries = await unzipNative(bytes);
+    const maxDeflatedBytes = Math.max(0, MAX_TOTAL_BYTES - bytes.byteLength);
+    entries = await unzipNative(bytes, { maxTotalBytes: maxDeflatedBytes });
   } catch {
     throw new AppError("VALIDATION_ERROR", 400, "importer.invalidArchive");
   }

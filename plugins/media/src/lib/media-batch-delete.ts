@@ -1,3 +1,4 @@
+import { isMissingTableError } from "@openrin/blog-core/fast-reader";
 import { SETTING_KEYS } from "@openrin/core";
 import { batchStatements, chunkArray } from "@openrin/db";
 import type { RinEnv } from "@openrin/server";
@@ -65,7 +66,8 @@ export async function deleteMediaAssetsChunk(
     let preResults: D1Result<unknown>[] = [];
     try {
       preResults = preStmts.length > 0 ? await batchStatements(rawDb, preStmts, 50) : [];
-    } catch {
+    } catch (err) {
+      if (!isMissingTableError(err)) throw err;
       if (needS3) {
         preResults = [await s3Stmt.all()];
       }
@@ -113,8 +115,8 @@ export async function deleteMediaAssetsChunk(
       ),
       50,
     );
-  } catch {
-    // media_variants table may not exist on legacy databases
+  } catch (err) {
+    if (!isMissingTableError(err)) throw err;
   }
 
   rawS3Json = (
@@ -268,11 +270,16 @@ export async function cleanupUnreferencedMediaAssets(
       if (msg.includes("no such table: friends")) {
         try {
           results = await batchStatements(rawDb, [...refStmts, usersStmt, settingsStmt], 50);
-        } catch {
-          return { deletedCount: 0, deletedIds: [], freedBytes: 0 };
+        } catch (fallbackErr) {
+          if (isMissingTableError(fallbackErr)) {
+            return { deletedCount: 0, deletedIds: [], freedBytes: 0 };
+          }
+          throw fallbackErr;
         }
-      } else {
+      } else if (isMissingTableError(err)) {
         return { deletedCount: 0, deletedIds: [], freedBytes: 0 };
+      } else {
+        throw err;
       }
     }
     const settingsRes = results.pop();

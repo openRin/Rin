@@ -115,6 +115,10 @@ export async function prepareMirrorPlan(
   const db = resolveMirrorDb(env.DB, d1Bookmark);
   const manifest = hint.scope === "full" ? null : await readMirrorManifest(mirror.bucket);
 
+  if (hint.scope !== "full" && !manifest) {
+    return null;
+  }
+
   if (hint.scope === "full" || !manifest) {
     const [prev, site] = await Promise.all([
       hint.scope === "full" ? readMirrorManifest(mirror.bucket) : Promise.resolve(null),
@@ -215,10 +219,26 @@ export async function prepareMirrorPlan(
       for (const p of ePaths) paths.add(p);
     }
     const pluginPaths = await loadPluginMirrorPaths(env, db, site);
-    for (const p of pluginPaths) paths.add(p);
+    const preservedPluginKeys = new Set<string>();
+    if (pluginPaths === null) {
+      if (prev?.pluginKeys) {
+        for (const keys of Object.values(prev.pluginKeys)) {
+          for (const k of keys) preservedPluginKeys.add(k);
+        }
+      }
+    } else {
+      for (const p of pluginPaths) paths.add(p);
+    }
     const plannedKeys = new Set([...paths].map(publicPathToR2Key));
-    const pluginKeys = retainPluginKeys(prev?.pluginKeys, plannedKeys);
-    const keysToDelete = (prev?.keys ?? []).filter((k) => !plannedKeys.has(k));
+    const pluginKeys =
+      pluginPaths === null
+        ? prev?.pluginKeys
+          ? { ...prev.pluginKeys }
+          : undefined
+        : retainPluginKeys(prev?.pluginKeys, plannedKeys);
+    const keysToDelete = (prev?.keys ?? []).filter(
+      (k) => !plannedKeys.has(k) && !preservedPluginKeys.has(k),
+    );
     const prevKeys = prev?.keys.length ? [...prev.keys] : undefined;
     return {
       scope: "full",
@@ -291,6 +311,9 @@ export async function prepareMirrorPlan(
     const pluginId = hint.pluginId?.trim();
     if (pluginId) {
       const pluginPaths = await loadPluginMirrorPaths(env, db, site, pluginId);
+      if (pluginPaths === null) {
+        return null;
+      }
       const plannedPluginKeys = [...new Set(pluginPaths.map(publicPathToR2Key))];
       const plannedKeySet = new Set(plannedPluginKeys);
       for (const p of pluginPaths) pathsToWrite.add(p);

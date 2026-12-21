@@ -137,8 +137,10 @@ jobs:
           if [ -n "${SDK_VERSION}" ]; then
             ARGS+=(--min-version "${SDK_VERSION}")
           fi
-          if [ "${EVENT_NAME}" = "repository_dispatch" ]; then
+          if [ "${EVENT_NAME}" = "repository_dispatch" ] && [ "${SDK_UPGRADE}" = "true" ]; then
             ARGS+=(--force-reason "sdk-released")
+          elif [ "${EVENT_NAME}" = "repository_dispatch" ]; then
+            echo "::notice::sdk-released dispatch has no SDK upgrade (target=${SDK_VERSION}); requiring eligible shippable commits."
           elif [ "${SDK_UPGRADE}" = "true" ]; then
             ARGS+=(--force-reason "sdk-upgrade")
           elif [ "${FORCE}" = "true" ]; then

@@ -22,7 +22,7 @@ interface TopEntryRow {
 
 export function createAdminAnalyticsRoutes() {
   const app = new Router<ServerEnv>();
-  app.use("*", requirePermission("site:manage"));
+  app.use("*", requirePermission("analytics:view"));
 
   app.get("/overview", async (c) => {
     const db = c.get("db");

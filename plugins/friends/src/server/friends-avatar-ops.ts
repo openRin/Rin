@@ -108,22 +108,35 @@ export async function applyFriendAvatarUpdates(
 ): Promise<number> {
   if (updates.length === 0) return 0;
   const nowIso = new Date().toISOString();
-  const stmts = updates.map((item) =>
+  const ids = updates.map((item) => item.id);
+  const stmts: D1PreparedStatement[] = updates.map((item) =>
     rawDb
       .prepare("UPDATE friends SET avatar_url = ?, updated_at = ? WHERE id = ?")
       .bind(item.avatarUrl, nowIso, item.id),
   );
-  const epochStmt = prepareCacheEpochBumpStatement(rawDb, nowIso);
-  const batchRes = await batchStatements(rawDb, [...stmts, epochStmt]);
-  const cacheEpoch = parseCacheEpochFromBatchResult(
-    batchRes[batchRes.length - 1] as D1Result<{ value_json?: string }> | undefined,
+  const approvedStmts = chunkArray(ids, 80).map((chunk) =>
+    rawDb
+      .prepare(
+        `SELECT id FROM friends WHERE id IN (${chunk.map(() => "?").join(", ")}) AND status = 'approved' LIMIT 1`,
+      )
+      .bind(...chunk),
   );
+  const batchRes = await batchStatements(rawDb, [...approvedStmts, ...stmts]);
+  const hasApproved = batchRes
+    .slice(0, approvedStmts.length)
+    .some((res) => (res?.results?.length ?? 0) > 0);
+  let cacheEpoch = 0;
+  if (hasApproved) {
+    const epochRes = (await prepareCacheEpochBumpStatement(rawDb, nowIso).run()) as D1Result<{
+      value_json?: string;
+    }>;
+    cacheEpoch = parseCacheEpochFromBatchResult(epochRes);
+  }
   if (emit) {
     if (updates.length === 1) {
       const item = updates[0]!;
       await syncFriendAvatarRef(rawDb, emit, item.id, item.name, item.avatarUrl);
     } else {
-      const ids = updates.map((item) => item.id);
       const refStmts: D1PreparedStatement[] = chunkArray(ids, 80).map((chunk) =>
         rawDb
           .prepare(
