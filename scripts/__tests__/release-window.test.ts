@@ -3,6 +3,7 @@ import {
   computeNextReleaseVersion,
   evaluateReleaseWindow,
   isEligibleReleaseCommit,
+  isShippablePackagePath,
   parseGitLogOutput,
   pickHighestStableTag,
 } from "../lib/release-window.ts";
@@ -41,14 +42,34 @@ describe("release-window evaluator (Scheme A: 2h quiet debounce + 8h max-wait)",
     ).toBe("1.2.5");
   });
 
-  test("filters release bumps and docs/.github/markdown-only commits", () => {
+  test("uses strict shippable path allowlist and ignores all release/tooling/test-only commits", () => {
     expect(
-      isEligibleReleaseCommit({ subject: "chore(release): v1.2.1", files: ["src/a.ts"] }),
+      isEligibleReleaseCommit({
+        subject: "chore(release): v1.2.1",
+        files: ["packages/a/src/a.ts"],
+      }),
     ).toBe(false);
     expect(
       isEligibleReleaseCommit({
         subject: "chore: bump main to 1.2.2-dev",
-        files: ["package.json"],
+        files: ["packages/a/package.json"],
+      }),
+    ).toBe(false);
+    expect(
+      isEligibleReleaseCommit({
+        subject: "feat(release): add 2h batching auto-release train (#746)",
+        files: [
+          ".github/workflows/auto-release.yml",
+          "scripts/lib/release-window.ts",
+          "scripts/__tests__/release-window.test.ts",
+          "AGENTS.md",
+        ],
+      }),
+    ).toBe(false);
+    expect(
+      isEligibleReleaseCommit({
+        subject: "fix(release): tweak version script",
+        files: ["packages/cli/package.json"],
       }),
     ).toBe(false);
     expect(
@@ -59,10 +80,28 @@ describe("release-window evaluator (Scheme A: 2h quiet debounce + 8h max-wait)",
     ).toBe(false);
     expect(
       isEligibleReleaseCommit({
+        subject: "chore: tooling and tests only",
+        files: [
+          "scripts/foo.ts",
+          "tests/e2e/bar.test.ts",
+          "packages/ui/src/__tests__/foo.test.ts",
+          "packages/ui/README.md",
+          "biome.json",
+        ],
+      }),
+    ).toBe(false);
+    expect(isEligibleReleaseCommit({ subject: "fix: empty commit", files: [] })).toBe(false);
+    expect(
+      isEligibleReleaseCommit({
         subject: "fix: mixed change",
         files: ["README.md", "packages/ui/src/index.ts"],
       }),
     ).toBe(true);
+    expect(isShippablePackagePath("plugins/media/src/server/fast-reader.ts")).toBe(true);
+    expect(isShippablePackagePath("migrations/0015_add_idx.sql")).toBe(true);
+    expect(isShippablePackagePath("worker-hooks.ts")).toBe(true);
+    expect(isShippablePackagePath("rin.config.ts")).toBe(true);
+    expect(isShippablePackagePath("scripts/lib/release-window.ts")).toBe(false);
   });
 
   test("enforces debounce reset, quiet-elapsed, max-wait-settling, max-wait-reached, force, and sdk-released", () => {
