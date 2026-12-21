@@ -2,12 +2,6 @@ export const PAYLOAD_VERSION = 1;
 
 export type RollupSectionMap = Map<number, Map<number, number>>;
 
-export interface RollupBucketData {
-  visits: number;
-  comments: number;
-  sections: RollupSectionMap;
-}
-
 export function makeSectionTag(dimension: number, metric: number): number {
   return ((dimension & 0x7f) << 1) | (metric & 1);
 }
@@ -119,10 +113,30 @@ function readSectionEntries(
     if (!valRes) return false;
     const keyId = prevKeyId + deltaRes.value;
     prevKeyId = keyId;
-    if (valRes.value > 0) {
-      onEntry(keyId, valRes.value);
-    }
+    if (valRes.value > 0) onEntry(keyId, valRes.value);
     pos = valRes.next;
+  }
+  return pos === end;
+}
+
+function forEachPayloadSection(
+  raw: unknown,
+  onSection: (tag: number, bytes: Uint8Array, start: number, end: number) => boolean,
+): boolean {
+  const bytes = toPayloadBytes(raw);
+  if (bytes.length < 1 || bytes[0] !== PAYLOAD_VERSION) return false;
+
+  let pos = 1;
+  while (pos < bytes.length) {
+    const tag = bytes[pos]!;
+    pos += 1;
+    const lenRes = readVarint(bytes, pos, bytes.length);
+    if (!lenRes) return false;
+    const start = lenRes.next;
+    const end = start + lenRes.value;
+    if (end > bytes.length) return false;
+    if (!onSection(tag, bytes, start, end)) return false;
+    pos = end;
   }
   return true;
 }
@@ -131,87 +145,40 @@ export function decodeRollupDimension(
   raw: unknown,
   dimension: number,
   onEntry: (metric: number, keyId: number, count: number) => void,
-): void {
-  const bytes = toPayloadBytes(raw);
-  if (bytes.length < 1 || bytes[0] !== PAYLOAD_VERSION) return;
-
-  let pos = 1;
-  while (pos < bytes.length) {
-    const tag = bytes[pos]!;
-    pos += 1;
-    const lenRes = readVarint(bytes, pos, bytes.length);
-    if (!lenRes) return;
-    const sectionStart = lenRes.next;
-    const sectionEnd = sectionStart + lenRes.value;
-    if (sectionEnd > bytes.length) return;
-
+): boolean {
+  return forEachPayloadSection(raw, (tag, bytes, start, end) => {
     const { dimension: secDim, metric } = splitSectionTag(tag);
-    if (secDim === dimension) {
-      if (!readSectionEntries(bytes, sectionStart, sectionEnd, (k, c) => onEntry(metric, k, c))) {
-        return;
-      }
+    if (secDim !== dimension) return true;
+    return readSectionEntries(bytes, start, end, (k, c) => onEntry(metric, k, c));
+  });
+}
+
+export function decodeRollupAllStrict(raw: unknown): { ok: boolean; sections: RollupSectionMap } {
+  const sections: RollupSectionMap = new Map();
+  const ok = forEachPayloadSection(raw, (tag, bytes, start, end) => {
+    let dest = sections.get(tag);
+    if (!dest) {
+      dest = new Map();
+      sections.set(tag, dest);
     }
-    pos = sectionEnd;
-  }
+    const target = dest;
+    return readSectionEntries(bytes, start, end, (k, c) => {
+      target.set(k, (target.get(k) ?? 0) + c);
+    });
+  });
+  return ok ? { ok: true, sections } : { ok: false, sections: new Map() };
 }
 
 export function decodeRollupAll(raw: unknown): RollupSectionMap {
-  const sections: RollupSectionMap = new Map();
-  const bytes = toPayloadBytes(raw);
-  if (bytes.length < 1 || bytes[0] !== PAYLOAD_VERSION) return sections;
-
-  let pos = 1;
-  while (pos < bytes.length) {
-    const tag = bytes[pos]!;
-    pos += 1;
-    const lenRes = readVarint(bytes, pos, bytes.length);
-    if (!lenRes) return sections;
-    const sectionStart = lenRes.next;
-    const sectionEnd = sectionStart + lenRes.value;
-    if (sectionEnd > bytes.length) return sections;
-
-    const target = new Map<number, number>();
-    if (
-      !readSectionEntries(bytes, sectionStart, sectionEnd, (k, c) =>
-        target.set(k, (target.get(k) ?? 0) + c),
-      )
-    ) {
-      return sections;
-    }
-    if (target.size > 0) {
-      const existing = sections.get(tag);
-      if (existing) {
-        for (const [k, c] of target) existing.set(k, (existing.get(k) ?? 0) + c);
-      } else {
-        sections.set(tag, target);
-      }
-    }
-    pos = sectionEnd;
-  }
-  return sections;
+  return decodeRollupAllStrict(raw).sections;
 }
 
-export function collectPayloadDictIds(raw: unknown, out: Set<number>): void {
-  const bytes = toPayloadBytes(raw);
-  if (bytes.length < 1 || bytes[0] !== PAYLOAD_VERSION) return;
-
-  let pos = 1;
-  while (pos < bytes.length) {
-    pos += 1;
-    const lenRes = readVarint(bytes, pos, bytes.length);
-    if (!lenRes) return;
-    const sectionStart = lenRes.next;
-    const sectionEnd = sectionStart + lenRes.value;
-    if (sectionEnd > bytes.length) return;
-    if (
-      !readSectionEntries(bytes, sectionStart, sectionEnd, (k) => {
-        if (k > 0) out.add(k);
-      })
-    ) {
-      return;
-    }
-    pos = sectionEnd;
-  }
+export function collectPayloadDictIds(raw: unknown, out: Set<number>): boolean {
+  return forEachPayloadSection(raw, (_tag, bytes, start, end) =>
+    readSectionEntries(bytes, start, end, (k) => {
+      if (k > 0) out.add(k);
+    }),
+  );
 }
 
 export function mergeSectionMaps(
@@ -225,9 +192,7 @@ export function mergeSectionMaps(
       target.set(tag, dest);
     }
     for (const [keyId, count] of entries) {
-      if (count > 0) {
-        dest.set(keyId, (dest.get(keyId) ?? 0) + count);
-      }
+      if (count > 0) dest.set(keyId, (dest.get(keyId) ?? 0) + count);
     }
   }
 }
@@ -235,9 +200,7 @@ export function mergeSectionMaps(
 export function foldSectionCardinality(map: Map<number, number>, cap: number): number {
   const nonOther: Array<[number, number]> = [];
   for (const [keyId, count] of map) {
-    if (keyId > 0 && count > 0) {
-      nonOther.push([keyId, count]);
-    }
+    if (keyId > 0 && count > 0) nonOther.push([keyId, count]);
   }
   if (nonOther.length <= cap) return 0;
 
@@ -250,8 +213,6 @@ export function foldSectionCardinality(map: Map<number, number>, cap: number): n
     otherSum += count;
     foldedCount += 1;
   }
-  if (otherSum > 0) {
-    map.set(0, otherSum);
-  }
+  if (otherSum > 0) map.set(0, otherSum);
   return foldedCount;
 }

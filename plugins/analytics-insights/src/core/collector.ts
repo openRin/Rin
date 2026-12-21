@@ -213,7 +213,10 @@ function prepareLegacyBucketStatement(
   db: D1Database,
   input: AnalyticsEventInput,
 ): D1PreparedStatement {
-  const bucketTs = floorToStep(input.nowSec ?? Math.floor(Date.now() / 1000), TIER_STEP[TIER.FINE_5M]);
+  const bucketTs = floorToStep(
+    input.nowSec ?? Math.floor(Date.now() / 1000),
+    TIER_STEP[TIER.FINE_5M],
+  );
   const p = normalizePagePath(input.pagePath);
   const r = input.region || "unknown";
   const ip = normalizeIpKey(input.ip);
@@ -225,10 +228,26 @@ function prepareLegacyBucketStatement(
   return db
     .prepare(sql)
     .bind(
-      TIER.FINE_5M, DIMENSION.TOTAL, bucketTs, m, "all",
-      TIER.FINE_5M, DIMENSION.PAGE, bucketTs, m, p,
-      TIER.FINE_5M, DIMENSION.REGION, bucketTs, m, r,
-      TIER.FINE_5M, DIMENSION.IP, bucketTs, m, ip,
+      TIER.FINE_5M,
+      DIMENSION.TOTAL,
+      bucketTs,
+      m,
+      "all",
+      TIER.FINE_5M,
+      DIMENSION.PAGE,
+      bucketTs,
+      m,
+      p,
+      TIER.FINE_5M,
+      DIMENSION.REGION,
+      bucketTs,
+      m,
+      r,
+      TIER.FINE_5M,
+      DIMENSION.IP,
+      bucketTs,
+      m,
+      ip,
     );
 }
 

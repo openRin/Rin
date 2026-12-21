@@ -3,6 +3,7 @@ import { BLOG_SETTING_KEYS } from "@openrin/blog-core/contracts";
 import {
   type AnalyticsCompactionState,
   type AnalyticsCompactionTierCounts,
+  ESTIMATED_BYTES_PER_ROW,
   TIER,
 } from "./constants.ts";
 
@@ -33,31 +34,40 @@ function parseTierCounts(raw: unknown): AnalyticsCompactionTierCounts | undefine
   return { fine5m, hourly1h, daily1d };
 }
 
-export function parseCompactionStateJson(rawJson: string | undefined): AnalyticsCompactionState {
+export function parseCompactionStateJsonStrict(
+  rawJson: string | undefined,
+): AnalyticsCompactionState {
   if (!rawJson) {
     return { lastCompactedAt: null, lastPrunedRows: 0 };
   }
+  const parsed = JSON.parse(rawJson) as Partial<AnalyticsCompactionState>;
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("Invalid analytics compaction state JSON object");
+  }
+  const tierCounts = parseTierCounts(parsed.tierCounts);
+  const compactedUpToId = parseNonNegInt(parsed.compactedUpToId);
+  const storageBytes = parseNonNegInt(parsed.storageBytes);
+  const dictEntries = parseNonNegInt(parsed.dictEntries);
+  const rawEvents = parseNonNegInt(parsed.rawEvents);
+  const legacyRows = parseNonNegInt(parsed.legacyRows);
+  return {
+    lastCompactedAt: typeof parsed.lastCompactedAt === "string" ? parsed.lastCompactedAt : null,
+    lastPrunedRows: typeof parsed.lastPrunedRows === "number" ? parsed.lastPrunedRows : 0,
+    ...(tierCounts ? { tierCounts } : {}),
+    ...(compactedUpToId !== undefined ? { compactedUpToId } : {}),
+    ...(typeof parsed.legacyMigrated === "boolean"
+      ? { legacyMigrated: parsed.legacyMigrated }
+      : {}),
+    ...(storageBytes !== undefined ? { storageBytes } : {}),
+    ...(dictEntries !== undefined ? { dictEntries } : {}),
+    ...(rawEvents !== undefined ? { rawEvents } : {}),
+    ...(legacyRows !== undefined ? { legacyRows } : {}),
+  };
+}
+
+export function parseCompactionStateJson(rawJson: string | undefined): AnalyticsCompactionState {
   try {
-    const parsed = JSON.parse(rawJson) as Partial<AnalyticsCompactionState>;
-    const tierCounts = parseTierCounts(parsed.tierCounts);
-    const compactedUpToId = parseNonNegInt(parsed.compactedUpToId);
-    const storageBytes = parseNonNegInt(parsed.storageBytes);
-    const dictEntries = parseNonNegInt(parsed.dictEntries);
-    const rawEvents = parseNonNegInt(parsed.rawEvents);
-    const legacyRows = parseNonNegInt(parsed.legacyRows);
-    return {
-      lastCompactedAt: typeof parsed.lastCompactedAt === "string" ? parsed.lastCompactedAt : null,
-      lastPrunedRows: typeof parsed.lastPrunedRows === "number" ? parsed.lastPrunedRows : 0,
-      ...(tierCounts ? { tierCounts } : {}),
-      ...(compactedUpToId !== undefined ? { compactedUpToId } : {}),
-      ...(typeof parsed.legacyMigrated === "boolean"
-        ? { legacyMigrated: parsed.legacyMigrated }
-        : {}),
-      ...(storageBytes !== undefined ? { storageBytes } : {}),
-      ...(dictEntries !== undefined ? { dictEntries } : {}),
-      ...(rawEvents !== undefined ? { rawEvents } : {}),
-      ...(legacyRows !== undefined ? { legacyRows } : {}),
-    };
+    return parseCompactionStateJsonStrict(rawJson);
   } catch {
     return { lastCompactedAt: null, lastPrunedRows: 0 };
   }
@@ -75,9 +85,12 @@ export function buildStorageStatsFromTierCounts(
   },
 ): AnalyticsStorageStatsDTO {
   const legacyRows = overrides?.legacyRows ?? state.legacyRows ?? 0;
-  const totalRows = tiers.fine5m + tiers.hourly1h + tiers.daily1d + legacyRows;
+  const rollupRows = tiers.fine5m + tiers.hourly1h + tiers.daily1d;
+  const totalRows = rollupRows + legacyRows;
   const estimatedBytes =
-    overrides?.estimatedBytes ?? state.storageBytes ?? totalRows * 28 + legacyRows * 48;
+    overrides?.estimatedBytes ??
+    state.storageBytes ??
+    rollupRows * 28 + legacyRows * ESTIMATED_BYTES_PER_ROW;
   return {
     totalRows,
     estimatedBytes,
@@ -112,38 +125,54 @@ export function extractTierCountsFromRows(
   return { fine5m, hourly1h, daily1d };
 }
 
-export function buildStorageStatsFromRows(
-  tierRows: ReadonlyArray<{ tier: number; cnt: number }>,
-  state: AnalyticsCompactionState,
-): AnalyticsStorageStatsDTO {
-  return buildStorageStatsFromTierCounts(extractTierCountsFromRows(tierRows), state);
+export async function readCompactionState(
+  db: D1Database,
+  options?: { strict?: boolean },
+): Promise<AnalyticsCompactionState> {
+  const row = await db
+    .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
+    .bind(BLOG_SETTING_KEYS.ANALYTICS_INSIGHTS_STATE)
+    .first<{ value_json: string }>();
+  if (options?.strict) {
+    return parseCompactionStateJsonStrict(row?.value_json);
+  }
+  return parseCompactionStateJson(row?.value_json);
 }
 
-export async function readCompactionState(db: D1Database): Promise<AnalyticsCompactionState> {
-  try {
-    const row = await db
-      .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
-      .bind(BLOG_SETTING_KEYS.ANALYTICS_INSIGHTS_STATE)
-      .first<{ value_json: string }>();
-    return parseCompactionStateJson(row?.value_json);
-  } catch {
-    return { lastCompactedAt: null, lastPrunedRows: 0 };
-  }
+export function prepareWriteCompactionStateStatement(
+  db: D1Database,
+  state: AnalyticsCompactionState,
+  nowIso = new Date().toISOString(),
+): D1PreparedStatement {
+  return db
+    .prepare(
+      "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, 0, ?) " +
+        "ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at",
+    )
+    .bind(BLOG_SETTING_KEYS.ANALYTICS_INSIGHTS_STATE, JSON.stringify(state), nowIso);
 }
 
 export async function writeCompactionState(
   db: D1Database,
   state: AnalyticsCompactionState,
 ): Promise<void> {
-  const nowIso = new Date().toISOString();
-  await db
-    .prepare(
-      "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, 0, ?) " +
-        "ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at",
-    )
-    .bind(BLOG_SETTING_KEYS.ANALYTICS_INSIGHTS_STATE, JSON.stringify(state), nowIso)
-    .run();
+  await prepareWriteCompactionStateStatement(db, state).run();
 }
+
+async function countLegacyRowsSafe(db: D1Database): Promise<number> {
+  try {
+    const legacyRes = await db
+      .prepare("SELECT COUNT(*) AS cnt FROM analytics_buckets")
+      .first<{ cnt: number }>();
+    return Number(legacyRes?.cnt ?? 0);
+  } catch (err) {
+    if (isMissingTableError(err)) return 0;
+    throw err;
+  }
+}
+
+export const SAFE_COMPACTED_ID_SQL =
+  "COALESCE((SELECT CASE WHEN json_valid(value_json) THEN CAST(json_extract(value_json, '$.compactedUpToId') AS INTEGER) ELSE 0 END FROM site_settings WHERE key = ? LIMIT 1), 0)";
 
 export async function readBucketStorageStats(db: D1Database): Promise<AnalyticsStorageStatsDTO> {
   const stateStmt = db
@@ -158,7 +187,7 @@ export async function readBucketStorageStats(db: D1Database): Promise<AnalyticsS
   const eventsStmt = db
     .prepare(
       "SELECT COUNT(*) AS cnt, COALESCE(SUM(LENGTH(path) + LENGTH(region) + LENGTH(ip) + LENGTH(referer) + 24), 0) AS bytes, " +
-        "COALESCE(SUM(CASE WHEN id > COALESCE((SELECT CAST(json_extract(value_json, '$.compactedUpToId') AS INTEGER) FROM site_settings WHERE key = ? LIMIT 1), 0) THEN 1 ELSE 0 END), 0) AS pending " +
+        `COALESCE(SUM(CASE WHEN id > ${SAFE_COMPACTED_ID_SQL} THEN 1 ELSE 0 END), 0) AS pending ` +
         "FROM analytics_events",
     )
     .bind(BLOG_SETTING_KEYS.ANALYTICS_INSIGHTS_STATE);
@@ -191,23 +220,10 @@ export async function readBucketStorageStats(db: D1Database): Promise<AnalyticsS
     const rawEvents = Number(eventsRow?.cnt ?? 0);
     const rawBytes = Number(eventsRow?.bytes ?? 0);
     const uncompactedEvents = Number(eventsRow?.pending ?? 0);
-
-    let legacyRows = 0;
-    let legacyBytes = 0;
-    if (!state.legacyMigrated) {
-      try {
-        const legacyRes = await db
-          .prepare("SELECT COUNT(*) AS cnt FROM analytics_buckets")
-          .first<{ cnt: number }>();
-        legacyRows = Number(legacyRes?.cnt ?? 0);
-        legacyBytes = legacyRows * 48;
-      } catch (err) {
-        if (!isMissingTableError(err)) throw err;
-      }
-    }
+    const legacyRows = state.legacyMigrated ? 0 : await countLegacyRowsSafe(db);
 
     return buildStorageStatsFromTierCounts(tiers, state, {
-      estimatedBytes: rollupBytes + dictBytes + rawBytes + legacyBytes,
+      estimatedBytes: rollupBytes + dictBytes + rawBytes + legacyRows * ESTIMATED_BYTES_PER_ROW,
       dictEntries,
       rawEvents,
       uncompactedEvents,
@@ -216,7 +232,11 @@ export async function readBucketStorageStats(db: D1Database): Promise<AnalyticsS
   } catch (error) {
     if (isMissingTableError(error)) {
       const state = await readCompactionState(db);
-      return buildStorageStatsFromRows([], state);
+      const legacyRows = await countLegacyRowsSafe(db);
+      return buildStorageStatsFromTierCounts({ fine5m: 0, hourly1h: 0, daily1d: 0 }, state, {
+        legacyRows,
+        estimatedBytes: legacyRows * ESTIMATED_BYTES_PER_ROW,
+      });
     }
     throw error;
   }

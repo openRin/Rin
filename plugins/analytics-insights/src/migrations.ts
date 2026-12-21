@@ -29,7 +29,7 @@ export const ANALYTICS_INSIGHTS_MIGRATIONS: readonly PluginMigration[] = [
 CREATE INDEX IF NOT EXISTS analytics_events_ts_idx ON analytics_events (ts);
 
 CREATE TABLE IF NOT EXISTS analytics_dict (
-  id INTEGER PRIMARY KEY,
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
   dim INTEGER NOT NULL,
   val TEXT NOT NULL,
   UNIQUE(dim, val)

@@ -1,11 +1,11 @@
 import type { AnalyticsCompactResponseDTO } from "@openrin/blog-core/contracts";
-import { BLOG_SETTING_KEYS } from "@openrin/blog-core/contracts";
-import { decodeRollupAll, mergeSectionMaps, splitSectionTag } from "./codec.ts";
+import { decodeRollupAllStrict, mergeSectionMaps, splitSectionTag } from "./codec.ts";
 import {
   type DictKeyEntry,
   drainLegacyBucketsBatch,
   gcOrphanDictKeys,
   getOrCreateDelta,
+  hasLegacyBucketsRows,
   internDictKeys,
   type PendingBucketDelta,
   resolveTargetTierAndBucket,
@@ -16,13 +16,13 @@ import {
   foldRawEventsIntoDeltas,
   loadExistingRollups,
   type RawEventRow,
-  releaseCompactLock,
   type RollupRow,
+  releaseCompactLock,
 } from "./compactor-merge.ts";
 import {
-  buildStorageStatsFromRows,
   isMissingTableError,
   parseCompactionStateJson,
+  prepareWriteCompactionStateStatement,
   readBucketStorageStats,
   readCompactionState,
   writeCompactionState,
@@ -32,22 +32,14 @@ import {
   COMPACT_EVENTS_BATCH_LIMIT,
   COMPACT_LEGACY_BATCH_LIMIT,
   COMPACT_MIN_INTERVAL_SEC,
-  floorToStep,
+  computeRetentionCutoffs,
   MAX_RECENT_RAW_EVENTS,
   OPPORTUNISTIC_CHECK_INTERVAL_MS,
-  RETENTION_1D_SEC,
-  RETENTION_1H_SEC,
-  RETENTION_5M_SEC,
   RETENTION_RAW_SEC,
   TIER,
 } from "./constants.ts";
 
-export {
-  buildStorageStatsFromRows,
-  parseCompactionStateJson,
-  readBucketStorageStats,
-  readCompactionState,
-};
+export { parseCompactionStateJson, readBucketStorageStats, readCompactionState };
 
 let lastOpportunisticCheckMs = 0;
 
@@ -69,20 +61,20 @@ async function runCompactionInner(
   db: D1Database,
   nowSec: number,
   nowMs: number,
-  cutoff5m: number,
-  cutoff1h: number,
-  cutoff1d: number,
 ): Promise<AnalyticsCompactResponseDTO> {
-  const state = await readCompactionState(db);
+  const { cutoff5m, cutoff1h, cutoff1d } = computeRetentionCutoffs(nowSec);
+  const state = await readCompactionState(db, { strict: true });
   let deltas = new Map<string, PendingBucketDelta>();
   const deleteStmts: D1PreparedStatement[] = [];
   let legacyMigrated = Boolean(state.legacyMigrated);
   let drainedLegacyRows = 0;
   let expiredLegacyRows = 0;
-  if (!legacyMigrated) {
+
+  // Probe analytics_buckets even if legacyMigrated was previously true so late rolling-deploy writes are drained.
+  const shouldDrainLegacy = !legacyMigrated || (await hasLegacyBucketsRows(db));
+  if (shouldDrainLegacy) {
     const legacy = await drainLegacyBucketsBatch(
       db,
-      nowSec,
       cutoff5m,
       cutoff1h,
       cutoff1d,
@@ -102,14 +94,16 @@ async function runCompactionInner(
     )
     .bind(compactedUpToId, COMPACT_EVENTS_BATCH_LIMIT)
     .all<RawEventRow>();
-  const nextCompactedUpToId = foldRawEventsIntoDeltas(
-    eventsRes.results ?? [],
-    deltas,
+  const nextCompactedUpToId = Math.max(
     compactedUpToId,
-    nowSec,
-    cutoff5m,
-    cutoff1h,
-    cutoff1d,
+    foldRawEventsIntoDeltas(
+      eventsRes.results ?? [],
+      deltas,
+      compactedUpToId,
+      cutoff5m,
+      cutoff1h,
+      cutoff1d,
+    ),
   );
 
   const [old5mRes, old1hRes, exp1dRes] = await db.batch([
@@ -130,22 +124,21 @@ async function runCompactionInner(
   const old5mRows = (old5mRes?.results ?? []) as RollupRow[];
   const old1hRows = (old1hRes?.results ?? []) as RollupRow[];
   const prunedExpired =
-    expiredLegacyRows +
-    Number((exp1dRes?.results?.[0] as { cnt?: number } | undefined)?.cnt ?? 0);
+    expiredLegacyRows + Number((exp1dRes?.results?.[0] as { cnt?: number } | undefined)?.cnt ?? 0);
 
   for (const row of [...old5mRows, ...old1hRows]) {
-    const target = resolveTargetTierAndBucket(
-      Number(row.bucket_ts),
-      nowSec,
-      cutoff5m,
-      cutoff1h,
-      cutoff1d,
-    );
+    const target = resolveTargetTierAndBucket(Number(row.bucket_ts), cutoff5m, cutoff1h, cutoff1d);
     if (!target) continue;
+    const decoded = decodeRollupAllStrict(row.payload);
+    if (!decoded.ok) {
+      throw new Error(
+        `Undecodable analytics_rollups payload at tier=${row.tier} bucket_ts=${row.bucket_ts}`,
+      );
+    }
     const delta = getOrCreateDelta(deltas, target.tier, target.bucketTs);
     delta.visits += Number(row.visits ?? 0);
     delta.comments += Number(row.comments ?? 0);
-    mergeSectionMaps(delta.sectionDeltas, decodeRollupAll(row.payload));
+    mergeSectionMaps(delta.sectionDeltas, decoded.sections);
   }
 
   const keysToIntern: DictKeyEntry[] = [];
@@ -175,9 +168,10 @@ async function runCompactionInner(
   const rolled5mTo1h = old5mRows.length;
   const rolled1hTo1d = old1hRows.length;
   const totalPruned = prunedExpired + foldedTailRows;
+  const nowIso = new Date(nowMs).toISOString();
   const interimState: AnalyticsCompactionState = {
     ...state,
-    lastCompactedAt: new Date(nowMs).toISOString(),
+    lastCompactedAt: nowIso,
     lastPrunedRows: totalPruned,
     compactedUpToId: nextCompactedUpToId,
     legacyMigrated,
@@ -195,16 +189,7 @@ async function runCompactionInner(
       .prepare("DELETE FROM analytics_rollups WHERE tier = ? AND bucket_ts < ?")
       .bind(TIER.DAILY_1D, cutoff1d),
     ...deleteStmts,
-    db
-      .prepare(
-        "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, 0, ?) " +
-          "ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at",
-      )
-      .bind(
-        BLOG_SETTING_KEYS.ANALYTICS_INSIGHTS_STATE,
-        JSON.stringify(interimState),
-        new Date(nowMs).toISOString(),
-      ),
+    prepareWriteCompactionStateStatement(db, interimState, nowIso),
   ]);
 
   let prunedOverflowRows = 0;
@@ -257,20 +242,16 @@ export async function compactAnalyticsBuckets(
 ): Promise<AnalyticsCompactResponseDTO> {
   const nowSec = options?.nowSec ?? Math.floor(Date.now() / 1000);
   const nowMs = nowSec * 1000;
-  const cutoff5m = floorToStep(nowSec - RETENTION_5M_SEC, 3600);
-  const cutoff1h = floorToStep(nowSec - RETENTION_1H_SEC, 86400);
-  const cutoff1d = floorToStep(nowSec - RETENTION_1D_SEC, 86400);
-
-  let lockAcquired = false;
+  let lockToken: string | null = null;
   try {
-    lockAcquired = await acquireCompactLock(db, nowMs);
-    if (!lockAcquired) return emptyCompactResult(await readBucketStorageStats(db));
-    return await runCompactionInner(db, nowSec, nowMs, cutoff5m, cutoff1h, cutoff1d);
+    lockToken = await acquireCompactLock(db);
+    if (!lockToken) return emptyCompactResult(await readBucketStorageStats(db));
+    return await runCompactionInner(db, nowSec, nowMs);
   } catch (error) {
     if (isMissingTableError(error)) return emptyCompactResult(await readBucketStorageStats(db));
     throw error;
   } finally {
-    if (lockAcquired) await releaseCompactLock(db);
+    if (lockToken) await releaseCompactLock(db, lockToken);
   }
 }
 
@@ -288,7 +269,7 @@ export async function maybeRunOpportunisticCompaction(
       if (Number.isFinite(lastSec) && nowSec - lastSec < COMPACT_MIN_INTERVAL_SEC) return;
     }
     await compactAnalyticsBuckets(db, { nowSec });
-  } catch {
-    // Never fail foreground or background requests on opportunistic compaction.
+  } catch (error) {
+    console.warn("[analytics-insights] Opportunistic compaction failed:", error);
   }
 }

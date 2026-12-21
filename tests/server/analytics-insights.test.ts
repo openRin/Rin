@@ -27,6 +27,7 @@ function setupDb() {
     "../../migrations/0001_moment_translations.sql",
     "../../migrations/0002_entry_translation_order.sql",
     "../../migrations/0003_analytics_timeseries.sql",
+    "../../migrations/0006_plugin_storage.sql",
     "../../migrations/0016_analytics_compact_storage.sql",
   ]) {
     sqlite.exec(readFileSync(resolve(import.meta.dir, file), "utf8"));
@@ -178,7 +179,9 @@ describe("analytics-insights recording, compaction, and queries", () => {
     expect(after400d.prunedExpired).toBeGreaterThan(0);
 
     // Re-seed fresh scenario for idempotency & query assertions
-    sqlite.exec("DELETE FROM analytics_rollups; DELETE FROM analytics_dict; DELETE FROM analytics_events; DELETE FROM site_settings WHERE key = 'analytics.insights.state';");
+    sqlite.exec(
+      "DELETE FROM analytics_rollups; DELETE FROM analytics_dict; DELETE FROM analytics_events; DELETE FROM site_settings WHERE key = 'analytics.insights.state';",
+    );
     for (let i = 1; i <= 45; i++) {
       await recordAnalyticsEvent(d1, {
         metric: METRIC.VISIT,
@@ -315,15 +318,18 @@ describe("analytics-insights recording, compaction, and queries", () => {
     expect(afterNew.visits.total).toBe(8);
   });
 
-  test("skips concurrent compaction when active lease lock is held", async () => {
+  test("skips concurrent compaction when active fenced lease lock is held", async () => {
     const { d1, sqlite } = setupDb();
     const nowSec = 1_765_800_000;
-    const nowMs = nowSec * 1000;
+    const futureExpiresAt = Date.now() + 30_000;
     sqlite
       .prepare(
         "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES ('analytics.insights.compact_lock', ?, 0, ?)",
       )
-      .run(JSON.stringify(nowMs - 5_000), new Date(nowMs).toISOString());
+      .run(
+        JSON.stringify({ token: "other-isolate", expiresAt: futureExpiresAt }),
+        new Date().toISOString(),
+      );
 
     await recordAnalyticsEvent(d1, {
       metric: METRIC.VISIT,
@@ -339,6 +345,92 @@ describe("analytics-insights recording, compaction, and queries", () => {
       cnt: number;
     };
     expect(rollupCount.cnt).toBe(0);
+
+    // Other isolate's lock must NOT be deleted when skipped
+    const lockRow = sqlite
+      .prepare("SELECT value_json FROM site_settings WHERE key = 'analytics.insights.compact_lock'")
+      .get() as { value_json: string } | null;
+    expect(lockRow?.value_json).toContain("other-isolate");
+  });
+
+  test("drains late writes to analytics_buckets after legacyMigrated=true and handles corrupt state JSON safely", async () => {
+    const { d1, sqlite } = setupDb();
+    const nowSec = 1_765_800_000;
+    const bucketTs = Math.floor((nowSec - 300) / 300) * 300;
+    sqlite
+      .prepare(
+        "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES ('analytics.insights.state', ?, 0, ?)",
+      )
+      .run(JSON.stringify({ legacyMigrated: true, compactedUpToId: 0 }), new Date().toISOString());
+
+    sqlite
+      .prepare(
+        "INSERT INTO analytics_buckets (tier, dimension, bucket_ts, metric, dim_key, count) VALUES (?, ?, ?, ?, ?, ?)",
+      )
+      .run(TIER.FINE_5M, DIMENSION.TOTAL, bucketTs, METRIC.VISIT, "all", 5);
+
+    const drained = await compactAnalyticsBuckets(d1, { nowSec });
+    expect(drained.storage.totalRows).toBe(1);
+    const legacyLeft = sqlite.prepare("SELECT COUNT(*) AS cnt FROM analytics_buckets").get() as {
+      cnt: number;
+    };
+    expect(legacyLeft.cnt).toBe(0);
+
+    sqlite
+      .prepare(
+        "UPDATE site_settings SET value_json = '{bad-json' WHERE key = 'analytics.insights.state'",
+      )
+      .run();
+    const ts = await queryAnalyticsTimeseries(d1, {
+      startAt: nowSec - 3600,
+      endAt: nowSec + 300,
+      granularity: "5m",
+      groupBy: "metric",
+      nowSec,
+    });
+    expect(ts.visits.total).toBe(5);
+    await expect(compactAnalyticsBuckets(d1, { nowSec })).rejects.toThrow();
+  });
+
+  test("aborts dict GC on undecodable payload and preserves legacy counts on pre-0016 DB", async () => {
+    const { d1, sqlite } = setupDb();
+    const { gcOrphanDictKeys } = await import(
+      "../../plugins/analytics-insights/src/core/compactor-dict.ts"
+    );
+    const { readBucketStorageStats } = await import(
+      "../../plugins/analytics-insights/src/core/compactor-stats.ts"
+    );
+
+    sqlite
+      .prepare("INSERT INTO analytics_dict (dim, val) VALUES (?, ?)")
+      .run(DIMENSION.PAGE, "/keep-me");
+    sqlite
+      .prepare(
+        "INSERT INTO analytics_rollups (tier, bucket_ts, visits, comments, payload) VALUES (?, ?, 1, 0, ?)",
+      )
+      .run(TIER.FINE_5M, 1_765_800_000, new Uint8Array([99, 1, 2]));
+    expect(await gcOrphanDictKeys(d1)).toBe(0);
+    const dictCount = sqlite.prepare("SELECT COUNT(*) AS cnt FROM analytics_dict").get() as {
+      cnt: number;
+    };
+    expect(dictCount.cnt).toBe(1);
+
+    const pre0016 = new Database(":memory:");
+    pre0016.exec(readFileSync(resolve(import.meta.dir, "../../migrations/0000_init.sql"), "utf8"));
+    pre0016.exec(
+      readFileSync(
+        resolve(import.meta.dir, "../../migrations/0003_analytics_timeseries.sql"),
+        "utf8",
+      ),
+    );
+    pre0016
+      .prepare(
+        "INSERT INTO analytics_buckets (tier, dimension, bucket_ts, metric, dim_key, count) VALUES (0, 0, 1765800000, 0, 'all', 3)",
+      )
+      .run();
+    const preStats = await readBucketStorageStats(createSqliteD1Mock(pre0016));
+    expect(preStats.totalRows).toBe(1);
+    expect(preStats.estimatedBytes).toBe(48);
   });
 
   test("gates public path beacons and admin routes when analytics-insights is disabled", async () => {

@@ -11,16 +11,16 @@ import {
   isMissingTableError,
   parseCompactionStateJson,
   readBucketStorageStats,
+  SAFE_COMPACTED_ID_SQL,
 } from "../core/compactor-stats.ts";
 import {
+  computeRetentionCutoffs,
   floorToStep,
   GRANULARITY_SECONDS,
   GROUP_BY_DIMENSION,
   MAX_QUERY_BUCKETS,
   METRIC,
   OTHER_KEY,
-  RETENTION_1H_SEC,
-  RETENTION_5M_SEC,
 } from "../core/constants.ts";
 import {
   buildMetricChart,
@@ -54,8 +54,7 @@ function chooseBucketSeconds(
     step = GRANULARITY_SECONDS[granularity];
   }
 
-  const cutoff5m = floorToStep(nowSec - RETENTION_5M_SEC, 3600);
-  const cutoff1h = floorToStep(nowSec - RETENTION_1H_SEC, 86400);
+  const { cutoff5m, cutoff1h } = computeRetentionCutoffs(nowSec);
   if (startAt < cutoff1h && step < 86400) step = 86400;
   else if (startAt < cutoff5m && step < 3600) step = 3600;
 
@@ -160,7 +159,7 @@ export async function queryAnalyticsTimeseries(
       .prepare(
         `SELECT (CAST(ts AS INTEGER) / CAST(? AS INTEGER)) * CAST(? AS INTEGER) AS slot_ts, metric, ${dimExpr} AS dim_key, COUNT(*) AS total ` +
           "FROM analytics_events " +
-          "WHERE id > COALESCE((SELECT CAST(json_extract(value_json, '$.compactedUpToId') AS INTEGER) FROM site_settings WHERE key = ? LIMIT 1), 0) " +
+          `WHERE id > ${SAFE_COMPACTED_ID_SQL} ` +
           "AND ts >= ? AND ts < ? " +
           "GROUP BY slot_ts, metric, dim_key",
       )

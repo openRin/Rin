@@ -11,6 +11,7 @@ function createTestDb() {
   for (const file of [
     "../../../../migrations/0000_init.sql",
     "../../../../migrations/0003_analytics_timeseries.sql",
+    "../../../../migrations/0006_plugin_storage.sql",
     "../../../../migrations/0016_analytics_compact_storage.sql",
   ]) {
     sqlite.exec(readFileSync(resolve(import.meta.dir, file), "utf8"));

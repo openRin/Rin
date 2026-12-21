@@ -61,9 +61,21 @@ export const ESTIMATED_BYTES_PER_ROW = 48;
 export const MAX_RECENT_RAW_EVENTS = 500;
 export const RETENTION_RAW_SEC = 7 * 86400;
 export const COMPACT_EVENTS_BATCH_LIMIT = 5_000;
-export const COMPACT_LEGACY_BATCH_LIMIT = 20_000;
+export const COMPACT_LEGACY_BATCH_LIMIT = 5_000;
 export const COMPACT_LOCK_KEY = "analytics.insights.compact_lock";
 export const COMPACT_LOCK_TTL_MS = 60_000;
+
+export function computeRetentionCutoffs(nowSec: number): {
+  cutoff5m: number;
+  cutoff1h: number;
+  cutoff1d: number;
+} {
+  return {
+    cutoff5m: floorToStep(nowSec - RETENTION_5M_SEC, TIER_STEP[TIER.HOURLY_1H]),
+    cutoff1h: floorToStep(nowSec - RETENTION_1H_SEC, TIER_STEP[TIER.DAILY_1D]),
+    cutoff1d: floorToStep(nowSec - RETENTION_1D_SEC, TIER_STEP[TIER.DAILY_1D]),
+  };
+}
 
 export const OPPORTUNISTIC_CHECK_INTERVAL_MS = 3_600_000;
 export const COMPACT_MIN_INTERVAL_SEC = 6 * 3600;

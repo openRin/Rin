@@ -165,7 +165,7 @@ declare module "@openrin/db" {
       bucket_ts: number;
       visits: number;
       comments: number;
-      payload: Uint8Array | number[];
+      payload: Uint8Array | ArrayBuffer | number[];
     };
   }
 }
