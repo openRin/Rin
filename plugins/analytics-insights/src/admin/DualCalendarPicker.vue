@@ -219,11 +219,11 @@ function submitCustomRange() {
     <div v-else class="rin-insights-time-inputs">
       <RinColumn as="label" :gap="1">
         <span class="rin-text" data-size="xs" data-tone="muted">{{ t("adminInsights.startTime") }}</span>
-        <RinInput v-model="draftStart" type="datetime-local" step="1" />
+        <RinInput v-model="draftStart" type="datetime-local" step="1" :aria-label="t('adminInsights.startTime')" />
       </RinColumn>
       <RinColumn as="label" :gap="1">
         <span class="rin-text" data-size="xs" data-tone="muted">{{ t("adminInsights.endTime") }}</span>
-        <RinInput v-model="draftEnd" type="datetime-local" step="1" />
+        <RinInput v-model="draftEnd" type="datetime-local" step="1" :aria-label="t('adminInsights.endTime')" />
       </RinColumn>
     </div>
 

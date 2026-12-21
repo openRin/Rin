@@ -18,22 +18,23 @@ export async function mountFriendApplyIsland(
   let submitting = false;
   let turnstileToken = "";
 
+  const field = (label: string, input: HTMLInputElement) =>
+    el("label", { class: "rin-field" }, el("span", { class: "rin-field-label" }, label), input);
+
   const nameInput = el("input", {
     class: "rin-input",
     required: true,
-    "aria-label": t("friends.nameLabel"),
     placeholder: t("friends.nameLabel"),
   });
   const siteUrlInput = el("input", {
     type: "url",
     class: "rin-input",
     required: true,
-    "aria-label": t("friends.siteUrlLabel"),
+    autocomplete: "url",
     placeholder: t("friends.siteUrlLabel"),
   });
   const descInput = el("input", {
     class: "rin-input",
-    "aria-label": t("friends.descLabel"),
     placeholder: t("friends.descLabel"),
   });
 
@@ -138,9 +139,14 @@ export async function mountFriendApplyIsland(
     el(
       "div",
       { class: "rin-column", dataset: { gap: "3" } },
-      el("div", { class: "rin-grid", dataset: { cols: "2", gap: "3" } }, nameInput, siteUrlInput),
+      el(
+        "div",
+        { class: "rin-grid", dataset: { cols: "2", gap: "3" } },
+        field(t("friends.nameLabel"), nameInput),
+        field(t("friends.siteUrlLabel"), siteUrlInput),
+      ),
       avatarUpload.element,
-      descInput,
+      field(t("friends.descLabel"), descInput),
       turnstileSlot,
       el("div", { class: "rin-row", dataset: { gap: "2", justify: "end" } }, cancelBtn, submitBtn),
     ),

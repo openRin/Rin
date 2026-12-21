@@ -30,6 +30,7 @@ export function createFriendAvatarUpload(options: {
     type: "url",
     class: "rin-input",
     placeholder: "https://example.com/avatar.png",
+    "aria-label": t("friends.avatarUrlLabel"),
     onInput: () => {
       if (stagedCroppedFile || stagedSourceFile) {
         clearStaged();

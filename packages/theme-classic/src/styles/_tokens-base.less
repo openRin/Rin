@@ -128,9 +128,16 @@ html.theme-classic {
   --rin-accent-solid: #ff7491;
 }
 
-html.theme-classic :focus-visible {
+:where(html.theme-classic) :where(:focus-visible) {
   outline: 2px solid var(--classic-theme);
   outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+  html.theme-classic :focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
 }
 
 .classic-main {

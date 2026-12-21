@@ -143,6 +143,7 @@ function applyAdminAvatar(openUrl?: (url?: string) => Promise<void>) {
         id="s-page-size"
         v-model.number="props.form.pageSize"
         type="number"
+        inputmode="numeric"
         min="1"
         max="50"
         class="rin-input"
