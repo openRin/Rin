@@ -3,7 +3,7 @@ import { buildLocalizedPath } from "@openrin/i18n/routing";
 import { RawHtml } from "@openrin/jsx";
 import { Avatar, type ThemePageProps } from "@openrin/theme-sdk";
 import { Column, Icon, Row, Text } from "@openrin/ui/ssr";
-import { Folder, Lock, Sparkles } from "lucide";
+import { Folder, Lock } from "lucide";
 import { ClassicToc } from "../components/ClassicToc.tsx";
 import { getClassicLabels } from "../labels.ts";
 import { BaseLayout } from "../layouts/BaseLayout.tsx";
@@ -121,28 +121,8 @@ export function Entry({
               ) : isProtected ? (
                 <details class="classic-mobile-toc" data-rin-mobile-toc="" hidden>
                   <summary>{labels.tocLabel}</summary>
-                  <ul class="classic-toc-list" data-rin-toc-list="" style="margin-top: 0.625rem;" />
+                  <ul class="rin-toc-list" data-rin-toc-list="" style="margin-top: 0.625rem;" />
                 </details>
-              ) : null}
-
-              {entry.aiSummary && site.modules["ai-summary"] ? (
-                <aside class="classic-ai-summary">
-                  <Row gap={2} align="center" class="classic-ai-summary-head">
-                    <Icon icon={Sparkles} size={15} class="classic-ai-summary-icon" />
-                    <span class="classic-ai-summary-title">{site.t("entry.aiSummaryTitle")}</span>
-                  </Row>
-                  <p class="classic-ai-summary-body" data-rin-ai-summary-body="">
-                    {entry.aiSummary}
-                  </p>
-                </aside>
-              ) : isProtected && site.modules["ai-summary"] ? (
-                <aside class="classic-ai-summary" data-rin-ai-summary="" hidden>
-                  <Row gap={2} align="center" class="classic-ai-summary-head">
-                    <Icon icon={Sparkles} size={15} class="classic-ai-summary-icon" />
-                    <span class="classic-ai-summary-title">{site.t("entry.aiSummaryTitle")}</span>
-                  </Row>
-                  <p class="classic-ai-summary-body" data-rin-ai-summary-body="" />
-                </aside>
               ) : null}
 
               {slots.beforeContent ? (
@@ -257,7 +237,7 @@ export function Entry({
               <Text as="h2" size="lg" weight="bold" class="classic-toc-heading">
                 {labels.tocLabel}
               </Text>
-              <ul class="classic-toc-list" data-rin-toc-list="" />
+              <ul class="rin-toc-list" data-rin-toc-list="" />
             </aside>
           ) : null}
         </div>

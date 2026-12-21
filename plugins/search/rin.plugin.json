@@ -21,6 +21,7 @@
   "version": "1.2.4-dev",
   "author": "Rin",
   "defaultEnabled": true,
+  "affectsPublicSite": true,
   "server": "./src/server.ts",
   "ssr": "./src/ssr.tsx",
   "styles": "./src/styles.less",
@@ -35,7 +36,8 @@
       "entry:after-create",
       "entry:after-update",
       "entry:after-delete",
-      "entry:after-batch"
+      "entry:after-batch",
+      "entry:plain-text-updated"
     ],
     "services": ["mcp", "queue"],
     "bindings": ["rateLimiter"]

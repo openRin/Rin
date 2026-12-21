@@ -153,18 +153,27 @@ export const categoriesServerPlugin = defineServerPlugin({
       params.push(...filterClause.whereArgs);
     });
 
-    ctx.on("sitemap:urls", async (urls) => {
-      const rows = await loadRawCategories(dbSvc.raw as unknown as D1Database);
-      const next = [...urls, { path: "/categories", changefreq: "weekly", priority: 0.5 }];
-      for (const row of rows) {
-        next.push({
-          path: `/categories/${row.slug}`,
-          lastmod: row.updated_at ? row.updated_at.slice(0, 10) : undefined,
-          changefreq: "weekly",
-          priority: 0.4,
-        });
-      }
-      return next;
+    ctx.on("sitemap:batch-plan", ({ db, statements, applyResults }) => {
+      statements.push(
+        db.prepare("SELECT slug, updated_at FROM categories ORDER BY sort_order ASC, id ASC"),
+      );
+      applyResults.push((results, offset, urls) => {
+        urls.push({ path: "/categories", changefreq: "weekly", priority: 0.5 });
+        const rows = (results[offset]?.results ?? []) as Array<{
+          slug: string;
+          updated_at?: string | null;
+        }>;
+        for (const row of rows) {
+          if (!row.slug) continue;
+          urls.push({
+            path: `/categories/${row.slug}`,
+            lastmod: row.updated_at ? row.updated_at.slice(0, 10) : undefined,
+            changefreq: "weekly",
+            priority: 0.4,
+          });
+        }
+        return 1;
+      });
     });
   },
 });

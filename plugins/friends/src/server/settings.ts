@@ -23,6 +23,9 @@ export const DEFAULT_FRIENDS_NOTICE: StoredFriendsNotice = {
 
 export const friendsSettingsSection: AdminSettingsSection = {
   id: "friends",
+  resolveCacheScope(changedInput) {
+    return Object.hasOwn(changedInput, "noticeMd") ? "friends" : "none";
+  },
   read({ byKey }) {
     const cfg = safeJsonParse<StoredFriendsConfig>(
       byKey.get(BLOG_SETTING_KEYS.FRIENDS_CONFIG),

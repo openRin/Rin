@@ -107,12 +107,12 @@ class MockElement extends MockEmitter {
   }
 
   querySelector(sel: string): MockElement | null {
-    if (sel === ".classic-toc-list") return this.links.length >= 0 ? this : null;
+    if (sel.includes(".rin-toc-list")) return this.links.length >= 0 ? this : null;
     return null;
   }
 
   querySelectorAll(sel: string): MockElement[] {
-    if (sel === "a.classic-toc-link[href^='#']") return this.links;
+    if (sel.includes("a.rin-toc-link[href^='#']")) return this.links;
     return [];
   }
 
@@ -241,7 +241,7 @@ function createHarness(opts?: {
     host.emit("click", {
       target: {
         closest(sel: string) {
-          return sel === "a.classic-toc-link" ? link : null;
+          return sel.includes("a.rin-toc-link") ? link : null;
         },
       },
       preventDefault() {

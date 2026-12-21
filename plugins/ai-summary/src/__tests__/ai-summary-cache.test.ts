@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { renderHtmlDocument } from "@openrin/jsx";
 import * as aiProvider from "@openrin/server/ai-provider";
 import { generateAiSummaryForEntry } from "../server/generate.ts";
+import { aiSummarySsrPlugin } from "../ssr.tsx";
 
 const spies: Array<{ mockRestore: () => void }> = [];
 
@@ -74,5 +76,49 @@ describe("ai-summary cache_epoch gating", () => {
     const resPub = await generateAiSummaryForEntry(pub.db, 1, "en");
     expect(resPub.ok).toBe(true);
     expect(pub.batchCalls.some((q) => q.args.includes("cache.epoch"))).toBe(true);
+  });
+
+  test("aiSummarySsrPlugin renders entry:before-content slot for normal and protected entries", async () => {
+    let slotHandler: ((ctx: Record<string, unknown>) => { node: unknown } | null) | undefined;
+    aiSummarySsrPlugin.apply(
+      {
+        require: () => ({
+          addSlot(name: string, fn: typeof slotHandler) {
+            if (name === "entry:before-content") slotHandler = fn;
+            return () => {};
+          },
+        }),
+        onDispose() {},
+      } as never,
+      {},
+    );
+    expect(slotHandler).toBeDefined();
+    const site = { t: (k: string) => (k === "entry.aiSummaryTitle" ? "AI Summary" : k) };
+
+    const normal = slotHandler!({
+      mode: "entry",
+      site,
+      model: { entry: { aiSummary: "Hello summary.", isProtected: false } },
+    });
+    const normalHtml = await renderHtmlDocument(normal!.node as never);
+    expect(normalHtml).toContain('class="rin-ai-summary"');
+    expect(normalHtml).toContain('data-rin-ai-summary-body=""');
+    expect(normalHtml).toContain("Hello summary.");
+
+    const hidden = slotHandler!({
+      mode: "entry",
+      site,
+      model: { entry: { aiSummary: null, isProtected: true } },
+    });
+    const hiddenHtml = await renderHtmlDocument(hidden!.node as never);
+    expect(hiddenHtml).toContain('data-rin-ai-summary=""');
+    expect(hiddenHtml).toContain("hidden");
+
+    const none = slotHandler!({
+      mode: "entry",
+      site,
+      model: { entry: { aiSummary: null, isProtected: false } },
+    });
+    expect(none).toBeNull();
   });
 });

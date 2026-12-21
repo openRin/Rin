@@ -21,6 +21,7 @@
     }
   },
   "defaultEnabled": true,
+  "affectsPublicSite": true,
   "server": "./src/server.ts",
   "ssr": "./src/ssr.tsx",
   "admin": "./src/admin.ts",
@@ -33,6 +34,7 @@
       "public:entries-contributors",
       "public:entry-contributors",
       "admin:settings-sections",
+      "settings:updated",
       "media:sync-references",
       "media:store-image",
       "media:extract-keys",

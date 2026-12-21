@@ -183,7 +183,7 @@ const goH=(tg)=>{
 
 if(mToc){
   mToc.addEventListener("click",(ev)=>{
-    const l=ev.target&&ev.target.closest("a.classic-toc-link");
+    const l=ev.target&&ev.target.closest("a.rin-toc-link, a[data-rin-toc-link]");
     if(l){const tg=resH(l);if(tg){ev.preventDefault();goH(tg);}else mToc.removeAttribute("open");}
   });
 }
@@ -193,8 +193,8 @@ const bindToc=()=>{
   unbindToc();
   const dToc=q(".classic-desktop-toc");
   if(!dToc)return;
-  const list=q(".classic-toc-list",dToc);
-  const pairs=Array.from(qa("a.classic-toc-link[href^='#']",dToc)).map((l)=>{const h=resH(l);return h?{l,h}:null;}).filter(Boolean);
+  const list=q(".rin-toc-list, [data-rin-toc-list]",dToc);
+  const pairs=Array.from(qa("a.rin-toc-link[href^='#'], a[data-rin-toc-link][href^='#']",dToc)).map((l)=>{const h=resH(l);return h?{l,h}:null;}).filter(Boolean);
   let last=null,raf=0;
   const setA=(a)=>{
     if(!a)return;
@@ -216,7 +216,7 @@ const bindToc=()=>{
   };
   const sched=()=>{if(raf)return;raf=requestAnimationFrame(()=>{raf=0;sync();});};
   const onClick=(ev)=>{
-    const l=ev.target&&ev.target.closest("a.classic-toc-link");
+    const l=ev.target&&ev.target.closest("a.rin-toc-link, a[data-rin-toc-link]");
     if(!l)return;
     const tg=resH(l);
     if(tg){ev.preventDefault();setA(l);goH(tg);}else setA(l);

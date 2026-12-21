@@ -548,11 +548,11 @@ describe("@openrin/theme-classic settings and palette", () => {
         render,
       }),
     );
-    expect(entryHtml).toContain('class="classic-toc-item"');
+    expect(entryHtml).toContain('class="rin-toc-item"');
     expect(entryHtml).toContain('data-level="1"');
     expect(entryHtml).toContain('data-level="2"');
     expect(entryHtml).toContain('href="#child"');
-    expect(entryHtml).not.toContain("classic-toc-toggle");
+    expect(entryHtml).not.toContain("rin-toc-toggle");
   });
 
   test("renders flat aligned L1-L6 TOC links without toggle buttons or left borders", async () => {
@@ -617,10 +617,10 @@ describe("@openrin/theme-classic settings and palette", () => {
     const desktopSection = html.split('<aside class="classic-desktop-toc"')[1] ?? "";
     expect(desktopSection).toContain('data-rin-comments-toc-anchor=""');
     expect(desktopSection).toContain('data-rin-toc-list=""');
-    expect(desktopSection).toContain('class="classic-toc-item"');
-    expect(desktopSection).not.toContain("classic-toc-group");
-    expect(desktopSection).not.toContain("classic-toc-toggle");
-    expect(desktopSection).not.toContain("classic-toc-spacer-icon");
+    expect(desktopSection).toContain('class="rin-toc-item"');
+    expect(desktopSection).not.toContain("rin-toc-group");
+    expect(desktopSection).not.toContain("rin-toc-toggle");
+    expect(desktopSection).not.toContain("rin-toc-spacer-icon");
 
     const tocLess = readFileSync(new URL("../styles/_toc.less", import.meta.url), "utf-8");
     expect(tocLess).not.toContain("border-left");
@@ -1477,10 +1477,10 @@ describe("@openrin/theme-classic settings and palette", () => {
         render: { origin: "https://rin.example", pathname: "/post/secret-notes" },
       }),
     );
-    expect(aiProtectedHtml).toContain('data-rin-ai-summary=""');
-    expect(aiProtectedHtml).toContain('data-rin-ai-summary-body=""');
+    expect(aiProtectedHtml).not.toContain("classic-ai-summary");
+    expect(aiProtectedHtml).not.toContain("data-rin-ai-summary");
 
-    const aiNormalHtml = await renderHtmlDocument(
+    const aiSlottedHtml = await renderHtmlDocument(
       themeClassic.pages.Entry!({
         model: {
           site: aiSite,
@@ -1498,12 +1498,20 @@ describe("@openrin/theme-classic settings and palette", () => {
           stats: { entryId: 77, pv: 0, uv: 0 },
           comments: [],
         },
-        slots: {},
+        slots: {
+          beforeContent: (
+            <aside class="rin-ai-summary">
+              <p class="rin-ai-summary-body" data-rin-ai-summary-body="">
+                Short summary.
+              </p>
+            </aside>
+          ),
+        },
         render: { origin: "https://rin.example", pathname: "/post/secret-notes" },
       }),
     );
-    expect(aiNormalHtml).toContain('data-rin-ai-summary-body=""');
-    expect(aiNormalHtml).toContain("Short summary.");
+    expect(aiSlottedHtml).toContain('data-rin-ai-summary-body=""');
+    expect(aiSlottedHtml).toContain("Short summary.");
 
     const pagesLess = readFileSync(new URL("../styles/_pages.less", import.meta.url), "utf-8");
     expect(pagesLess).toContain(".classic-entry-article > .rin-prose");

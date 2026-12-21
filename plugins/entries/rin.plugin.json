@@ -22,6 +22,8 @@
   },
   "defaultEnabled": true,
   "locked": true,
+  "affectsPublicSite": true,
+  "usesProseEnhancer": true,
   "server": "./src/server.ts",
   "migrations": "./src/migrations.ts",
   "ssr": "./src/ssr.tsx",
@@ -34,7 +36,13 @@
   "serverCapabilities": {
     "routes": ["/v1/entries", "/v1/admin/entries", "/v1/admin/ai"],
     "publicReadRoutes": ["/v1/entries"],
-    "events": ["admin:settings-sections", "entry:after-publish", "user:before-delete"],
+    "events": [
+      "admin:settings-sections",
+      "entry:after-publish",
+      "user:before-delete",
+      "media:collect-live-refs",
+      "media:rewrite-urls"
+    ],
     "services": ["queue", "mcp", "notifier"],
     "bindings": ["ai"]
   }

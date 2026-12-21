@@ -8,6 +8,10 @@ import { registerMcpToolList } from "@openrin/server/mcp-helpers";
 import { registerFriendsServerErrors } from "./i18n/server-errors.ts";
 import { FRIENDS_MIGRATIONS } from "./migrations.ts";
 import { FRIENDS_MCP_TOOLS } from "./server/mcp-tools.ts";
+import {
+  registerFriendsMediaHooks,
+  registerFriendsMediaRewriteHooks,
+} from "./server/media-hooks.ts";
 import { FRIEND_NOTIFICATION_EVENTS } from "./server/notification-events.ts";
 import { friendsLinksResourceSpec } from "./server/resource-schema.ts";
 import { friendsSettingsSection } from "./server/settings.ts";
@@ -98,6 +102,28 @@ export const friendsServerPlugin = defineServerPlugin({
       ...(sections as AdminSettingsSection[]),
       friendsSettingsSection,
     ]);
+
+    ctx.on("settings:before-save", (payload) => {
+      const friendsSec = payload.sections.friends;
+      if (!friendsSec || !Object.hasOwn(friendsSec, "noticeMd")) return;
+      if (typeof friendsSec.noticeMd !== "string") return;
+      // Strip disallowed ASCII control chars (keep tab, LF, CR) before save/render.
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: intentional control char sanitization
+      const sanitized = friendsSec.noticeMd.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, "").trim();
+      return {
+        ...payload,
+        sections: {
+          ...payload.sections,
+          friends: {
+            ...friendsSec,
+            noticeMd: sanitized,
+          },
+        },
+      };
+    });
+
+    ctx.on("media:collect-live-refs", registerFriendsMediaHooks);
+    ctx.on("media:rewrite-urls", registerFriendsMediaRewriteHooks);
 
     ctx.on("analytics:overview-batch", ({ db, statements, applyResults }) => {
       statements.push(db.prepare("SELECT COUNT(*) AS cnt FROM friends WHERE status = 'pending'"));

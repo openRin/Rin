@@ -79,11 +79,7 @@ export async function handleMirrorAfterApiMutation(
   }
   const hint =
     parseCacheScopeHeader(cacheScopeHeader) ?? classifyMirrorMutation(pathname, method, parsedBody);
-  if (
-    hint.scope === "full" &&
-    pathname !== "/api/v1/admin/mirror/sync" &&
-    pathname !== "/api/v1/plugins/demo-mode/seed"
-  ) {
+  if (hint.scope === "full" && pathname !== "/api/v1/admin/mirror/sync") {
     await markMirrorDirty(mirror.bucket, `${method} ${pathname}`).catch(() => {});
     const headers = new Headers(res.headers);
     headers.set("X-Rin-Mirror-Rebuild-Required", "1");

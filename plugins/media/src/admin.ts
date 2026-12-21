@@ -1,3 +1,10 @@
+import {
+  apiRequest,
+  appendImageUploadMetadata,
+  invalidateCache,
+  registerAvatarUploader,
+} from "@openrin/admin-runtime";
+import type { MediaAssetDTO } from "@openrin/contracts";
 import { defineAdminPlugin } from "@openrin/plugin-kernel/admin";
 import { Image } from "lucide-vue-next";
 import { defineAsyncComponent } from "vue";
@@ -16,6 +23,19 @@ export const mediaAdminPlugin = defineAdminPlugin({
   apply(ctx) {
     const admin = ctx.require("admin");
     ctx.onDispose(admin.addLocaleLoader(loadMediaAdminLocale));
+    ctx.onDispose(
+      registerAvatarUploader(async (file) => {
+        const form = new FormData();
+        form.append("file", file);
+        await appendImageUploadMetadata(form, file);
+        const { item } = await apiRequest<{ item: MediaAssetDTO }>("/api/v1/admin/media/upload", {
+          method: "POST",
+          body: form,
+        });
+        invalidateCache("/api/v1/admin/media");
+        return item.url;
+      }),
+    );
     ctx.provide("media", {
       ImagePickerDialog: ArticleImagePickerDialog,
     });

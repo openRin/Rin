@@ -1,5 +1,5 @@
 import type { UpsertTranslationInput } from "@openrin/blog-core/contracts";
-import { isMissingTableError } from "@openrin/blog-core/fast-reader";
+import type { EntryPlainTextRow } from "@openrin/blog-core/events";
 import type { EntryFeatures, SupportedLocale, TocItem } from "@openrin/contracts";
 import { prepareCacheEpochBumpStatement } from "@openrin/core";
 import type { RinDatabase } from "@openrin/db";
@@ -54,6 +54,7 @@ export async function compileEntryTranslationTask(
   db: RinDatabase,
   data: Record<string, unknown>,
   markdownHooks?: MarkdownPluginHooks,
+  onPlainTextUpdated?: (rows: readonly EntryPlainTextRow[]) => void | Promise<void>,
 ): Promise<boolean> {
   const entryId = Number(data.entryId);
   const locale = typeof data.locale === "string" ? data.locale.trim() : "";
@@ -168,21 +169,15 @@ export async function compileEntryTranslationTask(
 
   if (isPublished) {
     await prepareCacheEpochBumpStatement(db, nowIso).run();
-    if (compiled.plainText) {
-      try {
-        const ftsRes = await db
-          .prepare("UPDATE entries_fts SET plain_text = ? WHERE rowid = ?")
-          .bind(compiled.plainText, row.id)
-          .run();
-        if ((ftsRes.meta?.changes ?? 0) === 0) {
-          await db
-            .prepare("UPDATE entries_fts SET plain_text = ? WHERE entry_id = ? AND locale = ?")
-            .bind(compiled.plainText, entryId, locale)
-            .run();
-        }
-      } catch (err) {
-        if (!isMissingTableError(err)) throw err;
-      }
+    if (compiled.plainText && onPlainTextUpdated) {
+      await onPlainTextUpdated([
+        {
+          translationId: row.id,
+          entryId,
+          locale,
+          plainText: compiled.plainText,
+        },
+      ]);
     }
   }
 

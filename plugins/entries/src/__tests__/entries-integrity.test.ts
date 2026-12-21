@@ -515,7 +515,57 @@ describe("entries data integrity and incremental skip regressions", () => {
       .run(now);
 
     const meta = createPublicMetaApp({
-      extraRoutes: [registerFeedRoutes, registerSitemapRoute],
+      extraRoutes: [
+        (app) => {
+          app.use("*", async (c, next) => {
+            c.set("pluginHost", {
+              kernel: {
+                events: {
+                  async serial(name: string, payload: unknown) {
+                    if (name === "sitemap:batch-plan") {
+                      const p = payload as {
+                        db: D1Database;
+                        statements: unknown[];
+                        applyResults: Array<
+                          (
+                            results: ReadonlyArray<{ results?: unknown[] }>,
+                            offset: number,
+                            urls: Array<{ path: string; lastmod?: string }>,
+                          ) => number
+                        >;
+                      };
+                      p.statements.push(
+                        p.db.prepare(
+                          "SELECT slug, updated_at FROM categories ORDER BY sort_order ASC, id ASC",
+                        ),
+                      );
+                      p.applyResults.push((results, offset, urls) => {
+                        urls.push({ path: "/categories" });
+                        for (const row of (results[offset]?.results ?? []) as Array<{
+                          slug: string;
+                          updated_at?: string | null;
+                        }>) {
+                          urls.push({
+                            path: `/categories/${row.slug}`,
+                            lastmod: row.updated_at ? row.updated_at.slice(0, 10) : undefined,
+                          });
+                        }
+                        return 1;
+                      });
+                    }
+                  },
+                  async waterfall(_name: string, initial: unknown) {
+                    return initial;
+                  },
+                },
+              },
+            } as never);
+            await next();
+          });
+        },
+        registerFeedRoutes,
+        registerSitemapRoute,
+      ],
     });
 
     // Invalid locale feed -> 404 in 0 D1 queries/batches

@@ -1,16 +1,10 @@
 import "@openrin/blog-core/events";
-import { SETTING_KEYS } from "@openrin/core";
 import { chunkArray } from "@openrin/db";
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
 import type { RinEnv } from "@openrin/server";
-import { resolveMirrorBucket, resolveR2Bucket } from "@openrin/server/bindings";
-import { AppError } from "@openrin/server/errors";
 import { registerMcpToolList } from "@openrin/server/mcp-helpers";
-import { invalidateMetaSettingCaches } from "@openrin/server/meta";
-import { createJsonSettingsSection } from "@openrin/server/settings";
-import { DEFAULT_STORAGE_S3, type StoredStorageConfig } from "@openrin/server/settings-store";
-import { normalizeHttpUrl } from "@openrin/server/storage";
 import { registerMediaServerErrors } from "./i18n/server-errors.ts";
+import { setMediaEventEmitter } from "./lib/media-hooks.ts";
 import {
   extractReferencedMediaKeys,
   prepareMediaRefSyncStatements,
@@ -19,65 +13,11 @@ import {
 import { MEDIA_MIGRATIONS } from "./migrations.ts";
 import { mediaEntriesBatchContributor, mediaEntryBatchContributor } from "./server/fast-reader.ts";
 import { MEDIA_MCP_TOOLS } from "./server/mcp-tools.ts";
+import { handleMediaSettingsUpdated, storageSettingsSection } from "./server/settings.ts";
 
 registerMediaServerErrors();
 
 export { MEDIA_MIGRATIONS };
-
-const storageSettingsSection = createJsonSettingsSection<StoredStorageConfig>({
-  id: "storage",
-  key: SETTING_KEYS.STORAGE_S3,
-  defaults: DEFAULT_STORAGE_S3,
-  secretField: "s3SecretAccessKey",
-  toAdmin(stored, env) {
-    const r2 = resolveR2Bucket(env);
-    return {
-      s3Endpoint: stored.s3Endpoint,
-      s3Bucket: stored.s3Bucket,
-      s3Region: stored.s3Region,
-      s3AccessHost: stored.s3AccessHost,
-      s3AccessKeyId: stored.s3AccessKeyId,
-      s3ForcePathStyle: stored.s3ForcePathStyle,
-      s3Folder: stored.s3Folder ?? "",
-      hasSecretKey: Boolean(stored.s3SecretAccessKey),
-      r2Bound: Boolean(r2),
-      r2BindingName: r2?.bindingName ?? null,
-    };
-  },
-  fromInput(input, env, reqUrl) {
-    const value: StoredStorageConfig = {
-      s3Endpoint: normalizeHttpUrl(String(input.s3Endpoint ?? "")),
-      s3Bucket: String(input.s3Bucket ?? "").trim(),
-      s3Region: String(input.s3Region ?? "").trim(),
-      s3AccessHost: normalizeHttpUrl(String(input.s3AccessHost ?? "")),
-      s3AccessKeyId: String(input.s3AccessKeyId ?? "").trim(),
-      s3ForcePathStyle: Boolean(input.s3ForcePathStyle),
-      s3Folder: String(input.s3Folder ?? "").trim(),
-      s3SecretAccessKey: String(input.s3SecretAccessKey ?? "").trim(),
-    };
-    if (resolveMirrorBucket(env) && value.s3AccessHost) {
-      let mediaOrigin = "";
-      let siteOrigin = "";
-      try {
-        mediaOrigin = new URL(value.s3AccessHost).origin.toLowerCase();
-        siteOrigin = new URL(env.SITE_ORIGIN?.trim() || reqUrl).origin.toLowerCase();
-      } catch {
-        // Invalid URLs will be handled or normalized elsewhere
-      }
-      if (mediaOrigin && siteOrigin && mediaOrigin === siteOrigin) {
-        throw AppError.raw(
-          "VALIDATION_ERROR",
-          400,
-          "Media public host (s3AccessHost) must use a separate origin from the static mirror site origin",
-        );
-      }
-    }
-    return value;
-  },
-  afterWrite({ env }) {
-    invalidateMetaSettingCaches((env as unknown as RinEnv).DB);
-  },
-});
 
 export const mediaServerPlugin = defineServerPlugin({
   id: "media",
@@ -88,6 +28,10 @@ export const mediaServerPlugin = defineServerPlugin({
   migrations: MEDIA_MIGRATIONS,
   inject: { required: ["router"], optional: ["queue", "mcp", "db"] },
   apply(ctx) {
+    setMediaEventEmitter(ctx.emit);
+    ctx.onDispose(() => {
+      setMediaEventEmitter(null);
+    });
     const router = ctx.require("router");
     ctx.onDispose(
       router.lazy("/v1/admin/media", () =>
@@ -188,17 +132,13 @@ export const mediaServerPlugin = defineServerPlugin({
               : undefined;
           const batchSize = Number(data.batchSize);
           const rawStage = typeof data.stage === "string" ? data.stage : "light";
-          const stage =
-            rawStage === "moments" || rawStage === "comments" || rawStage === "entries"
-              ? rawStage
-              : "light";
           const { runMediaRefsBackfillChunk } = await import("./lib/media-usage-backfill.ts");
           await runMediaRefsBackfillChunk(
             qCtx.db as unknown as D1Database,
             qCtx.env as unknown as RinEnv,
             Number.isFinite(offset) ? offset : 0,
             Number.isFinite(batchSize) && batchSize > 0 ? batchSize : 10,
-            stage,
+            rawStage,
             afterId,
           );
         }),
@@ -240,6 +180,7 @@ export const mediaServerPlugin = defineServerPlugin({
     ctx.on("public:entry-contributors", (list) => [...list, mediaEntryBatchContributor]);
 
     ctx.on("admin:settings-sections", (sections) => [...sections, storageSettingsSection]);
+    ctx.on("settings:updated", handleMediaSettingsUpdated);
 
     ctx.on(
       "media:sync-references" as never,
