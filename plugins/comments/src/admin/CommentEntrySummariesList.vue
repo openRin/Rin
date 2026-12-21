@@ -47,10 +47,10 @@ const activeTimeZone = computed(() => resolveBrowserTimeZone(props.timezone));
               <span class="rin-text" data-size="sm" data-weight="semibold" data-truncate="true">
                 {{ entry.entryTitle }}
               </span>
-              <RinBadge tone="muted">
+              <span class="rin-text" data-size="xs" data-tone="muted" style="font-variant-numeric: tabular-nums;">
                 {{ t("adminComments.commentsCount", { count: entry.totalCount }) }}
-              </RinBadge>
-              <RinBadge v-if="entry.pendingCount > 0" tone="warning">
+              </span>
+              <RinBadge v-if="entry.pendingCount > 0" variant="counter" tone="warning">
                 {{ t("adminComments.pendingCount", { count: entry.pendingCount }) }}
               </RinBadge>
             </RinRow>

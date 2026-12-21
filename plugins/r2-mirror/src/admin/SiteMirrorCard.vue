@@ -32,7 +32,7 @@ const percent = computed(() =>
     :gap="3"
   >
     <template #badges>
-      <RinBadge tone="success">
+      <RinBadge variant="dot" tone="success">
         {{ t("adminSettings.mirrorSyncedPages", { count: props.status.pageCount }) }}
       </RinBadge>
     </template>

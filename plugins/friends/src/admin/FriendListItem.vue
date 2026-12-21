@@ -153,8 +153,9 @@ const healthLabel = (health: FriendDTO["healthStatus"]) =>
           :title="props.friend.description || props.friend.siteUrl"
         >{{ props.friend.description || props.friend.siteUrl }}</span>
 
-        <RinRow :gap="1" align="center" wrap class="rin-friend-badges">
+        <RinRow :gap="2" align="center" wrap class="rin-friend-badges">
           <RinBadge
+            variant="dot"
             :tone="
               props.friend.status === 'approved'
                 ? 'success'
@@ -165,7 +166,11 @@ const healthLabel = (health: FriendDTO["healthStatus"]) =>
           >
             {{ statusLabel(props.friend.status) }}
           </RinBadge>
-          <RinBadge :tone="props.friend.healthStatus === 'healthy' ? 'success' : 'muted'">
+          <RinBadge
+            v-if="props.friend.healthStatus && props.friend.healthStatus !== 'healthy'"
+            variant="dot"
+            :tone="props.friend.healthStatus === 'unknown' ? 'muted' : 'warning'"
+          >
             {{ healthLabel(props.friend.healthStatus) }}
           </RinBadge>
         </RinRow>

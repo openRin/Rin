@@ -66,7 +66,9 @@ const entryPublicHref = computed(() =>
             <span class="rin-text" data-weight="semibold">{{ comment.authorName }}</span>
             <span v-if="comment.guestEmail" class="rin-text" data-tone="muted">({{ comment.guestEmail }})</span>
             <RinBadge
-              :tone="comment.status === 'approved' ? 'success' : comment.status === 'pending' ? 'warning' : 'muted'"
+              v-if="comment.status !== 'approved'"
+              variant="dot"
+              :tone="comment.status === 'pending' ? 'warning' : 'muted'"
             >
               {{ statusLabel(comment.status) }}
             </RinBadge>

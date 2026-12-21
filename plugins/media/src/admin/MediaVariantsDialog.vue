@@ -2,8 +2,8 @@
 import { copyWithToast, useAdminI18n } from "@openrin/admin-runtime";
 import type { MediaAssetDTO } from "@openrin/contracts";
 import {
-  RinBadge,
   RinButton,
+  RinCode,
   RinColumn,
   RinDialog,
   RinEmptyState,
@@ -58,7 +58,9 @@ function openExternal(url: string) {
     <RinColumn v-if="props.asset" :gap="4">
       <RinRow :gap="2" align="center" justify="between" wrap>
         <RinRow :gap="2" align="center" wrap>
-          <RinBadge tone="muted">{{ t("adminMedia.originalLabel") }}</RinBadge>
+          <span class="rin-text" data-size="xs" data-weight="semibold" data-tone="muted">
+            {{ t("adminMedia.originalLabel") }}
+          </span>
           <span v-if="props.asset.width && props.asset.height" class="rin-text" data-size="xs">
             {{ props.asset.width }} × {{ props.asset.height }}
           </span>
@@ -103,13 +105,19 @@ function openExternal(url: string) {
           />
           <RinColumn :gap="1" style="flex: 1 1 0%; min-width: 0;">
             <RinRow :gap="2" align="center" wrap>
-              <RinBadge tone="accent">{{ v.preset.toUpperCase() }}</RinBadge>
+              <RinCode :code="v.preset.toUpperCase()" variant="chip" />
               <span class="rin-text" data-size="sm" data-weight="medium">
                 {{ v.width }} × {{ v.height }}
               </span>
-              <RinBadge v-if="formatSavings(v.sizeBytes)" tone="success">
+              <span
+                v-if="formatSavings(v.sizeBytes)"
+                class="rin-text"
+                data-size="xs"
+                data-weight="medium"
+                style="color: color-mix(in srgb, var(--rin-success) 75%, var(--rin-text)); font-variant-numeric: tabular-nums;"
+              >
                 {{ formatSavings(v.sizeBytes) }}
-              </RinBadge>
+              </span>
             </RinRow>
             <span class="rin-text" data-size="xs" data-tone="muted">
               {{ v.mimeType }} · {{ formatBytes(v.sizeBytes) }}

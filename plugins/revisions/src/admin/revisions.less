@@ -81,6 +81,21 @@
   color: var(--rin-text-muted);
 }
 
+.rev-diff-stat {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+
+  &.is-added {
+    color: color-mix(in srgb, var(--rin-success) 75%, var(--rin-text));
+  }
+
+  &.is-removed {
+    color: color-mix(in srgb, var(--rin-danger) 78%, var(--rin-text));
+  }
+}
+
 .rev-detail-pane {
   display: flex;
   flex-direction: column;

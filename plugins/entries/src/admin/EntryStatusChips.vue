@@ -38,7 +38,11 @@ const visibilityMeta = computed(() => {
     <component :is="statusMeta.icon" :size="13" class="entry-status-chip-icon" />
     <span>{{ props.statusLabel }}</span>
   </span>
-  <span class="entry-status-chip" :data-tone="visibilityMeta.tone">
+  <span
+    v-if="props.status === 'published' && !props.listed"
+    class="entry-status-chip"
+    :data-tone="visibilityMeta.tone"
+  >
     <component :is="visibilityMeta.icon" :size="13" class="entry-status-chip-icon" />
     <span>{{ props.visibilityLabel }}</span>
   </span>

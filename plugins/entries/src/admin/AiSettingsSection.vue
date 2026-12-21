@@ -43,14 +43,14 @@ watch(
     :description="ai.workersAiBound ? t('adminSettings.workersAiBoundHint') : t('adminSettings.workersAiHint')"
   >
     <template #badges>
-      <RinBadge :tone="ai.workersAiBound ? 'success' : 'muted'">
+      <RinBadge variant="dot" :tone="ai.workersAiBound ? 'success' : 'muted'">
         {{
           ai.workersAiBound
             ? t("adminSettings.workersAiBound", { name: ai.workersAiBindingName ?? "AI" })
             : t("adminSettings.workersAiNotBound")
         }}
       </RinBadge>
-      <RinBadge v-if="ai.hasApiKey" tone="success">
+      <RinBadge v-if="ai.hasApiKey" variant="dot" tone="success">
         {{ t("adminSettings.secretSet") }}
       </RinBadge>
     </template>

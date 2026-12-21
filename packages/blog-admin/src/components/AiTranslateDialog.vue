@@ -73,7 +73,9 @@ const {
         <span class="rin-text" data-size="xs" data-tone="muted">
           {{ t("adminEditor.translateSourceLabel") }}
         </span>
-        <RinBadge tone="default">{{ LOCALE_LABELS[sourceLocale] }}</RinBadge>
+        <span class="rin-text" data-size="xs" data-weight="semibold">
+          {{ LOCALE_LABELS[sourceLocale] }}
+        </span>
       </RinRow>
 
       <RinColumn :gap="2">
@@ -84,7 +86,7 @@ const {
           :disabled-locales="running ? candidateLocales : []"
         >
           <template #badge="{ locale }">
-            <RinBadge :tone="hasTargetContent(locale) ? 'warning' : 'muted'">
+            <RinBadge variant="dot" :tone="hasTargetContent(locale) ? 'warning' : 'muted'">
               {{
                 hasTargetContent(locale)
                   ? t("adminEditor.translateTagExisting")
