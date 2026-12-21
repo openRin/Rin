@@ -11,7 +11,7 @@ export const analyticsInsightsServerPlugin = defineServerPlugin({
   name: "Analytics Insights",
   description: "Time-series stacked charts for visits and comments with tiered auto-compaction",
   defaultEnabled: true,
-  ownedTables: ["analytics_buckets"],
+  ownedTables: ["analytics_buckets", "analytics_events", "analytics_dict", "analytics_rollups"],
   migrations: ANALYTICS_INSIGHTS_MIGRATIONS,
   inject: { required: ["router", "cron"], optional: ["analytics"] },
   apply(ctx) {

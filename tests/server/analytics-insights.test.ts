@@ -27,6 +27,8 @@ function setupDb() {
     "../../migrations/0001_moment_translations.sql",
     "../../migrations/0002_entry_translation_order.sql",
     "../../migrations/0003_analytics_timeseries.sql",
+    "../../migrations/0006_plugin_storage.sql",
+    "../../migrations/0016_analytics_compact_storage.sql",
   ]) {
     sqlite.exec(readFileSync(resolve(import.meta.dir, file), "utf8"));
   }
@@ -166,9 +168,44 @@ describe("analytics-insights recording, compaction, and queries", () => {
       .run(TIER.DAILY_1D, DIMENSION.TOTAL, expired1dTs, METRIC.VISIT, "all", 99);
 
     const first = await compactAnalyticsBuckets(d1, { nowSec });
-    expect(first.rolled5mTo1h).toBeGreaterThan(0);
-    expect(first.prunedExpired).toBe(1);
     expect(first.foldedTailRows).toBeGreaterThan(0);
+
+    // Advance time so existing tier-0/tier-1 rollup rows roll up 5m -> 1h -> 1d and expire
+    const after72h = await compactAnalyticsBuckets(d1, { nowSec: nowSec + 72 * 3600 });
+    expect(after72h.rolled5mTo1h).toBe(1);
+    const after40d = await compactAnalyticsBuckets(d1, { nowSec: nowSec + 40 * 86400 });
+    expect(after40d.rolled1hTo1d).toBeGreaterThan(0);
+    const after400d = await compactAnalyticsBuckets(d1, { nowSec: nowSec + 400 * 86400 });
+    expect(after400d.prunedExpired).toBeGreaterThan(0);
+
+    // Re-seed fresh scenario for idempotency & query assertions
+    sqlite.exec(
+      "DELETE FROM analytics_rollups; DELETE FROM analytics_dict; DELETE FROM analytics_events; DELETE FROM site_settings WHERE key = 'analytics.insights.state';",
+    );
+    for (let i = 1; i <= 45; i++) {
+      await recordAnalyticsEvent(d1, {
+        metric: METRIC.VISIT,
+        pagePath: "/",
+        ip: `192.0.2.${i}`,
+        region: "US",
+        nowSec: nowSec - 300,
+      });
+    }
+    await recordAnalyticsEvent(d1, {
+      metric: METRIC.VISIT,
+      pagePath: "/archive",
+      ip: "203.0.113.88",
+      region: "JP",
+      nowSec: old5mTs,
+    });
+    await recordAnalyticsEvent(d1, {
+      metric: METRIC.VISIT,
+      pagePath: "/friends",
+      ip: "203.0.113.89",
+      region: "SG",
+      nowSec: old1hTs,
+    });
+    await compactAnalyticsBuckets(d1, { nowSec });
 
     // Second run must be completely idempotent (zero double counting)
     const second = await compactAnalyticsBuckets(d1, { nowSec });
@@ -185,12 +222,10 @@ describe("analytics-insights recording, compaction, and queries", () => {
     });
     expect(recentIp.visits.total).toBe(45);
     expect(recentIp.visits.series.some((s) => s.id === "__other__" && s.total === 21)).toBe(true);
-    const dbOther = sqlite
-      .prepare(
-        "SELECT count FROM analytics_buckets WHERE tier = ? AND dimension = ? AND dim_key = '__other__'",
-      )
-      .get(TIER.FINE_5M, DIMENSION.IP) as { count: number } | null;
-    expect(dbOther?.count).toBe(5);
+    const otherBucketRow = sqlite
+      .prepare("SELECT payload FROM analytics_rollups WHERE tier = ? LIMIT 1")
+      .get(TIER.FINE_5M) as { payload: Uint8Array } | null;
+    expect(otherBucketRow).not.toBeNull();
 
     const oldTotal = await queryAnalyticsTimeseries(d1, {
       startAt: old1hTs - 86400,
@@ -200,6 +235,202 @@ describe("analytics-insights recording, compaction, and queries", () => {
       nowSec,
     });
     expect(oldTotal.visits.total).toBe(47);
+  });
+
+  test("migrates legacy analytics_buckets rows with zero loss, keeps AUTOINCREMENT safe, and GCs orphan dict keys", async () => {
+    const { d1, sqlite } = setupDb();
+    const nowSec = 1_765_800_000;
+    const recentTs = Math.floor((nowSec - 600) / 300) * 300;
+    const expiredTs = Math.floor((nowSec - 400 * 86400) / 86400) * 86400;
+
+    // Seed legacy rows directly
+    sqlite
+      .prepare(
+        "INSERT INTO analytics_buckets (tier, dimension, bucket_ts, metric, dim_key, count) VALUES (?, ?, ?, ?, ?, ?)",
+      )
+      .run(TIER.FINE_5M, DIMENSION.TOTAL, recentTs, METRIC.VISIT, "all", 7);
+    sqlite
+      .prepare(
+        "INSERT INTO analytics_buckets (tier, dimension, bucket_ts, metric, dim_key, count) VALUES (?, ?, ?, ?, ?, ?)",
+      )
+      .run(TIER.FINE_5M, DIMENSION.PAGE, recentTs, METRIC.VISIT, "/legacy-page", 7);
+
+    // Seed an orphan dict entry and an expired event
+    sqlite
+      .prepare("INSERT INTO analytics_dict (dim, val) VALUES (?, ?)")
+      .run(DIMENSION.PAGE, "/orphan-page");
+    await recordAnalyticsEvent(d1, {
+      metric: METRIC.VISIT,
+      pagePath: "/expired-page",
+      ip: "198.51.100.77",
+      region: "US",
+      nowSec: expiredTs,
+    });
+
+    // Query before compaction sees both legacy and uncompacted event
+    const beforeCompact = await queryAnalyticsTimeseries(d1, {
+      startAt: nowSec - 3600,
+      endAt: nowSec + 300,
+      granularity: "5m",
+      groupBy: "page",
+      nowSec,
+    });
+    expect(beforeCompact.visits.total).toBe(7);
+
+    const compacted = await compactAnalyticsBuckets(d1, { nowSec });
+    expect(compacted.storage.legacyRows ?? 0).toBe(0);
+    expect(compacted.storage.totalRows).toBe(1);
+
+    // Legacy table drained completely
+    const legacyLeft = sqlite.prepare("SELECT COUNT(*) AS cnt FROM analytics_buckets").get() as {
+      cnt: number;
+    };
+    expect(legacyLeft.cnt).toBe(0);
+
+    // Orphan dict entry was GC'd while /legacy-page stays
+    const dictVals = (
+      sqlite.prepare("SELECT val FROM analytics_dict").all() as Array<{ val: string }>
+    ).map((r) => r.val);
+    expect(dictVals).toContain("/legacy-page");
+    expect(dictVals).not.toContain("/orphan-page");
+
+    // Delete all events and verify AUTOINCREMENT keeps ID monotonic (never resets to 1)
+    sqlite.exec("DELETE FROM analytics_events");
+    await recordAnalyticsEvent(d1, {
+      metric: METRIC.VISIT,
+      pagePath: "/after-prune",
+      ip: "203.0.113.55",
+      region: "JP",
+      nowSec,
+    });
+    const newEvent = sqlite
+      .prepare("SELECT id FROM analytics_events ORDER BY id DESC LIMIT 1")
+      .get() as { id: number };
+    expect(newEvent.id).toBeGreaterThan(1);
+
+    const afterNew = await queryAnalyticsTimeseries(d1, {
+      startAt: nowSec - 3600,
+      endAt: nowSec + 300,
+      granularity: "5m",
+      groupBy: "page",
+      nowSec,
+    });
+    expect(afterNew.visits.total).toBe(8);
+  });
+
+  test("skips concurrent compaction when active fenced lease lock is held", async () => {
+    const { d1, sqlite } = setupDb();
+    const nowSec = 1_765_800_000;
+    const futureExpiresAt = Date.now() + 30_000;
+    sqlite
+      .prepare(
+        "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES ('analytics.insights.compact_lock', ?, 0, ?)",
+      )
+      .run(
+        JSON.stringify({ token: "other-isolate", expiresAt: futureExpiresAt }),
+        new Date().toISOString(),
+      );
+
+    await recordAnalyticsEvent(d1, {
+      metric: METRIC.VISIT,
+      pagePath: "/locked",
+      ip: "203.0.113.1",
+      region: "US",
+      nowSec,
+    });
+
+    const skipped = await compactAnalyticsBuckets(d1, { nowSec });
+    expect(skipped.rolled5mTo1h).toBe(0);
+    const rollupCount = sqlite.prepare("SELECT COUNT(*) AS cnt FROM analytics_rollups").get() as {
+      cnt: number;
+    };
+    expect(rollupCount.cnt).toBe(0);
+
+    // Other isolate's lock must NOT be deleted when skipped
+    const lockRow = sqlite
+      .prepare("SELECT value_json FROM site_settings WHERE key = 'analytics.insights.compact_lock'")
+      .get() as { value_json: string } | null;
+    expect(lockRow?.value_json).toContain("other-isolate");
+  });
+
+  test("drains late writes to analytics_buckets after legacyMigrated=true and handles corrupt state JSON safely", async () => {
+    const { d1, sqlite } = setupDb();
+    const nowSec = 1_765_800_000;
+    const bucketTs = Math.floor((nowSec - 300) / 300) * 300;
+    sqlite
+      .prepare(
+        "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES ('analytics.insights.state', ?, 0, ?)",
+      )
+      .run(JSON.stringify({ legacyMigrated: true, compactedUpToId: 0 }), new Date().toISOString());
+
+    sqlite
+      .prepare(
+        "INSERT INTO analytics_buckets (tier, dimension, bucket_ts, metric, dim_key, count) VALUES (?, ?, ?, ?, ?, ?)",
+      )
+      .run(TIER.FINE_5M, DIMENSION.TOTAL, bucketTs, METRIC.VISIT, "all", 5);
+
+    const drained = await compactAnalyticsBuckets(d1, { nowSec });
+    expect(drained.storage.totalRows).toBe(1);
+    const legacyLeft = sqlite.prepare("SELECT COUNT(*) AS cnt FROM analytics_buckets").get() as {
+      cnt: number;
+    };
+    expect(legacyLeft.cnt).toBe(0);
+
+    sqlite
+      .prepare(
+        "UPDATE site_settings SET value_json = '{bad-json' WHERE key = 'analytics.insights.state'",
+      )
+      .run();
+    const ts = await queryAnalyticsTimeseries(d1, {
+      startAt: nowSec - 3600,
+      endAt: nowSec + 300,
+      granularity: "5m",
+      groupBy: "metric",
+      nowSec,
+    });
+    expect(ts.visits.total).toBe(5);
+    await expect(compactAnalyticsBuckets(d1, { nowSec })).rejects.toThrow();
+  });
+
+  test("aborts dict GC on undecodable payload and preserves legacy counts on pre-0016 DB", async () => {
+    const { d1, sqlite } = setupDb();
+    const { gcOrphanDictKeys } = await import(
+      "../../plugins/analytics-insights/src/core/compactor-dict.ts"
+    );
+    const { readBucketStorageStats } = await import(
+      "../../plugins/analytics-insights/src/core/compactor-stats.ts"
+    );
+
+    sqlite
+      .prepare("INSERT INTO analytics_dict (dim, val) VALUES (?, ?)")
+      .run(DIMENSION.PAGE, "/keep-me");
+    sqlite
+      .prepare(
+        "INSERT INTO analytics_rollups (tier, bucket_ts, visits, comments, payload) VALUES (?, ?, 1, 0, ?)",
+      )
+      .run(TIER.FINE_5M, 1_765_800_000, new Uint8Array([99, 1, 2]));
+    expect(await gcOrphanDictKeys(d1)).toBe(0);
+    const dictCount = sqlite.prepare("SELECT COUNT(*) AS cnt FROM analytics_dict").get() as {
+      cnt: number;
+    };
+    expect(dictCount.cnt).toBe(1);
+
+    const pre0016 = new Database(":memory:");
+    pre0016.exec(readFileSync(resolve(import.meta.dir, "../../migrations/0000_init.sql"), "utf8"));
+    pre0016.exec(
+      readFileSync(
+        resolve(import.meta.dir, "../../migrations/0003_analytics_timeseries.sql"),
+        "utf8",
+      ),
+    );
+    pre0016
+      .prepare(
+        "INSERT INTO analytics_buckets (tier, dimension, bucket_ts, metric, dim_key, count) VALUES (0, 0, 1765800000, 0, 'all', 3)",
+      )
+      .run();
+    const preStats = await readBucketStorageStats(createSqliteD1Mock(pre0016));
+    expect(preStats.totalRows).toBe(1);
+    expect(preStats.estimatedBytes).toBe(48);
   });
 
   test("gates public path beacons and admin routes when analytics-insights is disabled", async () => {

@@ -11,6 +11,8 @@ function createTestDb() {
   for (const file of [
     "../../../../migrations/0000_init.sql",
     "../../../../migrations/0003_analytics_timeseries.sql",
+    "../../../../migrations/0006_plugin_storage.sql",
+    "../../../../migrations/0016_analytics_compact_storage.sql",
   ]) {
     sqlite.exec(readFileSync(resolve(import.meta.dir, file), "utf8"));
   }
@@ -147,18 +149,22 @@ describe("analytics-insights D1 REAL float-division regression", () => {
         };
         return stmt;
       },
-      async batch() {
+      async batch(statements: D1PreparedStatement[]) {
+        void statements;
         return [
           {
             success: true,
             results: [
-              // Simulate un-floored/float slot_ts coming back from SQLite REAL division
-              { slot_ts: hourBase + 1800.4, metric: METRIC.VISIT, dim_key: "all", total: 3 },
-              { slot_ts: hourBase + 300.0, metric: METRIC.VISIT, dim_key: "all", total: 2 },
+              // Simulate un-floored/float bucket_ts coming back from SQLite
+              { bucket_ts: hourBase + 1800.4, visits: 3, comments: 0 },
+              { bucket_ts: hourBase + 300.0, visits: 2, comments: 0 },
             ],
           },
           { success: true, results: [] },
-          { success: true, results: [{ tier: 0, cnt: 2 }] },
+          {
+            success: true,
+            results: [{ value_json: JSON.stringify({ legacyMigrated: true }) }],
+          },
         ];
       },
     } as unknown as D1Database;

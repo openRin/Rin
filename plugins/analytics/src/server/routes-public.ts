@@ -155,7 +155,10 @@ async function runEntryVisitWrite(
     await db.batch([bucketStmt, entryStatsStmt]);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    if (!message.includes("no such table: analytics_buckets")) {
+    if (
+      !message.includes("no such table: analytics_events") &&
+      !message.includes("no such table: analytics_buckets")
+    ) {
       throw error;
     }
     await entryStatsStmt.run();
