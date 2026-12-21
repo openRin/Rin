@@ -1,8 +1,11 @@
 import "@openrin/blog-core/events";
 import { registerBlogPermissions } from "@openrin/blog-core/rbac";
 import type { ResourceRuntimeService } from "@openrin/edge-core/resources";
-import { type AdminSettingsSection, defineServerPlugin } from "@openrin/plugin-kernel/server";
-import type { TurnstileService } from "@openrin/plugin-turnstile/server";
+import {
+  type AdminSettingsSection,
+  defineServerPlugin,
+  type TurnstileService,
+} from "@openrin/plugin-kernel/server";
 import type { RinEnv } from "@openrin/server";
 import { registerMcpToolList } from "@openrin/server/mcp-helpers";
 import { registerFriendsServerErrors } from "./i18n/server-errors.ts";
@@ -78,7 +81,9 @@ export const friendsServerPlugin = defineServerPlugin({
       cron.register("friends:health", async ({ db, env }) => {
         const { checkAllFriendsHealth } = await import("./server/friends-health.ts");
         const selfHost = extractSelfHost(env?.SITE_ORIGIN);
-        await checkAllFriendsHealth(db as unknown as D1Database, { selfHost }).catch(() => {});
+        await checkAllFriendsHealth(db as unknown as D1Database, { selfHost }).catch((err) => {
+          console.warn("[friends] Health check failed:", err);
+        });
       }),
     );
 

@@ -37,14 +37,6 @@ describe("ensure-sdk automatic source-SDK fallback (#613)", () => {
       );
       expect(hasRequiredSdkExports(dir)).toBe(false);
 
-      const oauthOidcDir = join(dir, "node_modules/@openrin/plugin-oauth-oidc");
-      mkdirSync(oauthOidcDir, { recursive: true });
-      writeFileSync(
-        join(oauthOidcDir, "server.js"),
-        "export const oauthOidcServerPlugin = { id: 'oauth-oidc' };\n",
-      );
-      expect(hasRequiredSdkExports(dir)).toBe(false);
-
       const adminUiDir = join(dir, "node_modules/@openrin/admin-ui");
       mkdirSync(adminUiDir, { recursive: true });
       writeFileSync(

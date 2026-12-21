@@ -9,6 +9,9 @@ concurrency:
   group: deploy-rin-demo
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
   deploy:
     name: Deploy to Cloudflare Workers (rin-demo)

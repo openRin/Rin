@@ -92,7 +92,9 @@ export const mediaServerPlugin = defineServerPlugin({
               .bind(...chunk),
           ),
         )
-        .catch(() => {});
+        .catch((err) => {
+          console.warn("[media] Failed to delete media_references on entry delete:", err);
+        });
     });
 
     ctx.inject(["queue"], (qPluginCtx) => {
@@ -150,7 +152,7 @@ export const mediaServerPlugin = defineServerPlugin({
             qCtx.db as unknown as D1Database,
             qCtx.env as unknown as RinEnv,
             data as Record<string, unknown>,
-            { isFinalAttempt: qCtx.isFinalAttempt },
+            { isFinalAttempt: qCtx.isFinalAttempt, emit: ctx.emit },
           );
         }),
       );

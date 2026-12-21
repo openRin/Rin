@@ -140,7 +140,11 @@ export async function enqueuePublicCommentNotifications(
     }
   }
 
-  if (tasks.length > 0) await enqueueTaskBatch(env, tasks).catch(() => {});
+  if (tasks.length > 0) {
+    await enqueueTaskBatch(env, tasks).catch((err) => {
+      console.warn("[comments] Failed to enqueue comment notification tasks:", err);
+    });
+  }
 }
 
 export async function enqueueApprovedCommentNotifications(
@@ -221,5 +225,9 @@ export async function enqueueApprovedCommentNotifications(
     }
   }
 
-  if (tasks.length > 0) await enqueueTaskBatch(env, tasks).catch(() => {});
+  if (tasks.length > 0) {
+    await enqueueTaskBatch(env, tasks).catch((err) => {
+      console.warn("[comments] Failed to enqueue comment notification tasks:", err);
+    });
+  }
 }

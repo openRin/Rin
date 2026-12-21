@@ -6,7 +6,7 @@
 
 - **Workers Free Tier**：禁用 `waitUntil`，重任务入队 `TASK_QUEUE`（`max_batch_size: 1`）；只用 Workers 原生 API（`HTMLRewriter`、`CompressionStream("deflate-raw")`、`node:crypto`、`node:buffer`）。
 - **生命周期**：全部注册包裹在 `ctx.onDispose(...)` 中；协作服务写在 `optional` / `ctx.inject`；订阅事件必须在 `rin.plugin.json` 的 `serverCapabilities` 声明。
-- **输入与 HTML 安全**：JSON 请求体经 `validateJson` 校验；SQL 参数化（`@openrin/db`）；用户输入 HTML/SVG 经 `sanitizeRenderedHtml` 清洗；敏感配置使用 `type: "secret"`。
+- **输入与 HTML 安全**：JSON 请求体经 `validateJson` 校验；SQL 参数化（`@openrin/db`）；用户输入 HTML 经 `sanitizeRenderedHtml` 清洗、SVG 经 `sanitizeSvg` 清洗；敏感配置使用 `type: "secret"`。
 - **边缘缓存与 D1 陷阱**：
   - 不修改公开 SSR 页面的公开 `POST` 接口（如 `/entries/:slug/unlock`、`/analytics/visit`）**必须**调用 `setCacheScope(c, "none")` + `skipD1Bookmark(c)`。
   - D1 将 JS 数字绑定为 `REAL`，SQL 整数除法**必须**包裹 `CAST(... AS INTEGER)`。

@@ -12,10 +12,11 @@ The codebase is organized as a strict downward Acyclic DAG across six layers:
 | Layer 2 | `@openrin/edge-core` | D1 isolation & KV ownership, storage, queues, caching, declarative Admin resources, and `<cf-live>` fragments (see [Edge Core](./edge-kernel.md)) |
 | Layer 3 | `@openrin/core`, `theme-sdk`, `admin-runtime`, `admin-ui` (SDK); `@openrin/blog-core` (Rin) | Domain-agnostic core runtime & SDKs, plus blog D1 fast-readers, FTS/tag helpers, and table type augmentations |
 | Layer 4 | `@openrin/theme-classic`, `@openrin/server` | Default classic theme and empty-shell API runtime (themes never import D1 / `cloudflare:workers`) |
-| Layer 5 | 9 SDK platform plugins + 14 built-in blog plugins + standalone official/community plugins | Listed below; bundled statically via `rin.plugin.json` (`manifestVersion: 2`) and `RIN_PLUGINS` |
+| Layer 5 | 7 SDK platform plugins + 14 built-in blog plugins + standalone official/community plugins | Listed below; bundled statically via `rin.plugin.json` (`manifestVersion: 2`) and `RIN_PLUGINS` |
 | Layer 6 | `@openrin/web-host`, `@openrin/admin-app` | Driven by `rin.config.ts` & `@openrin/cli` into `.rin/generated/*`: edge `fetch`/`scheduled`/`queue`/`email` entrypoints and `/admin/` dynamic SPA |
 
-- **9 Platform Core Plugins (`openRin/sdk`)**: `admin-console`, `auth`, `turnstile`, `oauth-oidc`, `renderer-jsx`, `themes`, `notifications`, `modules`, `mcp`.
+- **7 Platform Core Plugins (`openRin/sdk`)**: `admin-console`, `auth`, `renderer-jsx`, `themes`, `notifications`, `modules`, `mcp`.
+- **Standalone Official Plugins (opt-in via `RIN_PLUGINS`)**: `openRin/plugin-oauth-oidc`, `openRin/plugin-turnstile`, `openRin/plugin-db-migrator`, etc.
 - **14 Built-in Blog Plugins (`openRin/Rin` `plugins/*`)**: `entries`, `media`, `tags`, `categories`, `revisions`, `comments`, `search`, `moments`, `friends`, `analytics`, `analytics-insights`, `ai-summary`, `importer`, `r2-mirror` (`entries` owns `/v1/entries` and blog SSR routes).
 - **5 Locked Core Plugins**: `admin-console`, `auth`, `entries`, `renderer-jsx`, `modules`.
 
@@ -25,7 +26,7 @@ flowchart TB
     L2["Layer 2: Edge Kernel (@openrin/edge-core)"]
     L3["Layer 3: Core & SDKs (@openrin/core, theme-sdk, admin-runtime, admin-ui, blog-core)"]
     L4["Layer 4: Themes & Server Shell (@openrin/theme-classic, @openrin/server)"]
-    L5["Layer 5: Plugins (9 SDK Platform + 14 Built-in Blog + Community/Official Plugins)"]
+    L5["Layer 5: Plugins (7 SDK Platform + 14 Built-in Blog + Community/Official Plugins)"]
     L6["Layer 6: Runtime Hosts (@openrin/web-host, @openrin/admin-app)"]
     L1 --> L2 --> L3 --> L4 --> L5 --> L6
 ```

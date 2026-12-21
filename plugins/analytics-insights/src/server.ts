@@ -30,7 +30,9 @@ export const analyticsInsightsServerPlugin = defineServerPlugin({
     ctx.onDispose(
       cron.register("analytics-insights:compact", async ({ db }) => {
         const { compactAnalyticsBuckets } = await import("./core/compactor.ts");
-        await compactAnalyticsBuckets(db as unknown as D1Database).catch(() => {});
+        await compactAnalyticsBuckets(db as unknown as D1Database).catch((err) => {
+          console.warn("[analytics-insights] Compaction failed:", err);
+        });
       }),
     );
 
@@ -46,7 +48,9 @@ export const analyticsInsightsServerPlugin = defineServerPlugin({
           entryId: payload.entryId,
         },
         payload.env as never,
-      ).catch(() => {});
+      ).catch((err) => {
+        console.warn("[analytics-insights] Failed to record comment event:", err);
+      });
     });
   },
 });

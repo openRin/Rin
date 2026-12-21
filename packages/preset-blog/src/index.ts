@@ -4,8 +4,6 @@ export const BLOG_PLUGINS = [
   "@openrin/theme-classic",
   "@openrin/plugin-admin-console",
   "@openrin/plugin-auth",
-  "@openrin/plugin-turnstile",
-  "@openrin/plugin-oauth-oidc",
   "@openrin/plugin-entries",
   "@openrin/plugin-media",
   "@openrin/plugin-renderer-jsx",

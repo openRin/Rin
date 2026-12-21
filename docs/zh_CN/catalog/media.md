@@ -5,7 +5,7 @@
 **插件 ID**：`media` · **默认启用**：是 · **后台入口**：媒体库 · **可选绑定**：`r2`、`images`、`TASK_QUEUE`
 
 - **R2 自动探测 + S3 兼容**：开箱自动识别 R2 绑定，也可在后台接入任意 S3 兼容对象存储。
-- **签名直传与安全清洗**：支持两阶段 Presign 直传（大文件不经 Worker 内存），SVG 上传自动经 `sanitizeRenderedHtml` 清洗。
+- **签名直传与安全清洗**：支持两阶段 Presign 直传（大文件不经 Worker 内存），SVG 上传自动经 `sanitizeSvg`（`@openrin/markdown/edge`）清洗。
 - **多规格压缩与 BlurHash 占位**：绑定 Cloudflare Images 时走 Queue 异步生成响应式变体；未绑定时支持浏览器端压缩与批量补全 BlurHash。
 - **全站实时引用保护**：自动追踪文章、动态、评论以及站点头像/图标、页脚、友链公告/头像的实时引用（`media-live-refs.ts`），防止误删在用资源。
 - **域名批量重写与孤立文件清理**：更换媒体域名后可一键入队全库重写，并扫描清理存储桶内未入库的孤立对象。

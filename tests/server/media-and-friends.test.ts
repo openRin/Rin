@@ -4,10 +4,83 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { FriendDTO } from "@openrin/blog-core/contracts";
 import type { AuthTokenResponse, MediaAssetDTO } from "@openrin/contracts";
-import { createApiApp, type RinEnv } from "@openrin/server";
+import { SETTING_KEYS } from "@openrin/core";
+import { defineServerPlugin, type StoredTurnstilePublic } from "@openrin/plugin-kernel/server";
+import { createApiApp, type RegisteredServerPluginEntry, type RinEnv } from "@openrin/server";
+import { AppError } from "@openrin/server/errors";
 import { createPublicMetaApp } from "@openrin/server/meta";
+import { safeJsonParse } from "@openrin/server/utils";
 import { createSqliteD1Mock } from "./d1-mock.ts";
 import { createMockTaskQueue, drainMockTaskQueue, TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";
+
+const mockTurnstilePlugin = defineServerPlugin({
+  id: "turnstile",
+  defaultEnabled: true,
+  apply(ctx) {
+    ctx.provide("turnstile", {
+      async verify() {},
+      async verifyWithConfig(
+        pub: StoredTurnstilePublic,
+        secret: string,
+        token: string | undefined,
+      ) {
+        if (pub.enabled && pub.siteKey.trim() && secret.trim() && !token?.trim()) {
+          throw new AppError("VALIDATION_ERROR", 400, "turnstile.required");
+        }
+      },
+    });
+    ctx.on("admin:settings-sections", (sections) => [
+      ...sections,
+      {
+        id: "turnstile",
+        read({ byKey }) {
+          const pub = safeJsonParse<StoredTurnstilePublic>(
+            byKey.get(SETTING_KEYS.TURNSTILE_PUBLIC),
+            { enabled: false, siteKey: "" },
+          );
+          const secret = safeJsonParse<string>(byKey.get(SETTING_KEYS.TURNSTILE_SECRET), "");
+          return {
+            enabled: Boolean(pub.enabled),
+            siteKey: pub.siteKey ?? "",
+            hasSecretKey: Boolean(secret),
+          };
+        },
+        write({ input, updates }) {
+          updates.push({
+            key: SETTING_KEYS.TURNSTILE_PUBLIC,
+            value: {
+              enabled: Boolean(input.enabled),
+              siteKey: String(input.siteKey ?? "").trim(),
+            },
+            isPublic: true,
+          });
+          const nextSecret = String(input.secretKey ?? "").trim();
+          if (nextSecret) {
+            updates.push({
+              key: SETTING_KEYS.TURNSTILE_SECRET,
+              value: nextSecret,
+              isPublic: false,
+            });
+          }
+        },
+      },
+    ]);
+  },
+});
+
+const TEST_TURNSTILE_ENTRY: RegisteredServerPluginEntry = {
+  id: "turnstile",
+  defaultEnabled: true,
+  manifest: {
+    id: "turnstile",
+    name: "Turnstile",
+    description: "Mock Turnstile",
+    defaultEnabled: true,
+    slots: [],
+    community: false,
+  },
+  load: () => mockTurnstilePlugin,
+};
 
 function createMemoryR2() {
   const store = new Map<string, { body: Uint8Array; contentType?: string }>();
@@ -83,7 +156,7 @@ async function setupEnv() {
     blobs: r2.bucket,
     TASK_QUEUE: mockQueue.binding,
   } as RinEnv;
-  const api = createApiApp({ plugins: TEST_BUILTIN_PLUGINS });
+  const api = createApiApp({ plugins: [...TEST_BUILTIN_PLUGINS, TEST_TURNSTILE_ENTRY] });
   const req = async (path: string, init?: RequestInit) => {
     const res = await api.fetch(new Request(`https://rin.example${path}`, init), env);
     if (mockQueue.messages.length > 0) {

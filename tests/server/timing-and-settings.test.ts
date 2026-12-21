@@ -295,21 +295,6 @@ describe("Server-Timing headers and admin settings D1 RTT optimization", () => {
           },
           corsOrigins: ["https://admin.example.com"],
           sections: {
-            oauthOidc: {
-              providers: [
-                {
-                  id: "github",
-                  preset: "github",
-                  name: "GitHub",
-                  enabled: true,
-                  clientId: "gh_id_2",
-                  clientSecret: "",
-                  authorizationUrl: "https://github.com/login/oauth/authorize",
-                  tokenUrl: "https://github.com/login/oauth/access_token",
-                  userinfoUrl: "https://api.github.com/user",
-                },
-              ],
-            },
             storage: {
               s3Endpoint: "https://s3.example.com",
               s3Bucket: "rin",
@@ -347,12 +332,6 @@ describe("Server-Timing headers and admin settings D1 RTT optimization", () => {
     expect(timing).toContain("settings_write;dur=");
     expect(timing).toContain("handler;dur=");
     expect(timing).toContain("total;dur=");
-
-    const oidc = sqlite
-      .prepare("SELECT value_json FROM site_settings WHERE key = 'oauth.oidc.providers'")
-      .get() as { value_json: string };
-    expect(JSON.parse(oidc.value_json).providers[0].clientId).toBe("gh_id_2");
-    expect(JSON.parse(oidc.value_json).providers[0].clientSecret).toBe("gh_secret_keep");
 
     const s3 = sqlite
       .prepare("SELECT value_json FROM site_settings WHERE key = 'storage.s3'")

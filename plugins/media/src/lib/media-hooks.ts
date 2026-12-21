@@ -58,6 +58,8 @@ export async function collectMediaRefContributors(
   const emit = emitOverride ?? activeEmitter;
   if (emit) {
     await emit.serial("media:collect-live-refs", payload);
+  } else {
+    console.warn("[media] No event emitter active; plugin media:collect-live-refs hooks skipped.");
   }
   return {
     liveContributors: payload.liveContributors,
@@ -80,6 +82,8 @@ export async function collectMediaRewriteContributors(
   const emit = emitOverride ?? activeEmitter;
   if (emit) {
     await emit.serial("media:rewrite-urls", payload);
+  } else {
+    console.warn("[media] No event emitter active; plugin media:rewrite-urls hooks skipped.");
   }
   return {
     lightContributors: payload.lightContributors,

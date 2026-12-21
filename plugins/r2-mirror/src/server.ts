@@ -11,6 +11,9 @@ import { invalidateMetaSettingCaches } from "@openrin/server/meta";
 import { createJsonSettingsSection } from "@openrin/server/settings";
 import type { MirrorSyncHandler } from "./server/types.ts";
 
+// Note: r2-mirror's plugin manifest declares `affectsPublicSite: false` because it is an
+// optional infra/mirror module (disabling it falls back to live SSR). Changing its cache header
+// settings below directly alters public Cache-Control responses, so this section sets true.
 export const r2CacheSettingsSection = createJsonSettingsSection<R2CacheConfig>({
   id: "r2Cache",
   key: SETTING_KEYS.R2_CACHE_CONFIG,

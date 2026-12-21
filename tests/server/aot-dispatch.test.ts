@@ -60,12 +60,12 @@ async function setupAotApp() {
 }
 
 describe("AOT Compile-Time Dispatch & On-Demand Plugin Activation", () => {
-  test("GET /v1/comments activates comments and turnstile plugins", async () => {
+  test("GET /v1/comments activates comments plugin", async () => {
     const { app, env, host } = await setupAotApp();
     const res = await app.fetch(new Request("http://localhost/v1/comments?entryId=1"), env);
     expect(res.status).toBe(200);
     const active = host.kernel.listFibers().map((f) => f.id);
-    expect(active).toEqual(["comments", "turnstile"]);
+    expect(active).toEqual(["comments"]);
   });
 
   test("GET /v1/entries activates only tags via event hook", async () => {
@@ -95,8 +95,8 @@ describe("AOT Compile-Time Dispatch & On-Demand Plugin Activation", () => {
       "Content-Type": "application/json",
     };
 
-    // Only auth (+ its OAuth provider plugin) should be mounted so far
-    expect(host.kernel.listFibers().map((f) => f.id)).toEqual(["auth", "oauth-oidc"]);
+    // Only auth should be mounted so far
+    expect(host.kernel.listFibers().map((f) => f.id)).toEqual(["auth"]);
 
     const list1 = await app.fetch(
       new Request("http://localhost/mcp", {
