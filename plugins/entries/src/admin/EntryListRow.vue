@@ -56,14 +56,18 @@ const { t } = useAdminI18n();
           <RouterLink :to="`/entries/${item.id}`" class="rin-text" data-size="sm" data-weight="semibold">
             {{ item.translations[0]?.title || item.slug }}
           </RouterLink>
-          <RinBadge :tone="getStatusBadgeTone(item.status)">
+          <RinBadge variant="dot" :tone="getStatusBadgeTone(item.status)">
             {{ t(getStatusLabelKey(item.status)) }}
           </RinBadge>
-          <RinBadge :tone="getVisibilityBadgeTone(item.status, item.listed)">
+          <RinBadge
+            v-if="item.status === 'published' && !item.listed"
+            :tone="getVisibilityBadgeTone(item.status, item.listed)"
+            :dot="false"
+          >
             {{ t(getVisibilityLabelKey(item.status, item.listed)) }}
           </RinBadge>
           <RinBadge v-if="item.pinned" tone="accent">{{ t("adminEntries.pinned") }}</RinBadge>
-          <RinBadge v-if="item.hasPassword" tone="warning">
+          <RinBadge v-if="item.hasPassword" tone="warning" :dot="false">
             <Lock :size="11" />
             <span>{{ t("adminEntries.protected") }}</span>
           </RinBadge>
@@ -72,14 +76,10 @@ const { t } = useAdminI18n();
           <code>/{{ item.type === "post" ? "post/" : "" }}{{ item.slug }}</code>
           <span>·</span>
           <span>{{ item.authorName }}</span>
-          <span>·</span>
-          <RinBadge
-            v-for="tr in item.translations"
-            :key="tr.locale"
-            tone="default"
-          >
-            {{ LOCALE_LABELS[tr.locale] }}
-          </RinBadge>
+          <template v-if="item.translations.length > 0">
+            <span>·</span>
+            <span>{{ item.translations.map((tr) => LOCALE_LABELS[tr.locale]).join(" · ") }}</span>
+          </template>
         </RinRow>
       </RinColumn>
     </RinRow>

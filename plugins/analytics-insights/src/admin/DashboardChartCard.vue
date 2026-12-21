@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useAdminI18n } from "@openrin/admin-runtime";
-import { RinBadge, RinButton, RinCard, RinColumn, RinRow } from "@openrin/ui";
+import { RinButton, RinCard, RinColumn, RinRow } from "@openrin/ui";
 import { computed, ref, watch } from "vue";
 import {
   buildInitialHiddenSeries,
@@ -70,7 +70,7 @@ const { theme, tooltip, tooltipPos, handlePointer, clearHover } = useCanvasChart
         </RinColumn>
 
         <RinRow :gap="2" align="center">
-          <RinBadge tone="muted">{{ bucketLabel }}</RinBadge>
+          <span class="rin-text" data-size="xs" data-tone="muted">{{ bucketLabel }}</span>
           <RinButton
             v-if="canUseLog"
             variant="ghost"

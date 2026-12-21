@@ -79,10 +79,10 @@ const {
           <h2 class="rin-text" data-size="sm" data-weight="semibold" data-truncate="true" style="margin: 0;">
             {{ activeEntryTitle }}
           </h2>
-          <RinBadge v-if="activeEntrySummary" tone="muted">
+          <span v-if="activeEntrySummary" class="rin-text" data-size="xs" data-tone="muted" style="font-variant-numeric: tabular-nums;">
             {{ t("adminComments.commentsCount", { count: activeEntrySummary.totalCount }) }}
-          </RinBadge>
-          <RinBadge v-if="activeEntrySummary && activeEntrySummary.pendingCount > 0" tone="warning">
+          </span>
+          <RinBadge v-if="activeEntrySummary && activeEntrySummary.pendingCount > 0" variant="counter" tone="warning">
             {{ t("adminComments.pendingCount", { count: activeEntrySummary.pendingCount }) }}
           </RinBadge>
         </RinRow>

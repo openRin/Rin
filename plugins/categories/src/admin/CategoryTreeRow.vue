@@ -2,7 +2,6 @@
 import { useAdminI18n } from "@openrin/admin-runtime";
 import type { CategoryDTO } from "@openrin/blog-core/contracts";
 import {
-  RinBadge,
   RinButton,
   RinCard,
   RinColumn,
@@ -82,9 +81,9 @@ const menuItems = computed<RinDropdownMenuItem[]>(() => [
         </RinRow>
 
         <RinRow :gap="2" align="center" class="rin-category-actions">
-          <RinBadge tone="muted">
+          <span class="rin-text" data-size="xs" data-tone="muted" style="font-variant-numeric: tabular-nums; white-space: nowrap;">
             {{ t("adminCategories.postCount", { count: props.category.postCount }) }}
-          </RinBadge>
+          </span>
           <RinButton
             type="button"
             variant="ghost"

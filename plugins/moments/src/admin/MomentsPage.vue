@@ -4,7 +4,6 @@ import { AdminBatchBar, AdminBatchControls, AdminListState } from "@openrin/admi
 import { useProsePreview } from "@openrin/blog-admin";
 import { LOCALE_LABELS } from "@openrin/contracts";
 import {
-  RinBadge,
   RinButton,
   RinCard,
   RinCheckbox,
@@ -95,10 +94,9 @@ watch(items, () => runProseEnhancements(), { flush: "post", immediate: true });
             />
             <RinColumn :gap="2" style="min-width: 0; flex: 1 1 0%;">
               <RinRow :gap="2" align="center" wrap class="rin-text" data-size="xs" data-tone="muted">
-                <span>{{ m.authorName }} · {{ formatDateTimeInTz(m.createdAt, siteTimeZone) }}</span>
-                <RinBadge v-for="loc in getMomentLocales(m)" :key="loc" tone="muted">
-                  {{ LOCALE_LABELS[loc] }}
-                </RinBadge>
+                <span>
+                  {{ m.authorName }} · {{ formatDateTimeInTz(m.createdAt, siteTimeZone) }}<template v-if="getMomentLocales(m).length > 0"> · {{ getMomentLocales(m).map((loc) => LOCALE_LABELS[loc]).join(" · ") }}</template>
+                </span>
               </RinRow>
               <div
                 class="rin-prose admin-moment-prose"

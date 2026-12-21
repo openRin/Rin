@@ -60,7 +60,7 @@ const {
       <RinRow align="center" justify="between" :gap="3" wrap>
         <RinRow align="center" :gap="2">
           <RinBadge tone="accent">{{ localeLabel }}</RinBadge>
-          <RinBadge v-if="!loadingList" tone="muted">
+          <RinBadge v-if="!loadingList" variant="counter" tone="muted">
             {{ t("revisions.countBadge", { count: items.length }) }}
           </RinBadge>
         </RinRow>
@@ -121,7 +121,7 @@ const {
                 <Clock :size="12" />
                 <span class="rev-item-time">{{ formatTimestamp(item.createdAt) }}</span>
               </RinRow>
-              <RinBadge :tone="reasonTone(item.reason)">{{ reasonLabel(item.reason) }}</RinBadge>
+              <RinBadge :tone="reasonTone(item.reason)" :dot="false">{{ reasonLabel(item.reason) }}</RinBadge>
             </RinRow>
             <span class="rev-item-title">{{ item.title || t("revisions.untitled") }}</span>
             <RinRow align="center" justify="between" :gap="2">
@@ -177,12 +177,12 @@ const {
             <template v-else-if="contentDiff">
               <RinRow align="center" justify="between" :gap="2" wrap>
                 <RinRow align="center" :gap="2">
-                  <RinBadge tone="success">
+                  <span class="rev-diff-stat is-added">
                     {{ t("revisions.diffStatsAdded", { count: contentDiff.added }) }}
-                  </RinBadge>
-                  <RinBadge tone="danger">
+                  </span>
+                  <span class="rev-diff-stat is-removed">
                     {{ t("revisions.diffStatsRemoved", { count: contentDiff.removed }) }}
-                  </RinBadge>
+                  </span>
                 </RinRow>
                 <span v-if="contentDiff.truncated" class="rev-item-meta">
                   {{ t("revisions.truncatedNotice") }}
