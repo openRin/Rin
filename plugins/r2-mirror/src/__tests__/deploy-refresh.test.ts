@@ -391,4 +391,37 @@ describe("POST /v1/mirror/deploy-refresh", () => {
     expect(shortRes.status).toBe(401);
     expect(queued).toHaveLength(0);
   });
+
+  test("triggerDeployMirrorRefreshIfNeeded attaches AbortSignal.timeout to all outbound fetches", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "rin-deploy-refresh-timeout-"));
+    try {
+      mkdirSync(join(dir, "assets"), { recursive: true });
+      writeFileSync(join(dir, "assets", "app.js"), "console.log(1);");
+      const seenSignals: Array<AbortSignal | undefined> = [];
+      const res = await triggerDeployMirrorRefreshIfNeeded({
+        clientDistDir: dir,
+        bucketName: "rin-site",
+        primaryDomain: "blog.example.com",
+        accountId: "acc",
+        apiToken: "tok",
+        retryDelaysMs: [],
+        fetchImpl: (async (url, init) => {
+          seenSignals.push(init?.signal ?? undefined);
+          const u = decodeURIComponent(String(url));
+          if (u.endsWith(`/objects/${MANIFEST_KEY}`)) {
+            return new Response(JSON.stringify({ keys: ["index.html"] }), { status: 200 });
+          }
+          if (u.endsWith(`/objects/${ASSETS_HASH_KEY}`)) {
+            return new Response(JSON.stringify({ hash: "old" }), { status: 200 });
+          }
+          return new Response("{}", { status: 200 });
+        }) as typeof fetch,
+      });
+      expect(res.action).toBe("refreshed");
+      expect(seenSignals.length).toBeGreaterThanOrEqual(4);
+      expect(seenSignals.every((s) => s instanceof AbortSignal)).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

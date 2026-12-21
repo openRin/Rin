@@ -311,7 +311,7 @@ describe("entries data integrity and incremental skip regressions", () => {
     } as unknown as RinEnv;
 
     const res = await translateEntryToLocale(spy.d1, 1, "zh-CN", { env: aiEnv });
-    expect(res).toEqual({ ok: true, skipped: false });
+    expect(res).toEqual({ ok: true, skipped: false, published: true });
 
     const trRows = sqlite
       .prepare("SELECT id, locale FROM entry_translations WHERE entry_id = 1 ORDER BY id ASC")
@@ -430,6 +430,38 @@ describe("entries data integrity and incremental skip regressions", () => {
     });
     expect(((await bulkPin.json()) as { affectedCount: number }).affectedCount).toBe(0);
 
+    // Bulk pin/unpin/delete on draft entry -> skips cache_epoch bump & emits scope none
+    const draft2Res = await req("/v1/admin/entries", {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        slug: "draft-bulk-scope",
+        type: "post",
+        status: "draft",
+        translations: [{ locale: "en", title: "D2", summary: "", contentMd: "" }],
+      }),
+    });
+    const draft2 = (await draft2Res.json()) as { id: number };
+    const bulkDraftPin = await req("/v1/admin/entries/batch", {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ ids: [draft2.id], action: "pin" }),
+    });
+    expect(bulkDraftPin.status).toBe(200);
+    expect(bulkDraftPin.headers.get("X-Rin-Cache-Scope")).toBe("none");
+    expect(((await bulkDraftPin.json()) as { cacheEpoch: number }).cacheEpoch).toBe(0);
+    expect(readCacheEpoch()).toBe(epochStart);
+
+    const bulkDraftDel = await req("/v1/admin/entries/batch", {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ ids: [draft2.id], action: "delete" }),
+    });
+    expect(bulkDraftDel.status).toBe(200);
+    expect(bulkDraftDel.headers.get("X-Rin-Cache-Scope")).toBe("none");
+    expect(((await bulkDraftDel.json()) as { cacheEpoch: number }).cacheEpoch).toBe(0);
+    expect(readCacheEpoch()).toBe(epochStart);
+
     // Draft delete -> no epoch bump
     const delRes = await req(`/v1/admin/entries/${draft.id}`, {
       method: "DELETE",
@@ -437,6 +469,31 @@ describe("entries data integrity and incremental skip regressions", () => {
     });
     expect(delRes.status).toBe(200);
     expect(readCacheEpoch()).toBe(epochStart);
+  });
+
+  test("GET /v1/entries/:slug emits ETag and returns 304 on matching If-None-Match", async () => {
+    const { req, authHeaders } = await setupIntegrityEnv();
+    const createRes = await req("/v1/admin/entries", {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        slug: "etag-check",
+        type: "post",
+        status: "published",
+        translations: [{ locale: "en", title: "ETag Post", summary: "", contentMd: "Hello" }],
+      }),
+    });
+    expect(createRes.status).toBe(201);
+
+    const res1 = await req("/v1/entries/etag-check");
+    expect(res1.status).toBe(200);
+    const etag = res1.headers.get("ETag");
+    expect(etag).toBeTruthy();
+    expect(res1.headers.get("Cache-Control")).toContain("s-maxage=");
+
+    const res304 = await req("/v1/entries/etag-check", { headers: { "If-None-Match": etag! } });
+    expect(res304.status).toBe(304);
+    expect(res304.headers.get("ETag")).toBe(etag);
   });
 
   test("feeds return 404 in 0 D1 RTTs for invalid locale and support ETag/304; sitemap batches categories in 1 RTT and supports ETag/304", async () => {

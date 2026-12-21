@@ -78,8 +78,11 @@ export const momentsServerPlugin = defineServerPlugin({
               }
               nextTranslationsJson = JSON.stringify(updated);
             }
-          } catch {
-            // Keep existing translations JSON if malformed
+          } catch (err) {
+            console.error(
+              `[moments] Failed to parse translations_json for moment ${momentId}:`,
+              err,
+            );
           }
 
           const nowIso = new Date().toISOString();

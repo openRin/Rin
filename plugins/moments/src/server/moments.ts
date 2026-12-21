@@ -26,7 +26,7 @@ import type { MarkdownPluginHooks } from "@openrin/markdown/edge";
 import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
 import { requireAuth } from "@openrin/server/auth";
-import { cacheScopeMiddleware } from "@openrin/server/cache-scope";
+import { cacheScopeMiddleware, setCacheScope } from "@openrin/server/cache-scope";
 import { AppError, validateJson } from "@openrin/server/errors";
 import { parseIdParam, parsePagination } from "@openrin/server/utils";
 import { fetchMomentsPageFast } from "./fast-reader.ts";
@@ -86,6 +86,7 @@ export function createMomentsRoutes(
       offset,
       includeSite: false,
     });
+    c.header("Cache-Control", "public, max-age=15, s-maxage=60, stale-while-revalidate=300");
     return c.json(localizeMoments(locale));
   });
 
@@ -211,9 +212,18 @@ export function createMomentsRoutes(
       const rawDb = c.get("rawDb");
       const input = c.req.valid<InferOutput<typeof BatchMomentsSchema>>("json");
       const uniqueIds = [...new Set(input.ids)];
+      if (uniqueIds.length === 0) {
+        setCacheScope(c, "none");
+        return c.json({
+          ok: true,
+          action: input.action,
+          affectedCount: 0,
+          affectedIds: [],
+          cacheEpoch: 0,
+        } satisfies BatchMomentsResponse);
+      }
       const chunks = chunkArray(uniqueIds, 80);
       const nowIso = new Date().toISOString();
-      const epochStmt = prepareCacheEpochBumpStatement(rawDb, nowIso);
       const ownerClause = isAny ? "" : " AND author_id = ?";
 
       const deleteStmts = chunks.map((chunk) => {
@@ -224,14 +234,19 @@ export function createMomentsRoutes(
           .bind(...args);
       });
 
-      const batchResults = await rawDb.batch([...deleteStmts, epochStmt]);
+      const batchResults = await rawDb.batch(deleteStmts);
       const affectedIds: number[] = [];
       for (let i = 0; i < deleteStmts.length; i++) {
         for (const row of (batchResults[i]?.results ?? []) as Array<{ id?: number }>) {
           if (typeof row.id === "number") affectedIds.push(row.id);
         }
       }
+      let cacheEpoch = 0;
       if (affectedIds.length > 0) {
+        const epochRes = (await prepareCacheEpochBumpStatement(rawDb, nowIso).run()) as D1Result<{
+          value_json?: string;
+        }>;
+        cacheEpoch = parseCacheEpochFromBatchResult(epochRes);
         try {
           await batchStatements(
             rawDb,
@@ -248,10 +263,9 @@ export function createMomentsRoutes(
           const msg = err instanceof Error ? err.message : String(err);
           if (!msg.includes("no such table")) throw err;
         }
+      } else {
+        setCacheScope(c, "none");
       }
-      const cacheEpoch = parseCacheEpochFromBatchResult(
-        batchResults[batchResults.length - 1] as D1Result<{ value_json?: string }> | undefined,
-      );
 
       return c.json({
         ok: true,
@@ -307,6 +321,15 @@ export function createMomentsRoutes(
       const nextTranslationsJson = translationsUnchanged
         ? (existing.translations_json ?? "{}")
         : JSON.stringify(await sanitizeMomentTranslations(input.translations, markdownHooks));
+      if (
+        input.contentMd === existing.content_md &&
+        renderedHtml === existing.rendered_html &&
+        nextMediaJson === existing.media_json &&
+        translationsUnchanged
+      ) {
+        setCacheScope(c, "none");
+        return c.json({ ok: true, cacheEpoch: 0 });
+      }
       const nowIso = new Date().toISOString();
 
       const batchResults = await db.batch([
@@ -365,15 +388,16 @@ export function createMomentsRoutes(
       assertMomentManagePermission(user.role, existing.author_id === user.id);
     }
 
-    const batchResults = await db.batch([
-      prepDelete(db, "moments", { id }, { returning: true }),
-      prepareCacheEpochBumpStatement(db),
-    ]);
-    const deleted = batchResults[0]?.results?.[0] as TableRow<"moments"> | undefined;
+    const deleted = (
+      await prepDelete(db, "moments", { id }, { returning: true }).all<TableRow<"moments">>()
+    ).results?.[0];
     if (!deleted) {
       throw new AppError("NOT_FOUND", 404, "moments.notFound");
     }
-    const cacheEpoch = parseCacheEpochFromBatchResult(batchResults[1]);
+    const epochRes = (await prepareCacheEpochBumpStatement(db).run()) as D1Result<{
+      value_json?: string;
+    }>;
+    const cacheEpoch = parseCacheEpochFromBatchResult(epochRes);
     if (hasMediaRefCandidate([deleted.content_md, deleted.media_json, deleted.translations_json])) {
       await emit?.parallel(
         "media:sync-references" as never,

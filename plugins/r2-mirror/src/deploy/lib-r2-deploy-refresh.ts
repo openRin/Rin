@@ -13,6 +13,8 @@ const CLIENT_ASSET_DIRS = ["assets", "fonts"] as const;
 const DEPLOY_NONCE_TTL_MS = 5 * 60_000;
 const RETRYABLE_REFRESH_STATUSES = new Set([404, 502, 503, 504]);
 const DEFAULT_RETRY_DELAYS_MS = [2000, 4000, 6000] as const;
+const R2_REST_TIMEOUT_MS = 15_000;
+const DEPLOY_REFRESH_TIMEOUT_MS = 30_000;
 
 export interface TriggerDeployRefreshParams {
   clientDistDir: string;
@@ -92,6 +94,7 @@ async function readR2ObjectJson<T>(params: {
     {
       method: "GET",
       headers: { Authorization: `Bearer ${params.apiToken}` },
+      signal: AbortSignal.timeout(R2_REST_TIMEOUT_MS),
     },
   );
   if (res.status === 404) {
@@ -129,6 +132,7 @@ async function putR2ObjectJson(params: {
         "Cache-Control": "no-store",
       },
       body: JSON.stringify(params.data),
+      signal: AbortSignal.timeout(R2_REST_TIMEOUT_MS),
     },
   );
   if (!res.ok) {
@@ -153,6 +157,7 @@ async function deleteR2ObjectBestEffort(params: {
       {
         method: "DELETE",
         headers: { Authorization: `Bearer ${params.apiToken}` },
+        signal: AbortSignal.timeout(R2_REST_TIMEOUT_MS),
       },
     );
     await res.body?.cancel().catch(() => {});
@@ -214,6 +219,7 @@ export async function triggerDeployMirrorRefreshIfNeeded(
         headers: {
           "X-Rin-Deploy-Nonce": nonce,
         },
+        signal: AbortSignal.timeout(DEPLOY_REFRESH_TIMEOUT_MS),
       });
       if (res.ok) {
         await res.body?.cancel().catch(() => {});

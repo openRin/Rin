@@ -13,19 +13,19 @@ import { resourceCacheScope, setCacheScope } from "@openrin/server/cache-scope";
 import { validateJson } from "@openrin/server/errors";
 import { assertCanManageEntries } from "./entries-stale-renders.ts";
 
-function collectAffectedEntryIds(
+function collectAffectedEntryRows(
   batchResults: D1Result[],
   startIndex: number,
   chunkCount: number,
-): number[] {
-  const affectedIds: number[] = [];
+): Array<{ id: number; status?: string }> {
+  const affected: Array<{ id: number; status?: string }> = [];
   for (let i = startIndex; i < startIndex + chunkCount; i++) {
-    const rows = (batchResults[i]?.results ?? []) as Array<{ id?: number }>;
+    const rows = (batchResults[i]?.results ?? []) as Array<{ id?: number; status?: string }>;
     for (const row of rows) {
-      if (typeof row.id === "number") affectedIds.push(row.id);
+      if (typeof row.id === "number") affected.push({ id: row.id, status: row.status });
     }
   }
-  return affectedIds;
+  return affected;
 }
 
 export function createEntryBulkRouter(): Router<ServerEnv> {
@@ -56,6 +56,18 @@ export function createEntryBulkRouter(): Router<ServerEnv> {
     const chunks = chunkArray(targetIds, 80);
     const epochStmt = prepareCacheEpochBumpStatement(rawDb, nowIso);
     const ownerClause = isAny ? "" : " AND author_id = ?";
+    const prePubStmts =
+      input.action === "unpublish"
+        ? chunks.map((chunk) => {
+            const ph = chunk.map(() => "?").join(", ");
+            const ownerArgs = isAny ? [] : [user.id];
+            return rawDb
+              .prepare(
+                `SELECT id FROM entries WHERE id IN (${ph}) AND status = 'published'${ownerClause}`,
+              )
+              .bind(...chunk, ...ownerArgs);
+          })
+        : [];
     const buildUpdateStmts = (includePinnedAt: boolean) =>
       chunks.map((chunk) => {
         const ph = chunk.map(() => "?").join(", ");
@@ -63,18 +75,18 @@ export function createEntryBulkRouter(): Router<ServerEnv> {
         switch (input.action) {
           case "delete":
             return rawDb
-              .prepare(`DELETE FROM entries WHERE id IN (${ph})${ownerClause} RETURNING id`)
+              .prepare(`DELETE FROM entries WHERE id IN (${ph})${ownerClause} RETURNING id, status`)
               .bind(...chunk, ...ownerArgs);
           case "unpublish":
             return rawDb
               .prepare(
-                `UPDATE entries SET status = 'draft', updated_at = ? WHERE id IN (${ph}) AND status != 'draft'${ownerClause} RETURNING id`,
+                `UPDATE entries SET status = 'draft', updated_at = ? WHERE id IN (${ph}) AND status != 'draft'${ownerClause} RETURNING id, status`,
               )
               .bind(nowIso, ...chunk, ...ownerArgs);
           case "publish":
             return rawDb
               .prepare(
-                `UPDATE entries SET status = 'published', published_at = COALESCE(published_at, ?), updated_at = ? WHERE id IN (${ph}) AND status != 'published'${ownerClause} RETURNING id`,
+                `UPDATE entries SET status = 'published', published_at = COALESCE(published_at, ?), updated_at = ? WHERE id IN (${ph}) AND status != 'published'${ownerClause} RETURNING id, status`,
               )
               .bind(nowIso, nowIso, ...chunk, ...ownerArgs);
           default: {
@@ -91,7 +103,7 @@ export function createEntryBulkRouter(): Router<ServerEnv> {
                 : [pinnedVal, nowIso, ...chunk, pinnedVal, ...ownerArgs];
             return rawDb
               .prepare(
-                `UPDATE entries SET pinned = ?${pinnedAtSql}, updated_at = ? WHERE id IN (${ph}) AND pinned != ?${ownerClause} RETURNING id`,
+                `UPDATE entries SET pinned = ?${pinnedAtSql}, updated_at = ? WHERE id IN (${ph}) AND pinned != ?${ownerClause} RETURNING id, status`,
               )
               .bind(...args);
           }
@@ -99,13 +111,18 @@ export function createEntryBulkRouter(): Router<ServerEnv> {
       });
     let batchResults: D1Result<unknown>[];
     try {
-      batchResults = await rawDb.batch(buildUpdateStmts(true));
+      batchResults = await rawDb.batch([...prePubStmts, ...buildUpdateStmts(true)]);
     } catch (err) {
       if (!isMissingPinnedAtColumnError(err)) throw err;
-      batchResults = await rawDb.batch(buildUpdateStmts(false));
+      batchResults = await rawDb.batch([...prePubStmts, ...buildUpdateStmts(false)]);
     }
 
-    const affectedIds = collectAffectedEntryIds(batchResults, 0, chunks.length);
+    const prePublishedIds =
+      prePubStmts.length > 0
+        ? new Set(collectAffectedEntryRows(batchResults, 0, prePubStmts.length).map((r) => r.id))
+        : null;
+    const affectedRows = collectAffectedEntryRows(batchResults, prePubStmts.length, chunks.length);
+    const affectedIds = affectedRows.map((r) => r.id);
     if (affectedIds.length === 0) {
       setCacheScope(c, "none");
       return c.json({
@@ -117,8 +134,18 @@ export function createEntryBulkRouter(): Router<ServerEnv> {
       } satisfies BatchEntriesResponse);
     }
 
-    const epochResult = (await epochStmt.run()) as D1Result<{ value_json?: string }>;
-    const cacheEpoch = parseCacheEpochFromBatchResult(epochResult);
+    const publicAffectedIds =
+      input.action === "publish"
+        ? affectedIds
+        : input.action === "unpublish"
+          ? affectedIds.filter((id) => prePublishedIds?.has(id))
+          : affectedRows.filter((r) => r.status === "published").map((r) => r.id);
+
+    let cacheEpoch = 0;
+    if (publicAffectedIds.length > 0) {
+      const epochResult = (await epochStmt.run()) as D1Result<{ value_json?: string }>;
+      cacheEpoch = parseCacheEpochFromBatchResult(epochResult);
+    }
 
     await c.get("pluginHost")?.kernel.events.parallel("entry:after-batch", {
       db: rawDb as never,
@@ -127,7 +154,10 @@ export function createEntryBulkRouter(): Router<ServerEnv> {
       entryIds: affectedIds,
     });
 
-    setCacheScope(c, resourceCacheScope("entry", affectedIds));
+    setCacheScope(
+      c,
+      publicAffectedIds.length > 0 ? resourceCacheScope("entry", publicAffectedIds) : "none",
+    );
     return c.json({
       ok: true,
       action: input.action,

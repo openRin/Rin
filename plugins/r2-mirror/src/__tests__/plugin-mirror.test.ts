@@ -416,4 +416,44 @@ describe("plugin mirror cache scope and planning", () => {
     ]);
     expect(acked).toEqual(["1", "3", "2"]);
   });
+
+  test("loadPluginMirrorPaths failure preserves plugin pages instead of pruning and missing manifest skips incremental rebuild", async () => {
+    const collectSpy = spyOn(webHostMod, "collectPluginMirrorPaths").mockRejectedValue(
+      new Error("collector boom"),
+    );
+    spies.push(collectSpy);
+
+    const errSpy = spyOn(console, "error").mockImplementation(() => {});
+    spies.push(errSpy);
+
+    const envWithManifest = createMirrorEnv({
+      epoch: 1,
+      keys: ["index.html", "circle/index.html"],
+      entryKeys: {},
+      pluginKeys: {
+        "friend-circle": ["circle/index.html"],
+      },
+    });
+
+    // Full sync must preserve prev plugin keys when collector throws
+    const fullPlan = await prepareMirrorPlan(envWithManifest, { scope: "full" });
+    expect(fullPlan).not.toBeNull();
+    expect(fullPlan!.keysToDelete).not.toContain("circle/index.html");
+    expect(fullPlan!.pluginKeys).toEqual({
+      "friend-circle": ["circle/index.html"],
+    });
+
+    // Incremental plugin sync must abort (return null) when collector throws
+    const pluginPlan = await prepareMirrorPlan(envWithManifest, {
+      scope: "plugin",
+      pluginId: "friend-circle",
+    });
+    expect(pluginPlan).toBeNull();
+
+    // Missing manifest must NOT trigger an accidental full rebuild on incremental scope
+    const emptyEnv = createMirrorEnv(undefined);
+    expect(await prepareMirrorPlan(emptyEnv, { scope: "friends" })).toBeNull();
+    expect(await prepareMirrorPlan(emptyEnv, { scope: "moments" })).toBeNull();
+    expect(await prepareMirrorPlan(emptyEnv, { scope: "entry", entryId: 1 })).toBeNull();
+  });
 });

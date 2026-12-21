@@ -187,7 +187,10 @@ export function createPublicAnalyticsRoutes(getVisitSink?: AnalyticsVisitSinkPro
       const [modRes, entryRes] = await timing.time("d1_read", () =>
         db.batch<SettingRow | StatReadRow>([modStmt, entryStmt]),
       );
-      assertAnalyticsEnabled((modRes?.results[0] as SettingRow | undefined)?.value_json);
+      assertAnalyticsEnabled(
+        (modRes?.results[0] as SettingRow | undefined)?.value_json,
+        c.env.RIN_FORCE_PLUGINS,
+      );
       row = entryRes?.results[0] as StatReadRow | undefined;
     }
     if (!row) {

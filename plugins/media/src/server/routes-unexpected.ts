@@ -20,23 +20,10 @@ export function registerMediaUnexpectedRoutes(app: Router<ServerEnv>): void {
       throw new AppError("FORBIDDEN", 403, "common.insufficientPermissions");
     }
     const rawDb = c.get("rawDb");
-    const [assetsRes, variantsRes, s3Res] = await rawDb.batch([
-      rawDb.prepare("SELECT key FROM media_assets"),
-      rawDb.prepare("SELECT key FROM media_variants"),
-      rawDb
-        .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
-        .bind(SETTING_KEYS.STORAGE_S3),
-    ]);
-
-    const indexedKeys = new Set<string>();
-    for (const row of (assetsRes?.results ?? []) as Array<{ key: string }>) {
-      indexedKeys.add(row.key);
-    }
-    for (const row of (variantsRes?.results ?? []) as Array<{ key: string }>) {
-      indexedKeys.add(row.key);
-    }
-
-    const s3Row = (s3Res?.results?.[0] ?? null) as { value_json?: string } | null;
+    const s3Row = await rawDb
+      .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
+      .bind(SETTING_KEYS.STORAGE_S3)
+      .first<{ value_json?: string }>();
     const s3Cfg = parseS3ConfigWithDefault(s3Row?.value_json);
     const rawPrefix = c.req.query("prefix");
     const defaultPrefix = (s3Cfg.s3Folder ?? "").trim().replace(/^\/+|\/+$/g, "");
@@ -48,12 +35,39 @@ export function registerMediaUnexpectedRoutes(app: Router<ServerEnv>): void {
           : "";
 
     const listed = await listStorageObjects(c.env, s3Cfg, { prefix, maxObjects: 1000 });
+    const candidateObjects = listed.items.filter(
+      (obj) => !(obj.key.endsWith("/") && obj.sizeBytes === 0),
+    );
+    const candidateKeys = [...new Set(candidateObjects.map((obj) => obj.key))];
+
+    const indexedKeys = new Set<string>();
+    if (candidateKeys.length > 0) {
+      const keyChunks = chunkArray(candidateKeys, 80);
+      const assetStmts = keyChunks.map((chunk) =>
+        rawDb
+          .prepare(`SELECT key FROM media_assets WHERE key IN (${chunk.map(() => "?").join(", ")})`)
+          .bind(...chunk),
+      );
+      const variantStmts = keyChunks.map((chunk) =>
+        rawDb
+          .prepare(
+            `SELECT key FROM media_variants WHERE key IN (${chunk.map(() => "?").join(", ")})`,
+          )
+          .bind(...chunk),
+      );
+      const batchRes = await rawDb.batch([...assetStmts, ...variantStmts]);
+      for (const res of batchRes) {
+        for (const row of (res?.results ?? []) as Array<{ key: string }>) {
+          indexedKeys.add(row.key);
+        }
+      }
+    }
+
     const items: UnexpectedMediaFileDTO[] = [];
     let totalBytes = 0;
 
-    for (const obj of listed.items) {
+    for (const obj of candidateObjects) {
       if (indexedKeys.has(obj.key)) continue;
-      if (obj.key.endsWith("/") && obj.sizeBytes === 0) continue;
       const guessed = guessMimeFromKey(obj.key);
       totalBytes += obj.sizeBytes;
       items.push({

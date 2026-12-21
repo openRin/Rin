@@ -32,7 +32,7 @@ export async function persistArchiveImport(params: {
   includeComments: boolean;
   allUsers: Array<{ id: number; username: string; display_name: string }>;
   stats: ImportResultDTO;
-}): Promise<void> {
+}): Promise<{ hasPublicChange: boolean }> {
   const {
     db,
     d1,
@@ -85,6 +85,15 @@ export async function persistArchiveImport(params: {
   const rootResults = await batchStatements(db, rootStmts, BATCH_CHUNK_SIZE);
 
   const compileTasks: Array<{ type: string; data: Record<string, unknown> }> = [];
+  let insertedApprovedFriends = 0;
+  for (let i = 0; i < friendStmts.length; i += 1) {
+    const insertedFriend = rootResults[feedInsertOffset + feedsToInsert.length + i]?.results?.[0] as
+      | { status?: string }
+      | undefined;
+    if (insertedFriend?.status === "approved") {
+      insertedApprovedFriends += 1;
+    }
+  }
   for (let i = 0; i < momentStmts.length; i += 1) {
     const insertedMoment = rootResults[momentInsertOffset + i]?.results?.[0] as
       | TableRow<"moments">
@@ -96,6 +105,7 @@ export async function persistArchiveImport(params: {
 
   const nowIso = new Date().toISOString();
   const childStmts: D1PreparedStatement[] = [];
+  let insertedPublishedEntries = 0;
   for (let i = 0; i < feedsToInsert.length; i += 1) {
     const f = feedsToInsert[i]!;
     const inserted = rootResults[feedInsertOffset + i]?.results?.[0] as
@@ -111,6 +121,7 @@ export async function persistArchiveImport(params: {
       childStmts.push(prepUpdate(db, "entries", { slug: finalSlug }, { id: inserted.id }));
     }
     stats.importedEntries += 1;
+    if (f.status === "published") insertedPublishedEntries += 1;
 
     childStmts.push(
       ...buildImportedEntryChildStatements({
@@ -149,17 +160,15 @@ export async function persistArchiveImport(params: {
   }
 
   const hasCommentsToProcess = includeComments && archive.comments.length > 0;
-  const hasAnyImportedRoot =
-    stats.importedEntries > 0 ||
-    stats.importedMoments > 0 ||
-    stats.importedFriends > 0 ||
-    (stats.importedMedia ?? 0) > 0;
-  if (!hasCommentsToProcess && hasAnyImportedRoot) {
+  const hasPriorPublicChange =
+    insertedPublishedEntries > 0 || stats.importedMoments > 0 || insertedApprovedFriends > 0;
+  if (!hasCommentsToProcess && hasPriorPublicChange) {
     childStmts.push(prepareCacheEpochBumpStatement(db, nowIso));
   }
 
   const childResults = await batchStatements(db, childStmts, BATCH_CHUNK_SIZE);
 
+  let hasPublicChange = hasPriorPublicChange;
   if (hasCommentsToProcess) {
     const existingCommentRowsList: Array<
       Array<{
@@ -187,7 +196,7 @@ export async function persistArchiveImport(params: {
         );
       }
     }
-    await importArchiveComments({
+    const commentRes = await importArchiveComments({
       db,
       archive,
       allUsers,
@@ -196,10 +205,13 @@ export async function persistArchiveImport(params: {
       existingEntryIdBySlug,
       nowIso,
       stats,
+      hasPriorPublicChange,
     });
+    hasPublicChange = commentRes.hasPublicChange;
   }
 
   if (compileTasks.length > 0) {
     await enqueueTaskBatch(env, compileTasks);
   }
+  return { hasPublicChange };
 }

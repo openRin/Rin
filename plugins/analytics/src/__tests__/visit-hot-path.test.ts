@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { Router } from "@openrin/contracts/router";
 import type { ServerEnv } from "@openrin/server";
+import { handleAppError } from "@openrin/server/errors";
 import { serverTimingMiddleware } from "@openrin/server/timing";
+import { createAnalyticsInsightsRoutes } from "../../../analytics-insights/src/server/routes.ts";
+import { createAdminAnalyticsRoutes } from "../server/routes.ts";
 import { createPublicAnalyticsRoutes } from "../server/routes-public.ts";
 
 describe("analytics visit hot-path optimizations", () => {
@@ -101,5 +104,126 @@ describe("analytics visit hot-path optimizations", () => {
     const updateSql = executedSql.find((q) => q.includes("UPDATE entry_stats"));
     expect(updateSql).toBeDefined();
     expect(updateSql!).not.toContain("hll_data");
+  });
+
+  test("GET /stats/:entryId fallback forwards RIN_FORCE_PLUGINS", async () => {
+    const mockDb = {
+      prepare: (sql: string) => ({
+        _sql: sql,
+        bind() {
+          return this;
+        },
+        async first() {
+          return null;
+        },
+      }),
+      batch: async (stmts: Array<{ _sql: string }>) =>
+        stmts.map((s) =>
+          s._sql.includes("FROM site_settings")
+            ? { results: [{ value_json: JSON.stringify({ analytics: false }) }] }
+            : { results: [{ id: 1, pv: 7, hll_data: "" }] },
+        ),
+    } as unknown as D1Database;
+
+    const app = new Router<ServerEnv>();
+    app.onError(handleAppError);
+    app.use("*", serverTimingMiddleware);
+    app.use("*", async (c, next) => {
+      c.set("db" as never, mockDb as never);
+      c.set("rawDb" as never, mockDb as never);
+      await next();
+    });
+    app.route("/api/v1/analytics", createPublicAnalyticsRoutes());
+    const execCtx = { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext;
+
+    const blockedRes = await app.fetch(
+      new Request("https://blog.example/api/v1/analytics/stats/1"),
+      { DB: mockDb } as never,
+      execCtx,
+    );
+    expect(blockedRes.status).toBe(403);
+
+    const forcedRes = await app.fetch(
+      new Request("https://blog.example/api/v1/analytics/stats/1"),
+      { DB: mockDb, RIN_FORCE_PLUGINS: "analytics" } as never,
+      execCtx,
+    );
+    expect(forcedRes.status).toBe(200);
+    expect(((await forcedRes.json()) as { pv: number }).pv).toBe(7);
+  });
+
+  test("analytics routes enforce analytics:view (author allowed) while compact requires site:manage", async () => {
+    const mockDb = {
+      prepare: () => ({
+        bind() {
+          return this;
+        },
+        async all() {
+          return { results: [] };
+        },
+        async first() {
+          return null;
+        },
+      }),
+      batch: async (stmts: unknown[]) => stmts.map(() => ({ results: [] })),
+    } as unknown as D1Database;
+
+    const buildApp = (role: "author" | "member") => {
+      const app = new Router<ServerEnv>();
+      app.onError(handleAppError);
+      app.use("*", async (c, next) => {
+        c.set("db" as never, mockDb as never);
+        c.set("rawDb" as never, mockDb as never);
+        c.set("user" as never, { id: 2, role, status: "active" } as never);
+        await next();
+      });
+      app.route("/v1/admin/analytics", createAdminAnalyticsRoutes());
+      app.route("/v1/plugins/analytics-insights", createAnalyticsInsightsRoutes());
+      return app;
+    };
+    const env = { DB: mockDb } as never;
+    const execCtx = { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext;
+
+    const authorApp = buildApp("author");
+    expect(
+      (
+        await authorApp.fetch(
+          new Request("https://blog.example/v1/admin/analytics/overview"),
+          env,
+          execCtx,
+        )
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await authorApp.fetch(
+          new Request("https://blog.example/v1/plugins/analytics-insights/storage"),
+          env,
+          execCtx,
+        )
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await authorApp.fetch(
+          new Request("https://blog.example/v1/plugins/analytics-insights/compact", {
+            method: "POST",
+          }),
+          env,
+          execCtx,
+        )
+      ).status,
+    ).toBe(403);
+
+    const memberApp = buildApp("member");
+    expect(
+      (
+        await memberApp.fetch(
+          new Request("https://blog.example/v1/admin/analytics/overview"),
+          env,
+          execCtx,
+        )
+      ).status,
+    ).toBe(403);
   });
 });

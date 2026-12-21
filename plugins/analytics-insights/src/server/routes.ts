@@ -10,9 +10,8 @@ import { queryAnalyticsTimeseries } from "./query.ts";
 
 export function createAnalyticsInsightsRoutes() {
   const app = new Router<ServerEnv>();
-  app.use("*", requirePermission("site:manage"));
 
-  app.get("/timeseries", async (c) => {
+  app.get("/timeseries", requirePermission("analytics:view"), async (c) => {
     const rawQuery = {
       startAt: c.req.query("startAt"),
       endAt: c.req.query("endAt"),
@@ -31,13 +30,13 @@ export function createAnalyticsInsightsRoutes() {
     return c.json(data);
   });
 
-  app.get("/storage", async (c) => {
+  app.get("/storage", requirePermission("analytics:view"), async (c) => {
     const rawDb = c.get("rawDb");
     const storage = await readBucketStorageStats(rawDb);
     return c.json(storage);
   });
 
-  app.post("/compact", async (c) => {
+  app.post("/compact", requirePermission("site:manage"), async (c) => {
     const rawDb = c.get("rawDb");
     const result = await compactAnalyticsBuckets(rawDb);
     return c.json(result);

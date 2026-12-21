@@ -60,6 +60,7 @@ export function createPublicCommentsRoutes(
     const commentsCfg = parseCommentsConfigJson(cfgRow?.value_json);
     const rows = (rowsRes?.results ?? []) as PublicCommentRow[];
 
+    c.header("Cache-Control", "public, max-age=15, s-maxage=60, stale-while-revalidate=300");
     return c.json({ items: rows.map((r) => mapPublicCommentRow(r, commentsCfg)) });
   });
 

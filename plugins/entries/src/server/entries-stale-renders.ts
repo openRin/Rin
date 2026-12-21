@@ -154,11 +154,12 @@ export function createStaleRendersRouter(
       entry_id: number;
       locale: string;
       content_md: string;
+      entry_status: string;
     }>(
       db,
       isAny
-        ? sql`SELECT t.id AS translation_id, t.entry_id, t.locale, t.content_md FROM entry_translations t WHERE t.render_version < ${targetVersion} ORDER BY t.entry_id ASC, t.locale ASC LIMIT ${batchSize}`
-        : sql`SELECT t.id AS translation_id, e.id AS entry_id, t.locale, t.content_md FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id WHERE t.render_version < ${targetVersion}${authorFilter} ORDER BY e.id ASC, t.locale ASC LIMIT ${batchSize}`,
+        ? sql`SELECT t.id AS translation_id, t.entry_id, t.locale, t.content_md, e.status AS entry_status FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id WHERE t.render_version < ${targetVersion} ORDER BY t.entry_id ASC, t.locale ASC LIMIT ${batchSize}`
+        : sql`SELECT t.id AS translation_id, e.id AS entry_id, t.locale, t.content_md, e.status AS entry_status FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id WHERE t.render_version < ${targetVersion}${authorFilter} ORDER BY e.id ASC, t.locale ASC LIMIT ${batchSize}`,
     );
 
     const nowIso = new Date().toISOString();
@@ -172,6 +173,7 @@ export function createStaleRendersRouter(
     }> = [];
     let processed = 0;
     let failed = 0;
+    let hasPublishedChange = false;
 
     for (const row of rows) {
       try {
@@ -195,17 +197,24 @@ export function createStaleRendersRouter(
             { entry_id: row.entry_id, locale: row.locale },
           ),
         );
-        if (compiled.plainText) {
-          ftsRows.push({
-            translationId: row.translation_id,
-            entryId: row.entry_id,
-            locale: row.locale,
-            plainText: compiled.plainText,
-          });
+        if (row.entry_status === "published") {
+          hasPublishedChange = true;
+          if (compiled.plainText) {
+            ftsRows.push({
+              translationId: row.translation_id,
+              entryId: row.entry_id,
+              locale: row.locale,
+              plainText: compiled.plainText,
+            });
+          }
         }
         processed += 1;
-      } catch {
+      } catch (err) {
         failed += 1;
+        console.error(
+          `[stale-renders] Failed to rerender entry ${row.entry_id} (${row.locale}):`,
+          err,
+        );
       }
     }
 
@@ -222,14 +231,19 @@ export function createStaleRendersRouter(
     let cacheEpoch: number | undefined;
     let remaining = 0;
     if (processed > 0) {
-      const epochIdx = updateStmts.length;
-      updateStmts.push(prepareCacheEpochBumpStatement(db, nowIso));
+      const epochIdx = hasPublishedChange ? updateStmts.length : -1;
+      if (hasPublishedChange) {
+        updateStmts.push(prepareCacheEpochBumpStatement(db, nowIso));
+      }
+      const remIdx = updateStmts.length;
       updateStmts.push(remainingStmt);
       const results = await db.batch(updateStmts);
-      cacheEpoch = parseCacheEpochFromBatchResult(
-        results[epochIdx] as D1Result<{ value_json?: string }>,
-      );
-      const remRows = (results[epochIdx + 1]?.results ?? []) as Array<{ count?: number }>;
+      if (epochIdx >= 0) {
+        cacheEpoch = parseCacheEpochFromBatchResult(
+          results[epochIdx] as D1Result<{ value_json?: string }>,
+        );
+      }
+      const remRows = (results[remIdx]?.results ?? []) as Array<{ count?: number }>;
       remaining = Number(remRows[0]?.count ?? 0);
       if (ftsRows.length > 0) {
         try {
@@ -265,7 +279,7 @@ export function createStaleRendersRouter(
       remaining = Number(remRow?.count ?? 0);
     }
 
-    setCacheScope(c, processed > 0 ? "all" : "none");
+    setCacheScope(c, processed > 0 && hasPublishedChange ? "all" : "none");
     const payload: RerenderStaleEntriesResponse = {
       processed,
       failed,

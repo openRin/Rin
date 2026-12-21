@@ -22,6 +22,7 @@ interface EntryTranslationRow {
   title: string;
   plain_text?: string;
   content_md?: string;
+  entry_status?: string;
 }
 
 export async function generateAiSummaryForEntry(
@@ -41,15 +42,17 @@ export async function generateAiSummaryForEntry(
 
   const hasOverrideContent = Boolean(override?.contentMd?.trim());
   const cols = hasOverrideContent
-    ? "id, locale, title"
-    : "id, locale, title, plain_text, content_md";
+    ? "t.id, t.locale, t.title, e.status AS entry_status"
+    : "t.id, t.locale, t.title, t.plain_text, t.content_md, e.status AS entry_status";
   const trStmt = locale
     ? db
-        .prepare(`SELECT ${cols} FROM entry_translations WHERE entry_id = ? AND locale = ? LIMIT 1`)
+        .prepare(
+          `SELECT ${cols} FROM entry_translations t INNER JOIN entries e ON e.id = t.entry_id WHERE t.entry_id = ? AND t.locale = ? LIMIT 1`,
+        )
         .bind(entryId, locale)
     : db
         .prepare(
-          `SELECT ${cols} FROM entry_translations WHERE entry_id = ? ORDER BY sort_order ASC, id ASC LIMIT 1`,
+          `SELECT ${cols} FROM entry_translations t INNER JOIN entries e ON e.id = t.entry_id WHERE t.entry_id = ? ORDER BY t.sort_order ASC, t.id ASC LIMIT 1`,
         )
         .bind(entryId);
 
@@ -115,12 +118,18 @@ export async function generateAiSummaryForEntry(
   const summaryText = completion.text;
   const nowIso = new Date().toISOString();
 
-  const batchResults = await db.batch([
+  const isPublished = tr.entry_status === "published";
+  const updateStmts: D1PreparedStatement[] = [
     db
       .prepare("UPDATE entry_translations SET ai_summary = ?, updated_at = ? WHERE id = ?")
       .bind(summaryText, nowIso, tr.id),
-    prepareCacheEpochBumpStatement(db, nowIso),
-  ]);
-  parseCacheEpochFromBatchResult(batchResults[1] as D1Result<{ value_json?: string }>);
+  ];
+  if (isPublished) {
+    updateStmts.push(prepareCacheEpochBumpStatement(db, nowIso));
+  }
+  const batchResults = await db.batch(updateStmts);
+  if (isPublished) {
+    parseCacheEpochFromBatchResult(batchResults[1] as D1Result<{ value_json?: string }>);
+  }
   return { ok: true, aiSummary: summaryText };
 }

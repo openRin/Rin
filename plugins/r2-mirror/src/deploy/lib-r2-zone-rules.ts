@@ -6,6 +6,8 @@ export interface MirrorZoneRulePayload {
   enabled: boolean;
 }
 
+const CF_API_BASE = "https://api.cloudflare.com/client/v4";
+const CF_API_TIMEOUT_MS = 15_000;
 const RIN_RULE_TAG = "[rin-mirror]";
 
 const CORE_WORKER_PREFIXES = ["/api/", "/blob/", "/admin/", "/assets/", "/fonts/"] as const;
@@ -103,13 +105,16 @@ async function upsertPhaseRules(params: {
   rinRules: MirrorZoneRulePayload[];
   fetchImpl: typeof fetch;
 }): Promise<void> {
-  const baseUrl = `https://api.cloudflare.com/client/v4/zones/${encodeURIComponent(params.zoneId)}/rulesets/phases/${encodeURIComponent(params.phase)}/entrypoint`;
+  const baseUrl = `${CF_API_BASE}/zones/${encodeURIComponent(params.zoneId)}/rulesets/phases/${encodeURIComponent(params.phase)}/entrypoint`;
   const headers = {
     Authorization: `Bearer ${params.apiToken}`,
     "Content-Type": "application/json",
   };
   let existingRules: Array<Record<string, unknown>> = [];
-  const getRes = await params.fetchImpl(baseUrl, { headers });
+  const getRes = await params.fetchImpl(baseUrl, {
+    headers,
+    signal: AbortSignal.timeout(CF_API_TIMEOUT_MS),
+  });
   if (getRes.ok) {
     const data = (await getRes.json()) as { result?: { rules?: Array<Record<string, unknown>> } };
     existingRules = (data.result?.rules ?? []).filter(
@@ -127,6 +132,7 @@ async function upsertPhaseRules(params: {
     method: "PUT",
     headers,
     body: JSON.stringify({ rules: [...existingRules, ...params.rinRules] }),
+    signal: AbortSignal.timeout(CF_API_TIMEOUT_MS),
   });
   if (!putRes.ok) {
     const text = await putRes.text().catch(() => "");

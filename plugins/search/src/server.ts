@@ -13,6 +13,17 @@ export { SEARCH_MIGRATIONS };
 const FTS_BATCH_QUEUE_THRESHOLD = 40;
 const FTS_BATCH_QUEUE_CHUNK = 40;
 
+function isMissingFtsError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return /(?:no such table:\s*(?:main\.)?entries_fts|no such module:\s*fts5)/i.test(msg);
+}
+
+function handleFtsSyncError(op: string, err: unknown): void {
+  if (!isMissingFtsError(err)) {
+    console.error(`[search] FTS ${op} failed:`, err);
+  }
+}
+
 async function syncEntryFtsBatch(
   targetDb: D1Database,
   action: string,
@@ -29,7 +40,7 @@ async function syncEntryFtsBatch(
           .bind(...chunk),
       ),
       50,
-    ).catch(() => {});
+    ).catch((err) => handleFtsSyncError(`batch ${action}`, err));
   } else if (action === "publish") {
     try {
       await batchStatements(
@@ -55,8 +66,8 @@ async function syncEntryFtsBatch(
         ),
         50,
       );
-    } catch {
-      // Best-effort FTS batch sync
+    } catch (err) {
+      handleFtsSyncError("batch publish", err);
     }
   }
 }
@@ -114,7 +125,9 @@ export default defineServerPlugin({
         summary: t.summary,
         plainText: t.plain_text,
       }));
-      await syncEntryFts(targetDb, entryId, status, payload).catch(() => {});
+      await syncEntryFts(targetDb, entryId, status, payload).catch((err) =>
+        handleFtsSyncError(`sync entry ${entryId}`, err),
+      );
     };
 
     ctx.on("entry:after-create", async ({ entryId, status, db: reqDb }) => {
@@ -130,13 +143,17 @@ export default defineServerPlugin({
         await syncFromDb(targetDb, entryId, status);
       } else {
         const { deleteEntryFts } = await import("@openrin/blog-core/entry-fts");
-        await deleteEntryFts(targetDb, entryId).catch(() => {});
+        await deleteEntryFts(targetDb, entryId).catch((err) =>
+          handleFtsSyncError(`delete entry ${entryId}`, err),
+        );
       }
     });
 
     ctx.on("entry:after-delete", async ({ entryId, db: reqDb }) => {
       const { deleteEntryFts } = await import("@openrin/blog-core/entry-fts");
-      await deleteEntryFts((reqDb ?? dbSvc.raw) as unknown as D1Database, entryId).catch(() => {});
+      await deleteEntryFts((reqDb ?? dbSvc.raw) as unknown as D1Database, entryId).catch((err) =>
+        handleFtsSyncError(`delete entry ${entryId}`, err),
+      );
     });
 
     ctx.on("entry:after-batch", async ({ action, entryIds, db: reqDb, env }) => {

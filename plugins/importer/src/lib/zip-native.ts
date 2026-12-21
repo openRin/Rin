@@ -252,8 +252,12 @@ function isSafeZipPath(name: string): boolean {
   return !name.split(/[\\/]/).some((seg) => FORBIDDEN_ZIP_SEGMENTS.has(seg));
 }
 
-export async function unzipNative(zipBytes: Uint8Array): Promise<Record<string, Uint8Array>> {
+export async function unzipNative(
+  zipBytes: Uint8Array,
+  options?: { maxTotalBytes?: number },
+): Promise<Record<string, Uint8Array>> {
   const len = zipBytes.byteLength;
+  const maxTotalBytes = options?.maxTotalBytes ?? MAX_TOTAL_BYTES;
   if (len < 22) {
     throw new Error("Invalid ZIP: too small");
   }
@@ -310,26 +314,27 @@ export async function unzipNative(zipBytes: Uint8Array): Promise<Record<string, 
     if (dataEnd > len) {
       throw new Error("Invalid ZIP: entry data out of bounds");
     }
-    const remainingTotal = MAX_TOTAL_BYTES - totalBytes;
+    const remainingTotal = maxTotalBytes - totalBytes;
     const entryLimit = Math.min(MAX_ENTRY_BYTES, remainingTotal);
     if (entryLimit < 0) {
       throw new Error(
-        `Invalid ZIP: total uncompressed size exceeds limit (${MAX_TOTAL_BYTES} bytes)`,
+        `Invalid ZIP: total uncompressed size exceeds limit (${maxTotalBytes} bytes)`,
       );
     }
     const payload = zipBytes.subarray(dataStart, dataEnd);
     let data: Uint8Array;
     if (method === 0) {
-      if (payload.byteLength > entryLimit) {
-        throw new Error(`Invalid ZIP: entry exceeds size limit (${entryLimit} bytes)`);
+      if (payload.byteLength > MAX_ENTRY_BYTES) {
+        throw new Error(`Invalid ZIP: entry exceeds size limit (${MAX_ENTRY_BYTES} bytes)`);
       }
-      data = payload.slice();
+      // Zero-copy view for stored entries (no second buffer allocated)
+      data = payload;
     } else if (method === 8) {
       data = await decompressDeflateRawLimited(payload, entryLimit);
+      totalBytes += data.byteLength;
     } else {
       throw new Error(`Unsupported ZIP compression method: ${method}`);
     }
-    totalBytes += data.byteLength;
     entries[name] = data;
   }
 

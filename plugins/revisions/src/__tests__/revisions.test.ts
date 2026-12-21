@@ -249,6 +249,27 @@ describe("revisions store & routes unit tests", () => {
     expect(afterList.some((r) => r.reason === "before-restore" && r.title === "Title V1")).toBe(
       true,
     );
+
+    // Restoring a draft entry must NOT bump cache_epoch
+    sqlite.prepare("UPDATE entries SET status = 'draft' WHERE id = 10").run();
+    const epochBefore = (
+      sqlite.prepare("SELECT value_json FROM site_settings WHERE key = 'cache.epoch'").get() as {
+        value_json: string;
+      } | null
+    )?.value_json;
+    const draftRestoreRes = await request(
+      `/v1/admin/entries/10/revisions/${afterList[0]!.id}/restore`,
+      { method: "POST" },
+    );
+    expect(draftRestoreRes.status).toBe(200);
+    expect(draftRestoreRes.headers.get("X-Rin-Cache-Scope")).toBe("none");
+    expect(((await draftRestoreRes.json()) as RestoreRevisionResponseDTO).cacheEpoch).toBe(0);
+    const epochAfter = (
+      sqlite.prepare("SELECT value_json FROM site_settings WHERE key = 'cache.epoch'").get() as {
+        value_json: string;
+      } | null
+    )?.value_json;
+    expect(epochAfter).toBe(epochBefore);
   });
 
   test("blocks cross-entry IDOR across detail, restore, and delete routes", async () => {

@@ -183,15 +183,18 @@ export function createRevisionRoutes(): Router<ServerEnv> {
       );
     }
 
+    const isPublished = entry.status === "published";
     writeStmts.push(
       db.prepare("UPDATE entries SET updated_at = ? WHERE id = ?").bind(nowIso, entryId),
-      prepareCacheEpochBumpStatement(db, nowIso),
+      ...(isPublished ? [prepareCacheEpochBumpStatement(db, nowIso)] : []),
     );
 
     const batchResults = await db.batch(writeStmts);
-    const cacheEpoch = parseCacheEpochFromBatchResult(
-      batchResults[batchResults.length - 1] as D1Result<{ value_json?: string }>,
-    );
+    const cacheEpoch = isPublished
+      ? parseCacheEpochFromBatchResult(
+          batchResults[batchResults.length - 1] as D1Result<{ value_json?: string }>,
+        )
+      : 0;
 
     await enqueueTask(c.env, {
       type: COMPILE_TRANSLATION_TASK,
