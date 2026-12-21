@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { getAdminPluginHost, refreshSystemNotices } from "@openrin/admin-runtime";
+import { getAdminPluginHost, refreshSystemNotices, taskSummaryState } from "@openrin/admin-runtime";
 import type { RinEnv } from "@openrin/server";
 import { toast } from "@openrin/ui";
 import {
@@ -20,6 +20,7 @@ afterEach(() => {
     spy.mockRestore();
   }
   setInitialMirrorStatus(null);
+  taskSummaryState.activeJobs = [];
 });
 
 describe("r2-mirror sync", () => {
@@ -510,5 +511,80 @@ describe("r2-mirror sync", () => {
       "/api/v1/admin/mirror/sync?background=1",
       "/api/v1/admin/mirror/status",
     ]);
+  });
+
+  test("derives live progress from taskSummaryState.activeJobs and refreshes status once on completion", async () => {
+    let statusCalls = 0;
+    const fetchSpy = spyOn(globalThis, "fetch").mockImplementation((async () => {
+      statusCalls += 1;
+      return new Response(
+        JSON.stringify({
+          bound: true,
+          bindingName: "SITE_BUCKET",
+          initialized: true,
+          pageCount: 12,
+          epoch: 3,
+          siteOrigin: "https://blog.example",
+          job: null,
+          needsRebuild: false,
+          staleEntryCount: 0,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }) as unknown as typeof fetch);
+    spies.push(fetchSpy);
+
+    const mirror = useMirrorSync();
+    setInitialMirrorStatus({
+      bound: true,
+      bindingName: "SITE_BUCKET",
+      initialized: true,
+      pageCount: 10,
+      epoch: 2,
+      siteOrigin: "https://blog.example",
+      job: null,
+      needsRebuild: true,
+      staleEntryCount: 0,
+    });
+
+    taskSummaryState.activeJobs = [
+      {
+        id: "mirror-job-1",
+        type: "mirror:sync",
+        pluginId: "r2-mirror",
+        title: "adminSettings.mirrorTaskFull",
+        status: "running",
+        phase: "render",
+        permission: "site:manage",
+        createdBy: 1,
+        dedupeKey: "mirror:full",
+        generation: 1,
+        total: 10,
+        completed: 4,
+        skipped: 0,
+        failed: 0,
+        retryable: true,
+        meta: {},
+        errors: [],
+        lastError: null,
+        cacheScope: null,
+        runAfter: null,
+        startedAt: "2026-01-01T00:00:00.000Z",
+        finishedAt: null,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:01.000Z",
+      },
+    ];
+    await Promise.resolve();
+    expect(mirror.syncingMirror.value).toBe(true);
+    expect(mirror.mirrorJob.value?.completed).toBe(4);
+    expect(mirror.mirrorProgressPercent.value).toBe(40);
+    expect(statusCalls).toBe(0);
+
+    taskSummaryState.activeJobs = [];
+    await new Promise((r) => setTimeout(r, 10));
+    expect(statusCalls).toBe(1);
+    expect(mirror.mirrorStatus.value?.pageCount).toBe(12);
+    expect(mirror.syncingMirror.value).toBe(false);
   });
 });

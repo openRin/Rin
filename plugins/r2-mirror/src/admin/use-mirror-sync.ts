@@ -4,6 +4,7 @@ import {
   mutateJson,
   refreshTaskSummary,
   setCache,
+  taskSummaryState,
   toastApiError,
   useAdminI18n,
 } from "@openrin/admin-runtime";
@@ -13,8 +14,9 @@ import type {
   MirrorSyncResponseDTO,
   RerenderStaleEntriesResponse,
 } from "@openrin/blog-core/contracts";
+import type { BackgroundJobDTO } from "@openrin/contracts";
 import { toast } from "@openrin/ui";
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 
 const MIRROR_STATUS_PATH = "/api/v1/admin/mirror/status";
 const MIRROR_STATUS_CACHE_TTL_MS = 20_000;
@@ -27,96 +29,109 @@ interface BackgroundRerenderResponse extends Partial<RerenderStaleEntriesRespons
 
 const mirrorStatus = ref<MirrorStatusDTO | null>(null);
 const startingSync = ref(false);
-let pollTimer: ReturnType<typeof setTimeout> | null = null;
 let inflightStatus: Promise<MirrorStatusDTO | null> | null = null;
-let wasRunning = false;
-let pendingStartUntilMs = 0;
-let consecutiveErrors = 0;
+let wasActive = false;
+let watcherBound = false;
 
-const activeJob = computed<MirrorSyncJobDTO | null>(() => mirrorStatus.value?.job ?? null);
+function mapBackgroundJobToMirrorJob(job: BackgroundJobDTO): MirrorSyncJobDTO {
+  const status: MirrorSyncJobDTO["status"] =
+    job.status === "completed"
+      ? "completed"
+      : job.status === "failed" || job.status === "cancelled"
+        ? "failed"
+        : "running";
+  const done = job.completed + job.skipped + job.failed;
+  const durationMs =
+    job.startedAt && job.finishedAt
+      ? Math.max(0, Date.parse(job.finishedAt) - Date.parse(job.startedAt))
+      : null;
+  return {
+    status,
+    total: job.total,
+    completed: done,
+    written: job.completed,
+    deleted: 0,
+    purged: 0,
+    startedAt: job.startedAt ?? job.createdAt,
+    updatedAt: job.updatedAt,
+    finishedAt: job.finishedAt,
+    durationMs: Number.isFinite(durationMs) ? durationMs : null,
+    ...(job.lastError ? { error: job.lastError } : {}),
+  };
+}
+
+const liveTaskJob = computed<BackgroundJobDTO | null>(
+  () => taskSummaryState.activeJobs.find((j) => j.type === "mirror:sync") ?? null,
+);
+
+const activeJob = computed<MirrorSyncJobDTO | null>(() => {
+  if (liveTaskJob.value) return mapBackgroundJobToMirrorJob(liveTaskJob.value);
+  return mirrorStatus.value?.job ?? null;
+});
+
 const hasStaleEntries = computed(() => (mirrorStatus.value?.staleEntryCount ?? 0) > 0);
-const syncingMirror = computed(() => startingSync.value || activeJob.value?.status === "running");
+const syncingMirror = computed(
+  () =>
+    startingSync.value ||
+    liveTaskJob.value?.status === "running" ||
+    liveTaskJob.value?.status === "queued" ||
+    activeJob.value?.status === "running",
+);
 const mirrorProgressPercent = computed(() => {
   const job = activeJob.value;
   if (!job || job.total <= 0) return 0;
   return Math.min(100, Math.round((job.completed / job.total) * 100));
 });
 
-function stopPolling() {
-  if (pollTimer !== null) {
-    clearTimeout(pollTimer);
-    pollTimer = null;
-  }
-}
-
-function schedulePoll(delayMs = 1500) {
-  stopPolling();
-  pollTimer = setTimeout(() => {
-    void refreshMirrorStatus(true);
-  }, delayMs);
-}
-
-function handleJobTransition(next: MirrorStatusDTO | null) {
-  const job = next?.job ?? null;
-  if (job?.status === "running") {
-    wasRunning = true;
-    consecutiveErrors = 0;
-    pendingStartUntilMs = 0;
-    invalidateCache(MIRROR_STATUS_PATH);
-    schedulePoll();
-    return;
-  }
-  if (
-    wasRunning &&
-    Date.now() < pendingStartUntilMs &&
-    job?.status !== "completed" &&
-    job?.status !== "failed"
-  ) {
-    schedulePoll();
-    return;
-  }
-  stopPolling();
-  if (wasRunning && job) {
-    wasRunning = false;
-    pendingStartUntilMs = 0;
-    const { t } = useAdminI18n();
-    if (job.status === "completed") {
-      toast.success(
-        t("adminSettings.mirrorSynced", {
-          written: job.written,
-          durationMs: job.durationMs ?? 0,
-        }),
-      );
-    } else if (job.status === "failed") {
-      toast.error(job.error || t("adminSettings.mirrorSyncFailed"));
-    }
-    void refreshTaskSummary(true);
-  }
+function ensureTaskTransitionWatcher() {
+  if (watcherBound) return;
+  watcherBound = true;
+  watch(
+    () => liveTaskJob.value?.id ?? "",
+    (nextId, prevId) => {
+      if (nextId) {
+        wasActive = true;
+        invalidateCache(MIRROR_STATUS_PATH);
+        return;
+      }
+      if (prevId || wasActive) {
+        wasActive = false;
+        void refreshMirrorStatus(true);
+      }
+    },
+  );
 }
 
 async function refreshMirrorStatus(force = false): Promise<MirrorStatusDTO | null> {
+  ensureTaskTransitionWatcher();
   if (inflightStatus) return inflightStatus;
   const req = (async () => {
     try {
-      if (force) {
-        invalidateCache(MIRROR_STATUS_PATH);
-      }
+      if (force) invalidateCache(MIRROR_STATUS_PATH);
       const next = await cachedGet<MirrorStatusDTO>(
         MIRROR_STATUS_PATH,
         force,
         MIRROR_STATUS_CACHE_TTL_MS,
       );
-      consecutiveErrors = 0;
       mirrorStatus.value = next;
-      handleJobTransition(next);
+      if (next?.job?.status === "running") {
+        wasActive = true;
+      } else if (wasActive && next?.job && !liveTaskJob.value) {
+        wasActive = false;
+        const { t } = useAdminI18n();
+        if (next.job.status === "completed") {
+          toast.success(
+            t("adminSettings.mirrorSynced", {
+              written: next.job.written,
+              durationMs: next.job.durationMs ?? 0,
+            }),
+          );
+        } else if (next.job.status === "failed") {
+          toast.error(next.job.error || t("adminSettings.mirrorSyncFailed"));
+        }
+      }
       return next;
     } catch {
-      if (wasRunning && consecutiveErrors < 3) {
-        consecutiveErrors += 1;
-        schedulePoll(1500 * 2 ** consecutiveErrors);
-      } else {
-        stopPolling();
-      }
       return mirrorStatus.value;
     } finally {
       inflightStatus = null;
@@ -131,23 +146,22 @@ export async function loadMirrorStatus(force = false): Promise<MirrorStatusDTO |
 }
 
 export function setInitialMirrorStatus(next: MirrorStatusDTO | null): void {
+  ensureTaskTransitionWatcher();
   mirrorStatus.value = next;
   if (next === null) {
-    stopPolling();
     startingSync.value = false;
-    wasRunning = false;
-    pendingStartUntilMs = 0;
-    consecutiveErrors = 0;
+    wasActive = false;
     inflightStatus = null;
     invalidateCache(MIRROR_STATUS_PATH);
     return;
   }
   if (next.job?.status !== "running") {
     setCache(MIRROR_STATUS_PATH, next);
+    wasActive = false;
   } else {
     invalidateCache(MIRROR_STATUS_PATH);
+    wasActive = true;
   }
-  handleJobTransition(next);
 }
 
 export async function triggerMirrorSync(): Promise<void> {
@@ -181,9 +195,7 @@ export async function triggerMirrorSync(): Promise<void> {
       "/api/v1/admin/mirror/sync?background=1",
     );
     if (res.background && res.accepted) {
-      wasRunning = true;
-      pendingStartUntilMs = Date.now() + 6_000;
-      consecutiveErrors = 0;
+      wasActive = true;
       if (mirrorStatus.value) {
         mirrorStatus.value = {
           ...mirrorStatus.value,
@@ -204,10 +216,9 @@ export async function triggerMirrorSync(): Promise<void> {
       invalidateCache(MIRROR_STATUS_PATH);
       toast.info(t("adminSettings.mirrorSyncStarted"));
       void refreshTaskSummary(true);
-      schedulePoll();
       return;
     }
-    wasRunning = false;
+    wasActive = false;
     toast.success(
       t("adminSettings.mirrorSynced", {
         written: res.written,
@@ -217,8 +228,7 @@ export async function triggerMirrorSync(): Promise<void> {
     await refreshMirrorStatus(true);
     void refreshTaskSummary(true);
   } catch (err) {
-    wasRunning = false;
-    stopPolling();
+    wasActive = false;
     toastApiError(err, t("adminSettings.mirrorSyncFailed"));
     void refreshMirrorStatus(true);
   } finally {
@@ -227,6 +237,7 @@ export async function triggerMirrorSync(): Promise<void> {
 }
 
 export function useMirrorSync() {
+  ensureTaskTransitionWatcher();
   return {
     mirrorStatus,
     syncingMirror,
