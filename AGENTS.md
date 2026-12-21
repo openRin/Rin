@@ -20,8 +20,8 @@ Edge blogging platform: Cloudflare Workers + D1, Workers-native micro-frameworks
 
 - Keep fixes tightly scoped to the issue without unrelated refactors; add/update regression tests when behavior changes.
 - Verify locally (`bun run build && bun run check && bun run lint && bun run test`) and record concise verification evidence in the PR.
-- Link issues with `Fixes #N` (or `Closes #N`) in PRs/commits so `notify-released-issues.yml` automatically labels and notifies issues on release tags.
-- Cherry-pick qualifying fixes to active `release/*` branches when applicable; leave concise `en_US` status comments on issues and let `notify-released-issues.yml` post release-channel notifications and close issues on stable `release`.
+- Link issues with `Fixes #N` / `Closes #N` / `Resolves #N` in PRs/commits so GitHub closes them natively on PR merge and `notify-released-issues.yml` silently applies the `released` label on stable `vX.Y.Z` release tags.
+- Cherry-pick qualifying fixes to active `release/*` branches when applicable; leave concise `en_US` status comments on issues when needed. `notify-released-issues.yml` runs silently on stable `vX.Y.Z` tags only (adding `released` and removing `fixed-in-*`), posting zero comments and making zero `PATCH` close calls to avoid email notification storms.
 
 ## Acyclic DAG (strictly downward `@openrin/*`)
 

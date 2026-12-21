@@ -1,4 +1,4 @@
-name: Notify Released Issues
+name: Label Released Issues
 
 on:
   push:
@@ -10,8 +10,8 @@ permissions:
   issues: write
 
 jobs:
-  notify:
-    name: Label & notify issues included in release tag
+  label:
+    name: Silently label issues included in stable release tag
     if: github.repository == 'openRin/Rin'
     runs-on: ubuntu-latest
     steps:
@@ -23,162 +23,9 @@ jobs:
         with:
           bun-version: "1.4.5"
 
-      - name: Notify Referenced Issues
+      - name: Silently Label Released Issues
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
-        run: |
-          bun -e '
-            const token = process.env.GH_TOKEN!;
-            const repo = process.env.REPO!;
-            const tag = process.env.TAG!;
-            const ver = tag.replace(/^v/, "");
-
-            let channel: "nightly" | "alpha" | "rc" | "release" | null = null;
-            let labelName = "";
-            let labelColor = "0e8a16";
-            if (/-nightly/.test(ver)) {
-              channel = "nightly";
-              labelName = "published-nightly";
-              labelColor = "5319e7";
-            } else if (/-alpha/.test(ver)) {
-              channel = "alpha";
-              labelName = "published-alpha";
-              labelColor = "fbca04";
-            } else if (/-rc/.test(ver)) {
-              channel = "rc";
-              labelName = "published-rc";
-              labelColor = "1d76db";
-            } else if (/^\d+\.\d+\.\d+$/.test(ver)) {
-              channel = "release";
-              labelName = "released";
-              labelColor = "0e8a16";
-            } else {
-              console.log(`Skipping tag ${tag}: not a recognized 4-channel release tag.`);
-              process.exit(0);
-            }
-
-            const runGit = (args: string[]) => {
-              const proc = Bun.spawnSync(["git", ...args], { stdout: "pipe", stderr: "pipe" });
-              return { ok: proc.exitCode === 0, out: proc.stdout.toString().trim() };
-            };
-
-            const prevTagRes = runGit(["describe", "--tags", "--abbrev=0", "HEAD^"]);
-            const rangeArgs =
-              prevTagRes.ok && prevTagRes.out
-                ? ["log", `${prevTagRes.out}..HEAD`, "--format=%B"]
-                : ["log", "-n", "50", "HEAD", "--format=%B"];
-            const logText = runGit(rangeArgs).out;
-
-            const issueNums = new Set<number>();
-            const pattern = /(?:Fixes|Closes|Resolves)\s+#(\d+)|\(#(\d+)\)/gi;
-            for (const match of logText.matchAll(pattern)) {
-              const num = Number(match[1] ?? match[2]);
-              if (Number.isInteger(num) && num > 0) issueNums.add(num);
-            }
-
-            if (issueNums.size === 0) {
-              console.log(`No referenced issues found for ${tag} (previous tag: ${prevTagRes.out || "none"}).`);
-              process.exit(0);
-            }
-
-            const api = async (path: string, init?: RequestInit) => {
-              return fetch(`https://api.github.com${path}`, {
-                ...init,
-                headers: {
-                  Accept: "application/vnd.github+json",
-                  Authorization: `Bearer ${token}`,
-                  "X-GitHub-Api-Version": "2022-11-28",
-                  ...(init?.body ? { "Content-Type": "application/json" } : {}),
-                },
-              });
-            };
-
-            // Ensure channel label exists
-            const labelCheck = await api(`/repos/${repo}/labels/${encodeURIComponent(labelName)}`);
-            if (labelCheck.status === 404) {
-              const created = await api(`/repos/${repo}/labels`, {
-                method: "POST",
-                body: JSON.stringify({
-                  name: labelName,
-                  color: labelColor,
-                  description: `Fix published on the ${channel} channel`,
-                }),
-              });
-              if (!created.ok && created.status !== 422) {
-                throw new Error(`Failed to create label ${labelName}: ${created.status}`);
-              }
-            }
-
-            const tagUrl = `https://github.com/${repo}/releases/tag/${encodeURIComponent(tag)}`;
-            const commentBody = `This fix has been published in \`${tag}\` (\`${channel}\` channel).\n\n- Release / Tag: ${tagUrl}`;
-
-            for (const num of issueNums) {
-              const issueRes = await api(`/repos/${repo}/issues/${num}`);
-              if (issueRes.status === 404) {
-                console.log(`Skipping #${num}: not found.`);
-                continue;
-              }
-              if (!issueRes.ok) {
-                throw new Error(`Failed to fetch issue #${num}: ${issueRes.status}`);
-              }
-              const issue = (await issueRes.json()) as {
-                number: number;
-                state: string;
-                pull_request?: unknown;
-                labels: Array<{ name: string }>;
-              };
-              if (issue.pull_request) {
-                console.log(`Skipping #${num}: pull request, not an issue.`);
-                continue;
-              }
-
-              const addLabelRes = await api(`/repos/${repo}/issues/${num}/labels`, {
-                method: "POST",
-                body: JSON.stringify({ labels: [labelName] }),
-              });
-              if (!addLabelRes.ok) {
-                throw new Error(`Failed to add label ${labelName} to #${num}: ${addLabelRes.status}`);
-              }
-
-              const commentsRes = await api(`/repos/${repo}/issues/${num}/comments?per_page=100`);
-              const comments = commentsRes.ok
-                ? ((await commentsRes.json()) as Array<{ body?: string }>)
-                : [];
-              const alreadyCommented = comments.some((c) => c.body?.includes(`\`${tag}\``));
-              if (!alreadyCommented) {
-                const postRes = await api(`/repos/${repo}/issues/${num}/comments`, {
-                  method: "POST",
-                  body: JSON.stringify({ body: commentBody }),
-                });
-                if (!postRes.ok) {
-                  throw new Error(`Failed to comment on #${num}: ${postRes.status}`);
-                }
-                console.log(`Commented on #${num} for ${tag} (${channel}).`);
-              } else {
-                console.log(`Skipped duplicate comment on #${num} for ${tag}.`);
-              }
-
-              if (channel === "release") {
-                const existingLabels = new Set(issue.labels.map((l) => l.name));
-                for (const stale of ["fixed-in-main", "fixed-in-release"]) {
-                  if (existingLabels.has(stale)) {
-                    await api(`/repos/${repo}/issues/${num}/labels/${encodeURIComponent(stale)}`, {
-                      method: "DELETE",
-                    });
-                  }
-                }
-                if (issue.state === "open") {
-                  const closeRes = await api(`/repos/${repo}/issues/${num}`, {
-                    method: "PATCH",
-                    body: JSON.stringify({ state: "closed", state_reason: "completed" }),
-                  });
-                  if (!closeRes.ok) {
-                    throw new Error(`Failed to close #${num}: ${closeRes.status}`);
-                  }
-                  console.log(`Closed #${num} on stable release ${tag}.`);
-                }
-              }
-            }
-          '
+        run: bun scripts/lib/released-issues.ts
