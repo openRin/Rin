@@ -6,10 +6,14 @@
   border: 1px solid var(--rin-border);
   background: var(--rin-surface);
   overflow: hidden;
-  transition: border-color var(--rin-motion-fast);
+  transition:
+    border-color var(--rin-motion-fast),
+    box-shadow var(--rin-motion-fast);
 
   &:focus-within {
     border-color: var(--rin-accent);
+    box-shadow: 0 0 0 3px
+      var(--rin-focus-ring, color-mix(in srgb, var(--rin-accent) 16%, transparent));
   }
 
   &[data-fullscreen="true"] {
@@ -20,6 +24,10 @@
     height: 100dvh;
     border-radius: 0;
     border: 0;
+
+    &:focus-within {
+      box-shadow: none;
+    }
   }
 }
 
@@ -71,8 +79,7 @@
   overflow-y: auto;
 
   &:focus-visible {
-    outline: 2px solid var(--rin-accent);
-    outline-offset: -2px;
+    outline: none;
   }
 }
 

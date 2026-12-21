@@ -65,11 +65,16 @@ const { t } = useAdminI18n();
   font-size: 0.875rem;
   line-height: 1.5;
   resize: vertical;
+  transition:
+    border-color var(--rin-motion-fast),
+    box-shadow var(--rin-motion-fast);
 
+  &:focus,
   &:focus-visible {
-    outline: 2px solid var(--rin-accent);
-    outline-offset: 2px;
+    outline: none;
     border-color: var(--rin-accent);
+    box-shadow: 0 0 0 3px
+      var(--rin-focus-ring, color-mix(in srgb, var(--rin-accent) 16%, transparent));
   }
 }
 </style>
