@@ -60,7 +60,7 @@ jobs:
         run: |
           mkdir -p /tmp/pw
           printf '{"private":true}\n' > /tmp/pw/package.json
-          bun add --cwd /tmp/pw playwright-core@1.52.0
+          bun add --cwd /tmp/pw playwright-core@1.66.1
           /tmp/pw/node_modules/.bin/playwright-core install chromium
           /tmp/pw/node_modules/.bin/playwright-core install-deps chromium
 
