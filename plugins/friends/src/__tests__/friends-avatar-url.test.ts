@@ -1,4 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import {
+  AdminFriendSchema,
+  ApplyFriendSchema,
+  UpdateFriendSchema,
+} from "@openrin/blog-core/contracts";
+import { v } from "@openrin/contracts";
 import { extractHostedAvatarPrefixes, isExternalAvatarUrl } from "../admin/avatar-url.ts";
 import { isAlreadyLocalAvatarUrl } from "../server/friends-avatars.ts";
 
@@ -111,5 +117,36 @@ describe("friends avatar URL hosted vs external detection", () => {
         "https://blobs.asrv.fun",
       ),
     ).toBe(false);
+  });
+
+  test("friend schemas enforce http:// or https:// siteUrl and rssUrl", () => {
+    const base = { name: "Demo", avatarUrl: "https://cdn.example/a.png" };
+    expect(
+      v.safeParse(ApplyFriendSchema, { ...base, siteUrl: "https://rin.example" }).success,
+    ).toBe(true);
+    expect(v.safeParse(ApplyFriendSchema, { ...base, siteUrl: "http://rin.example" }).success).toBe(
+      true,
+    );
+    expect(
+      v.safeParse(ApplyFriendSchema, { ...base, siteUrl: "javascript:alert(1)" }).success,
+    ).toBe(false);
+    expect(
+      v.safeParse(ApplyFriendSchema, { ...base, siteUrl: "data:text/html,<script>" }).success,
+    ).toBe(false);
+    expect(v.safeParse(ApplyFriendSchema, { ...base, siteUrl: "ftp://rin.example" }).success).toBe(
+      false,
+    );
+    expect(
+      v.safeParse(ApplyFriendSchema, {
+        ...base,
+        siteUrl: "https://rin.example",
+        rssUrl: "javascript:void(0)",
+      }).success,
+    ).toBe(false);
+    expect(
+      v.safeParse(AdminFriendSchema, { ...base, siteUrl: "javascript:alert(1)" }).success,
+    ).toBe(false);
+    expect(v.safeParse(UpdateFriendSchema, { siteUrl: "javascript:alert(1)" }).success).toBe(false);
+    expect(v.safeParse(UpdateFriendSchema, { siteUrl: "https://rin.example" }).success).toBe(true);
   });
 });

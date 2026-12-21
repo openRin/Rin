@@ -65,8 +65,12 @@
   color: var(--classic-text);
 
   &:hover .classic-brand-title {
-    color: var(--classic-theme);
+    color: var(--rin-accent-text);
   }
+}
+
+.classic-compact-desktop > .classic-brand {
+  max-width: 40%;
 }
 
 .classic-brand-avatar {
@@ -152,7 +156,7 @@
 
   &:hover,
   &[aria-current="page"] {
-    color: var(--classic-theme);
+    color: var(--rin-accent-text);
   }
 }
 
@@ -175,7 +179,7 @@
 
     &:hover,
     &[aria-current="page"] {
-      color: var(--classic-theme);
+      color: var(--rin-accent-text);
     }
   }
 }
@@ -226,5 +230,15 @@
       background: rgb(var(--classic-border-rgb) / 0.06);
       color: var(--classic-text);
     }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .classic-compact-desktop,
+  .classic-compact-mobile,
+  .classic-brand-title,
+  .classic-nav-link,
+  .classic-circle-btn {
+    transition: none;
   }
 }

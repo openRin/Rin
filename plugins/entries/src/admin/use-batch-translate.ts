@@ -1,4 +1,4 @@
-import { useAdminI18n, usePolling } from "@openrin/admin-runtime";
+import { toastApiError, useAdminI18n, usePolling } from "@openrin/admin-runtime";
 import type {
   BatchTranslateEntriesResponse,
   BatchTranslateJobStatus,
@@ -15,6 +15,8 @@ export function useBatchTranslate(options: { onComplete: () => Promise<void> | v
   const browserRunning = ref(false);
   const cancelling = ref(false);
   let cancelRequested = false;
+  let pollFailures = 0;
+  const MAX_POLL_FAILURES = 3;
 
   const { start: startTranslatePoll, stop: stopTranslatePoll } = usePolling(
     pollTranslateStatus,
@@ -52,6 +54,7 @@ export function useBatchTranslate(options: { onComplete: () => Promise<void> | v
   async function pollTranslateStatus() {
     try {
       const res = await entriesApi.getBatchTranslateStatus();
+      pollFailures = 0;
       queueBound.value = res.queueBound;
       const prevStatus = translateJob.value?.status;
       translateJob.value = res.job;
@@ -61,8 +64,12 @@ export function useBatchTranslate(options: { onComplete: () => Promise<void> | v
           await finishJobToast(res.job);
         }
       }
-    } catch {
-      stopTranslatePoll();
+    } catch (err) {
+      pollFailures += 1;
+      if (pollFailures >= MAX_POLL_FAILURES) {
+        stopTranslatePoll();
+        toastApiError(err, t("adminEntries.batchTranslateFailed"));
+      }
     }
   }
 
@@ -70,6 +77,7 @@ export function useBatchTranslate(options: { onComplete: () => Promise<void> | v
     queueBound.value = status.queueBound;
     translateJob.value = status.job;
     if (status.job?.status === "running" && status.job.mode !== "browser") {
+      pollFailures = 0;
       startTranslatePoll();
     }
   }
@@ -119,6 +127,7 @@ export function useBatchTranslate(options: { onComplete: () => Promise<void> | v
       void runBrowserChunks(res.jobId, res.pendingTasks);
       return;
     }
+    pollFailures = 0;
     startTranslatePoll();
     void pollTranslateStatus();
   }
@@ -132,6 +141,8 @@ export function useBatchTranslate(options: { onComplete: () => Promise<void> | v
       const res = await entriesApi.cancelBatchTranslate(translateJob.value?.id);
       translateJob.value = res.job;
       toast.info(t("adminEntries.batchTranslateCancelled"));
+    } catch (err) {
+      toastApiError(err, t("common.error"));
     } finally {
       browserRunning.value = false;
       cancelling.value = false;

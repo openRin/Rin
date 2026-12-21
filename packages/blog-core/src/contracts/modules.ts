@@ -142,14 +142,29 @@ export interface FriendDTO {
   createdAt: string;
 }
 
+function isHttpUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 const FriendAvatarUrlSchema = v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(512));
+const FriendHttpUrlSchema = v.pipe(
+  v.string(),
+  v.trim(),
+  v.url(),
+  v.check(isHttpUrl, "Only http:// and https:// URLs are allowed"),
+);
 
 export const ApplyFriendSchema = v.object({
   name: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(80)),
   description: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(240)), ""),
   avatarUrl: FriendAvatarUrlSchema,
-  siteUrl: v.pipe(v.string(), v.trim(), v.url()),
-  rssUrl: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.url())), null),
+  siteUrl: FriendHttpUrlSchema,
+  rssUrl: v.optional(v.nullable(FriendHttpUrlSchema), null),
   turnstileToken: v.optional(v.pipe(v.string(), v.trim()), ""),
 });
 
@@ -157,7 +172,7 @@ export const AdminFriendSchema = v.object({
   name: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(80)),
   description: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(240)), ""),
   avatarUrl: FriendAvatarUrlSchema,
-  siteUrl: v.pipe(v.string(), v.trim(), v.url()),
+  siteUrl: FriendHttpUrlSchema,
   rssUrl: v.optional(v.nullable(v.string()), null),
   status: v.optional(v.picklist(FRIEND_STATUSES), "approved"),
   sortOrder: v.optional(v.pipe(v.number(), v.integer()), 0),
@@ -167,7 +182,7 @@ export const UpdateFriendSchema = v.object({
   name: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(80))),
   description: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(240))),
   avatarUrl: v.optional(FriendAvatarUrlSchema),
-  siteUrl: v.optional(v.pipe(v.string(), v.trim(), v.url())),
+  siteUrl: v.optional(FriendHttpUrlSchema),
   rssUrl: v.optional(v.nullable(v.string())),
   status: v.optional(v.picklist(FRIEND_STATUSES)),
   sortOrder: v.optional(v.pipe(v.number(), v.integer())),

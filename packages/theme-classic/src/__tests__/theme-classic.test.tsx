@@ -16,7 +16,7 @@ import { themeClassic } from "../index.ts";
 import { BODY_ENHANCE_SCRIPT, HEAD_THEME_SCRIPT } from "../scripts/enhance.ts";
 import { NAV_OVERFLOW_SOURCE } from "../scripts/nav-overflow.ts";
 import { themeClassicSettingsSchema } from "../settings.ts";
-import { resolveClassicPalette } from "../theme-color.ts";
+import { getContrastRatio, resolveClassicPalette } from "../theme-color.ts";
 
 registerTranslations("en", {
   search: { title: "Search", subtitle: "Full-text search" },
@@ -93,14 +93,34 @@ describe("@openrin/theme-classic settings and palette", () => {
     expect(invalid.feedCardVariant).toBe("default");
   });
 
-  test("resolves palette RGB and darkened hover/active shades safely", () => {
+  test("resolves palette RGB, hover/active shades, and WCAG AA accessible tokens safely", () => {
     const defaultPalette = resolveClassicPalette(undefined);
     expect(defaultPalette).toEqual({
       theme: "#fc466b",
       themeRgb: "252 70 107",
       hover: "#b0314b",
       active: "#972a40",
+      text: "#c81e51",
+      solid: "#c81e51",
+      solidForeground: "#ffffff",
+      darkText: "#ff8aa3",
+      darkSolid: "#ff7491",
+      darkSolidForeground: "#171717",
+      darkHover: "#ff8aa3",
+      darkActive: "#ffa1b5",
     });
+    expect(getContrastRatio(defaultPalette.text, "#ffffff")).toBeGreaterThanOrEqual(4.5);
+    expect(getContrastRatio(defaultPalette.text, "#f5f5f5")).toBeGreaterThanOrEqual(4.5);
+    expect(
+      getContrastRatio(defaultPalette.solid, defaultPalette.solidForeground),
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(getContrastRatio(defaultPalette.darkText, "#333333")).toBeGreaterThanOrEqual(4.5);
+    expect(
+      getContrastRatio(defaultPalette.darkSolid, defaultPalette.darkSolidForeground),
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      getContrastRatio(defaultPalette.darkHover, defaultPalette.darkSolidForeground),
+    ).toBeGreaterThanOrEqual(4.5);
 
     const invalidPalette = resolveClassicPalette("red; } body { display: none");
     expect(invalidPalette.theme).toBe("#fc466b");
@@ -109,6 +129,16 @@ describe("@openrin/theme-classic settings and palette", () => {
     expect(customPalette.themeRgb).toBe("100 100 100");
     expect(customPalette.hover).toBe("#464646");
     expect(customPalette.active).toBe("#3c3c3c");
+    expect(getContrastRatio(customPalette.text, "#ffffff")).toBeGreaterThanOrEqual(4.5);
+    expect(getContrastRatio(customPalette.darkText, "#333333")).toBeGreaterThanOrEqual(4.5);
+
+    // Extreme bright custom accent stays readable in both light and dark modes
+    const brightPalette = resolveClassicPalette("#fbbf24");
+    expect(getContrastRatio(brightPalette.text, "#ffffff")).toBeGreaterThanOrEqual(4.5);
+    expect(
+      getContrastRatio(brightPalette.solid, brightPalette.solidForeground),
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(getContrastRatio(brightPalette.darkText, "#333333")).toBeGreaterThanOrEqual(4.5);
   });
 
   test("renders header variants (classic/compact, fixed/static/reveal) and Home/Entry accurately", async () => {
@@ -272,18 +302,56 @@ describe("@openrin/theme-classic settings and palette", () => {
       }),
     );
     expect(plainFriendsHtml).toContain('data-slot="apply-btn"');
-    expect(plainFriendsHtml).not.toContain("classic-friend-notice");
+    expect(plainFriendsHtml).not.toContain('<details class="classic-friend-notice">');
 
     const noticeFriendsHtml = await renderHtmlDocument(
       themeClassic.pages.Friends!({
-        model: { site, friends: [], noticeHtml: "<p>Mutual links only.</p>" },
+        model: {
+          site,
+          friends: [
+            {
+              id: 1,
+              name: "Safe Friend",
+              description: "HTTPS site",
+              avatarUrl: "https://cdn.example/a.png",
+              siteUrl: "https://safe.example",
+              rssUrl: null,
+              status: "approved",
+              healthStatus: "healthy",
+              lastCheckedAt: null,
+              sortOrder: 0,
+              createdAt: "2026-12-15T00:00:00Z",
+            },
+            {
+              id: 2,
+              name: "Unsafe Friend",
+              description: "Bad scheme",
+              avatarUrl: "https://cdn.example/b.png",
+              siteUrl: "javascript:alert(1)",
+              rssUrl: null,
+              status: "approved",
+              healthStatus: "healthy",
+              lastCheckedAt: null,
+              sortOrder: 1,
+              createdAt: "2026-12-15T00:00:00Z",
+            },
+          ],
+          noticeHtml: "<p>Mutual links only.</p>",
+        },
         slots: { friendApply: <span data-slot="apply-btn" /> },
         render,
       }),
     );
-    expect(noticeFriendsHtml).toContain("classic-friend-notice");
+    expect(noticeFriendsHtml).toContain('<details class="classic-friend-notice">');
     expect(noticeFriendsHtml).toContain("<p>Mutual links only.</p>");
     expect(noticeFriendsHtml).toContain('data-slot="apply-btn"');
+    // Notice disclosure and apply button stay in top header toolbar, never below the friend list
+    expect(noticeFriendsHtml.indexOf("classic-friend-notice")).toBeLessThan(
+      noticeFriendsHtml.indexOf("Safe Friend"),
+    );
+    expect(noticeFriendsHtml).toContain('href="https://safe.example/"');
+    expect(noticeFriendsHtml).not.toContain("javascript:alert(1)");
+    expect(noticeFriendsHtml).toContain('<div class="classic-friend-card">');
 
     const searchHtml = await renderHtmlDocument(
       themeClassic.pages.Search!({
@@ -1696,10 +1764,10 @@ describe("@openrin/theme-classic settings and palette", () => {
       "utf-8",
     );
     expect(tokensLess).toMatch(
-      /:where\(html\.theme-classic\)\s*\{[^}]*--classic-theme:\s*#fc466b;[^}]*--classic-theme-rgb:\s*252 70 107;/,
+      /:where\(html\.theme-classic\)\s*\{[^}]*--classic-theme:\s*#fc466b;[^}]*--classic-theme-rgb:\s*252 70 107;[^}]*--rin-accent-text:\s*#c81e51;[^}]*--rin-accent-solid:\s*#c81e51;/,
     );
     expect(tokensLess).toMatch(
-      /:where\(html\.theme-classic\.dark\),\s*:where\(html\.theme-classic\[data-color-mode="dark"\]\)\s*\{[^}]*--classic-theme:\s*#ff7491;[^}]*--classic-theme-rgb:\s*255 116 145;/,
+      /:where\(html\.theme-classic\.dark\),\s*:where\(html\.theme-classic\[data-color-mode="dark"\]\)\s*\{[^}]*--classic-theme:\s*#ff7491;[^}]*--classic-theme-rgb:\s*255 116 145;[^}]*--classic-theme-hover:\s*#ff8aa3;[^}]*--rin-accent-text:\s*#ff8aa3;[^}]*--rin-accent-solid:\s*#ff7491;/,
     );
     // Ensure high-specificity html.theme-classic / &.dark blocks do not override custom accentColor.
     const darkBlock = tokensLess.match(/&\.dark,\s*&\[data-color-mode="dark"\]\s*\{([^}]*)\}/);
@@ -1717,6 +1785,8 @@ describe("@openrin/theme-classic settings and palette", () => {
       }),
     );
     expect(html).toContain("html.theme-classic { --classic-theme: #336699;");
+    expect(html).toContain("--rin-accent-text:");
+    expect(html).toContain('html.theme-classic.dark, html.theme-classic[data-color-mode="dark"]');
   });
 
   test("renders multi-level groups, fold divider items, active propagation, and mobile collapsible groups", async () => {
@@ -1768,7 +1838,15 @@ describe("@openrin/theme-classic settings and palette", () => {
       expect(desktopNav).toContain(`data-nav-variant="${expectedVariant}"`);
       expect(desktopNav).toContain('data-rin-nav-group=""');
       expect(desktopNav).toContain('data-active="true"');
-      expect(desktopNav).toContain('aria-haspopup="menu"');
+      // WAI-ARIA Disclosure pattern: aria-expanded + aria-controls without menu/menuitem roles
+      expect(desktopNav).toContain('aria-expanded="false"');
+      expect(desktopNav).toContain(`aria-controls="classic-nav-${expectedVariant}-group-1"`);
+      expect(desktopNav).toContain(`id="classic-nav-${expectedVariant}-group-1"`);
+      expect(desktopNav).toContain(`aria-controls="classic-nav-${expectedVariant}-more"`);
+      expect(desktopNav).toContain(`id="classic-nav-${expectedVariant}-more"`);
+      expect(desktopNav).not.toContain('aria-haspopup="menu"');
+      expect(desktopNav).not.toContain('role="menu"');
+      expect(desktopNav).not.toContain('role="menuitem"');
       expect(desktopNav).toContain('data-rin-nav-more=""');
       expect(desktopNav).toContain('data-has-active="true"');
       expect(desktopNav).toContain('data-rin-nav-auto-slot=""');
@@ -1809,23 +1887,40 @@ describe("@openrin/theme-classic settings and palette", () => {
     expect(noFoldHtml).toContain('data-rin-nav-more="" hidden>');
     expect(noFoldHtml).not.toContain('class="classic-nav-folded-slot"');
 
-    // Styles obey zero left-border rule, unhide SR labels in menus, and define compact flex alignment
+    // Styles obey zero left-border rule, unhide SR labels in menus, and enforce disclosure UX polish
     const navLess = [
       readFileSync(new URL("../styles/_header-nav.less", import.meta.url), "utf-8"),
       readFileSync(new URL("../styles/_nav-dropdown.less", import.meta.url), "utf-8"),
       readFileSync(new URL("../styles/_layout-misc.less", import.meta.url), "utf-8"),
     ].join("\n");
     expect(navLess).not.toMatch(/border-left|border-inline-start/);
+    expect(navLess).toContain(".classic-compact-desktop > .classic-brand");
+    expect(navLess).toContain("max-width: 40%;");
     expect(navLess).toContain(".classic-compact-desktop > .classic-header-right");
     expect(navLess).toContain("flex: 1 1 auto;");
     expect(navLess).toContain("flex-wrap: nowrap;");
     expect(navLess).toContain("max-height: 70vh;");
+    expect(navLess).toContain("z-index: 65;");
+    expect(navLess).toContain('&[aria-expanded="true"]::after');
+    expect(navLess).toContain("overflow-x: hidden;");
+    expect(navLess).toContain("white-space: normal;");
+    expect(navLess).toContain("max-height: calc(100dvh - 5.5rem);");
+    expect(navLess).toContain("prefers-reduced-motion: reduce");
     expect(navLess).toContain(".rin-nav-label-sr");
 
-    // Inline script compiles cleanly and avoids innerHTML/outerHTML/insertAdjacentHTML
+    // Unused awayHeading label is removed from labels.ts
+    const labelsSource = readFileSync(new URL("../labels.ts", import.meta.url), "utf-8");
+    expect(labelsSource).not.toContain("awayHeading");
+
+    // Inline script compiles cleanly, implements disclosure focus/viewport handling, and avoids innerHTML
     expect(() => new Function(NAV_OVERFLOW_SOURCE)).not.toThrow();
     expect(() => new Function(BODY_ENHANCE_SCRIPT)).not.toThrow();
     expect(NAV_OVERFLOW_SOURCE).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML/);
+    expect(NAV_OVERFLOW_SOURCE).not.toContain('setAttribute("role","menuitem")');
+    expect(NAV_OVERFLOW_SOURCE).toContain("focusin");
+    expect(NAV_OVERFLOW_SOURCE).toContain("focusout");
+    expect(NAV_OVERFLOW_SOURCE).toContain("returnBtn.focus()");
+    expect(NAV_OVERFLOW_SOURCE).toContain("clampMenu");
     expect(BODY_ENHANCE_SCRIPT).toContain("data-rin-nav-overflow");
     expect(BODY_ENHANCE_SCRIPT).toContain("data-rin-nav-auto-slot");
   });

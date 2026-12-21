@@ -58,7 +58,6 @@ function DesktopNavLink({
       rel={item.external ? "noopener noreferrer" : undefined}
       aria-current={item.active ? "page" : undefined}
       aria-label={isIconOnly ? item.label : undefined}
-      role={inMenu ? "menuitem" : undefined}
       title={item.tooltip}
       data-rin-tooltip={inMenu ? undefined : item.tooltip}
       data-rin-nav-item={topLevel ? "" : undefined}
@@ -73,7 +72,7 @@ function DesktopNavLink({
   );
 }
 
-function DesktopNavGroup({ item }: { item: ExtendedNavItem }) {
+function DesktopNavGroup({ item, panelId }: { item: ExtendedNavItem; panelId: string }) {
   const children = item.children ?? [];
   const icon = resolveNavIcon(item);
   const hasIcon = Boolean(icon.svg || icon.url);
@@ -85,7 +84,7 @@ function DesktopNavGroup({ item }: { item: ExtendedNavItem }) {
         type="button"
         class={cx("classic-nav-link classic-nav-group-btn", isIconOnly && "is-icon-only")}
         aria-expanded="false"
-        aria-haspopup="menu"
+        aria-controls={panelId}
         aria-label={isIconOnly ? item.label : undefined}
         title={item.tooltip}
         data-rin-tooltip={item.tooltip}
@@ -95,7 +94,7 @@ function DesktopNavGroup({ item }: { item: ExtendedNavItem }) {
         {isIconOnly ? <span class="rin-nav-label-sr">{item.label}</span> : item.label}
         <Icon icon={ChevronDown} size={13} class="classic-nav-chevron" />
       </button>
-      <div class="classic-nav-menu classic-shadow" role="menu" hidden>
+      <div id={panelId} class="classic-nav-menu classic-shadow" hidden>
         {children.map((child) => (
           <DesktopNavLink item={child} inMenu />
         ))}
@@ -117,6 +116,7 @@ export function ClassicNav({
   const foldedItems = items.filter((item) => Boolean(item.folded));
   const hasFoldedActive = foldedItems.some((item) => isNavGroupActive(item));
   const navClass = variant === "pill" ? "classic-nav-pill classic-shadow" : "classic-nav-compact";
+  const morePanelId = `classic-nav-${variant}-more`;
 
   return (
     <nav
@@ -125,9 +125,9 @@ export function ClassicNav({
       data-rin-nav-overflow=""
       data-nav-variant={variant}
     >
-      {pinnedItems.map((item) =>
+      {pinnedItems.map((item, idx) =>
         item.children && item.children.length > 0 ? (
-          <DesktopNavGroup item={item} />
+          <DesktopNavGroup item={item} panelId={`classic-nav-${variant}-group-${idx}`} />
         ) : (
           <DesktopNavLink item={item} topLevel />
         ),
@@ -142,13 +142,13 @@ export function ClassicNav({
           type="button"
           class="classic-nav-link classic-nav-more-btn"
           aria-expanded="false"
-          aria-haspopup="menu"
+          aria-controls={morePanelId}
           data-has-active={hasFoldedActive ? "true" : undefined}
         >
           {labels.navMore}
           <Icon icon={ChevronDown} size={13} class="classic-nav-chevron" />
         </button>
-        <div class="classic-nav-menu classic-shadow is-align-end" role="menu" hidden>
+        <div id={morePanelId} class="classic-nav-menu classic-shadow is-align-end" hidden>
           <div class="classic-nav-auto-slot" data-rin-nav-auto-slot="" />
           {foldedItems.length > 0 ? (
             <div class="classic-nav-folded-slot">

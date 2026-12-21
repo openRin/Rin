@@ -106,11 +106,11 @@ qa("[data-classic-menu-toggle]").forEach((tg)=>{
   tg.addEventListener("click",(ev)=>{ev.stopPropagation();setO(tg.getAttribute("aria-expanded")!=="true");});
   qa("a",menu).forEach((a)=>a.addEventListener("click",()=>setO(false)));
   onDoc("click",(ev)=>{if(!tg.contains(ev.target)&&!menu.contains(ev.target))setO(false);});
-  onDoc("keydown",(ev)=>{if(ev.key==="Escape")setO(false);});
+  onDoc("keydown",(ev)=>{if(ev.key==="Escape"&&tg.getAttribute("aria-expanded")==="true"){setO(false);if(typeof tg.focus==="function")tg.focus();}});
 });
 
-onDoc("click",(ev)=>{qa(".classic-rss-popover[open]").forEach((el)=>{if(!el.contains(ev.target))el.removeAttribute("open");});});
-onDoc("keydown",(ev)=>{if(ev.key==="Escape")qa(".classic-rss-popover[open]").forEach((el)=>el.removeAttribute("open"));});
+onDoc("click",(ev)=>{qa(".classic-rss-popover[open],.classic-friend-notice[open]").forEach((el)=>{if(!el.contains(ev.target))el.removeAttribute("open");});});
+onDoc("keydown",(ev)=>{if(ev.key==="Escape")qa(".classic-rss-popover[open],.classic-friend-notice[open]").forEach((el)=>el.removeAttribute("open"));});
 
 const resH=(link)=>{
   const h=link?link.getAttribute("href")||"":"";

@@ -1,6 +1,10 @@
 :where(html.theme-classic) {
   --classic-theme: #fc466b;
   --classic-theme-rgb: 252 70 107;
+  --classic-theme-hover: #b0314b;
+  --classic-theme-active: #972a40;
+  --rin-accent-text: #c81e51;
+  --rin-accent-solid: #c81e51;
 }
 
 html.theme-classic {
@@ -13,8 +17,6 @@ html.theme-classic {
   --classic-text: #171717;
   --classic-text-muted: #52525b;
   --classic-border-rgb: 24 24 27;
-  --classic-theme-hover: #b0314b;
-  --classic-theme-active: #972a40;
   --classic-glow-alpha: 0.15;
   --classic-locale-dropdown-bg: rgb(255 255 255 / 0.78);
   --classic-header-scrolled-bg: rgb(255 255 255 / 0.2);
@@ -38,7 +40,7 @@ html.theme-classic {
   --rin-border: rgb(24 24 27 / 0.1);
   --rin-text: var(--classic-text);
   --rin-text-muted: var(--classic-text-muted);
-  --rin-accent: var(--classic-theme);
+  --rin-accent: var(--rin-accent-solid);
   --rin-accent-foreground: #ffffff;
   --rin-radius-sm: 0.5rem;
   --rin-radius-md: 0.75rem;
@@ -72,7 +74,7 @@ html.theme-classic {
     --rin-border: rgb(255 255 255 / 0.12);
     --rin-text: var(--classic-text);
     --rin-text-muted: var(--classic-text-muted);
-    --rin-accent: var(--classic-theme);
+    --rin-accent: var(--rin-accent-solid);
     --rin-accent-foreground: #171717;
     color-scheme: dark;
   }
@@ -95,6 +97,10 @@ html.theme-classic {
 :where(html.theme-classic[data-color-mode="dark"]) {
   --classic-theme: #ff7491;
   --classic-theme-rgb: 255 116 145;
+  --classic-theme-hover: #ff8aa3;
+  --classic-theme-active: #ffa1b5;
+  --rin-accent-text: #ff8aa3;
+  --rin-accent-solid: #ff7491;
 }
 
 html.theme-classic :focus-visible {

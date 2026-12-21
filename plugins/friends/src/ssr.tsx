@@ -1,4 +1,5 @@
 /** @jsxImportSource @openrin/jsx */
+import { sanitizeHttpUrl } from "@openrin/blog-core";
 import type { MediaVariantsLookup } from "@openrin/contracts/lite";
 import type { SsrNode } from "@openrin/jsx";
 import {
@@ -83,11 +84,16 @@ export const friendsSsrPlugin = defineSsrPlugin({
                   <Text as="h1" size="xl" weight="bold">
                     {s.t("nav.friends")}
                   </Text>
-                  {batch.friends.map((f) => (
-                    <a key={f.id} href={f.siteUrl}>
-                      {f.name}
-                    </a>
-                  ))}
+                  {batch.friends.map((f) => {
+                    const safeHref = sanitizeHttpUrl(f.siteUrl);
+                    return safeHref ? (
+                      <a key={f.id} href={safeHref} target="_blank" rel="noopener noreferrer">
+                        {f.name}
+                      </a>
+                    ) : (
+                      <span key={f.id}>{f.name}</span>
+                    );
+                  })}
                   {friendApply as SsrNode}
                 </Column>
               </Container>

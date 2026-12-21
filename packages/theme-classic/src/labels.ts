@@ -10,7 +10,6 @@ export interface ClassicLabels {
   system: string;
   dark: string;
   appearanceGroup: string;
-  awayHeading: string;
   tocLabel: string;
   rssHeading: string;
   protectedBadge: string;
@@ -36,7 +35,6 @@ const LABELS: Record<SupportedLocale, ClassicLabels> = {
     system: "跟随系统",
     dark: "深色",
     appearanceGroup: "外观模式",
-    awayHeading: "暂时离开",
     tocLabel: "文章目录",
     rssHeading: "RSS 订阅",
     protectedBadge: "加密",
@@ -60,7 +58,6 @@ const LABELS: Record<SupportedLocale, ClassicLabels> = {
     system: "跟隨系統",
     dark: "深色",
     appearanceGroup: "外觀模式",
-    awayHeading: "暫時離開",
     tocLabel: "文章目錄",
     rssHeading: "RSS 訂閱",
     protectedBadge: "加密",
@@ -84,7 +81,6 @@ const LABELS: Record<SupportedLocale, ClassicLabels> = {
     system: "System",
     dark: "Dark",
     appearanceGroup: "Appearance",
-    awayHeading: "Temporarily away",
     tocLabel: "Contents",
     rssHeading: "RSS Feed",
     protectedBadge: "Protected",
@@ -108,7 +104,6 @@ const LABELS: Record<SupportedLocale, ClassicLabels> = {
     system: "システム",
     dark: "ダーク",
     appearanceGroup: "外観モード",
-    awayHeading: "一時離脱中",
     tocLabel: "目次",
     rssHeading: "RSS フィード",
     protectedBadge: "保護済み",

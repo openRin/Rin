@@ -25,13 +25,15 @@ const { t } = useAdminI18n();
     @close="emit('close')"
   >
     <RinColumn :gap="3">
-      <label class="rin-text" data-size="xs" data-weight="medium">
+      <label for="admin-comment-edit-content" class="rin-text" data-size="xs" data-weight="medium">
         {{ t("adminComments.contentLabel") }}
       </label>
       <textarea
+        id="admin-comment-edit-content"
         v-model="content"
         rows="5"
         class="admin-comment-edit-textarea"
+        :aria-label="t('adminComments.contentLabel')"
         :placeholder="t('adminComments.contentPlaceholder')"
       />
       <RinRow :gap="2" justify="end">
@@ -64,8 +66,9 @@ const { t } = useAdminI18n();
   line-height: 1.5;
   resize: vertical;
 
-  &:focus {
-    outline: none;
+  &:focus-visible {
+    outline: 2px solid var(--rin-accent);
+    outline-offset: 2px;
     border-color: var(--rin-accent);
   }
 }

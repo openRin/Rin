@@ -1,8 +1,22 @@
 import { RawHtml } from "@openrin/jsx";
 import { RinImage, type ThemePageProps } from "@openrin/theme-sdk";
-import { Column, Grid, RinEmptyState, Row, Text } from "@openrin/ui/ssr";
+import { Column, Grid, Icon, RinEmptyState, Row, Text } from "@openrin/ui/ssr";
+import { ChevronDown } from "lucide";
 import { BaseLayout } from "../layouts/BaseLayout.tsx";
 import type { FriendsPageSlots, FriendsPageViewModel } from "../types.ts";
+
+function safeHttpHref(raw: string): string | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "http:" || parsed.protocol === "https:"
+      ? parsed.toString()
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 export function Friends({
   model,
@@ -15,6 +29,37 @@ export function Friends({
   const available = friends.filter((friend) => friend.healthStatus !== "unreachable");
   const away = friends.filter((friend) => friend.healthStatus === "unreachable");
 
+  const renderFriendCard = (friend: FriendsPageViewModel["friends"][number], isAway: boolean) => {
+    const href = safeHttpHref(friend.siteUrl);
+    const cardClass = isAway ? "classic-friend-card is-away" : "classic-friend-card";
+    const body = (
+      <>
+        <RinImage src={friend.avatarUrl} alt={friend.name} size="xs" referrerpolicy="no-referrer" />
+        <Text
+          as={isAway ? "h3" : "h2"}
+          size="md"
+          truncate
+          style="margin-top: 0.25rem; max-width: 100%;"
+        >
+          {friend.name}
+        </Text>
+        {!isAway && friend.description ? (
+          <Text as="p" size="sm" tone="muted" clamp={2} style="max-width: 100%;">
+            {friend.description}
+          </Text>
+        ) : null}
+      </>
+    );
+    if (!href) {
+      return <div class={cardClass}>{body}</div>;
+    }
+    return (
+      <a href={href} target="_blank" rel="noopener noreferrer" class={cardClass}>
+        {body}
+      </a>
+    );
+  };
+
   return (
     <BaseLayout
       site={site}
@@ -24,23 +69,25 @@ export function Friends({
       description={site.t("friends.subtitle")}
     >
       <Column gap={6}>
-        {!hasNotice ? (
-          <Row
-            as="header"
-            gap={4}
-            align="center"
-            justify="between"
-            wrap
-            class="classic-page-header"
-          >
-            <h1 class="classic-page-title">{site.t("friends.title")}</h1>
+        <Row as="header" gap={4} align="center" justify="between" wrap class="classic-page-header">
+          <h1 class="classic-page-title">{site.t("friends.title")}</h1>
+          <Row gap={2} align="center" wrap class="classic-friends-toolbar">
+            {hasNotice ? (
+              <details class="classic-friend-notice">
+                <summary class="classic-surface-pill classic-friend-notice-toggle">
+                  <span>{site.t("friends.applyTitle")}</span>
+                  <Icon icon={ChevronDown} size={14} class="classic-friend-notice-chevron" />
+                </summary>
+                <div class="classic-panel classic-shadow classic-friend-notice-panel">
+                  <div class="rin-prose classic-prose classic-friend-notice-body">
+                    <RawHtml html={noticeHtml} />
+                  </div>
+                </div>
+              </details>
+            ) : null}
             {slots.friendApply}
           </Row>
-        ) : (
-          <header class="classic-page-header">
-            <h1 class="classic-page-title">{site.t("friends.title")}</h1>
-          </header>
-        )}
+        </Row>
 
         {friends.length === 0 ? (
           <RinEmptyState title={site.t("friends.empty")} />
@@ -49,34 +96,7 @@ export function Friends({
             {available.length > 0 ? (
               <Column as="section" gap={4} aria-label={site.t("friends.title")}>
                 <Grid cols={4} gap={4}>
-                  {available.map((friend) => (
-                    <a
-                      href={friend.siteUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      class="classic-friend-card"
-                    >
-                      <RinImage
-                        src={friend.avatarUrl}
-                        alt={friend.name}
-                        size="xs"
-                        referrerpolicy="no-referrer"
-                      />
-                      <Text
-                        as="h2"
-                        size="md"
-                        truncate
-                        style="margin-top: 0.25rem; max-width: 100%;"
-                      >
-                        {friend.name}
-                      </Text>
-                      {friend.description ? (
-                        <Text as="p" size="sm" tone="muted" clamp={2} style="max-width: 100%;">
-                          {friend.description}
-                        </Text>
-                      ) : null}
-                    </a>
-                  ))}
+                  {available.map((friend) => renderFriendCard(friend, false))}
                 </Grid>
               </Column>
             ) : null}
@@ -93,48 +113,12 @@ export function Friends({
                   {site.t("friends.unreachable")}
                 </Text>
                 <Grid cols={4} gap={4}>
-                  {away.map((friend) => (
-                    <a
-                      href={friend.siteUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      class="classic-friend-card is-away"
-                    >
-                      <RinImage
-                        src={friend.avatarUrl}
-                        alt={friend.name}
-                        size="xs"
-                        referrerpolicy="no-referrer"
-                      />
-                      <Text
-                        as="h3"
-                        size="md"
-                        truncate
-                        style="margin-top: 0.25rem; max-width: 100%;"
-                      >
-                        {friend.name}
-                      </Text>
-                    </a>
-                  ))}
+                  {away.map((friend) => renderFriendCard(friend, true))}
                 </Grid>
               </Column>
             ) : null}
           </Column>
         )}
-
-        {hasNotice ? (
-          <section class="classic-panel classic-friend-notice">
-            <Row gap={3} align="center" justify="between" wrap class="classic-friend-notice-header">
-              <Text as="h2" size="md" weight="semibold">
-                {site.t("friends.applyTitle")}
-              </Text>
-              {slots.friendApply}
-            </Row>
-            <div class="rin-prose classic-prose classic-friend-notice-body">
-              <RawHtml html={noticeHtml} />
-            </div>
-          </section>
-        ) : null}
       </Column>
     </BaseLayout>
   );

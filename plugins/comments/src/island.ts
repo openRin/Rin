@@ -109,6 +109,7 @@ export async function mountCommentsIsland(
     class: "rin-textarea",
     rows: 4,
     required: true,
+    "aria-label": t("comments.contentPlaceholder"),
     placeholder: t("comments.contentPlaceholder"),
   });
 
