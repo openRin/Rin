@@ -11,7 +11,11 @@ import {
 } from "@openrin/blog-core/contracts";
 import type { InferOutput } from "@openrin/contracts";
 import { Router } from "@openrin/contracts/router";
-import { parseCacheEpochFromBatchResult, prepareCacheEpochBumpStatement } from "@openrin/core";
+import {
+  isMissingTableError,
+  parseCacheEpochFromBatchResult,
+  prepareCacheEpochBumpStatement,
+} from "@openrin/core";
 import { chunkArray, prepDelete, prepInsert, prepUpdate, type TableRow } from "@openrin/db";
 import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
@@ -129,16 +133,22 @@ export function createAdminFriendsRoutes(emit?: PluginRuntimeContext["emit"]) {
       ),
       ...(isApproved ? [prepareCacheEpochBumpStatement(db, nowIso)] : []),
     ];
-    const mediaCheckIdx = insertStmts.length;
-    if (checkMediaRef) {
-      insertStmts.push(
-        db.prepare("SELECT 1 AS hit FROM media_assets WHERE url = ? LIMIT 1").bind(avatarUrl),
-      );
-    }
     const results = await db.batch(insertStmts);
 
     const row = results[0]?.results?.[0] as TableRow<"friends">;
-    const hasMatchedAsset = checkMediaRef ? Boolean(results[mediaCheckIdx]?.results?.[0]) : true;
+    let hasMatchedAsset = !checkMediaRef;
+    if (checkMediaRef) {
+      try {
+        const mediaRow = await db
+          .prepare("SELECT 1 AS hit FROM media_assets WHERE url = ? LIMIT 1")
+          .bind(avatarUrl)
+          .first<{ hit?: number }>();
+        hasMatchedAsset = Boolean(mediaRow?.hit);
+      } catch (err) {
+        if (!isMissingTableError(err)) throw err;
+        hasMatchedAsset = false;
+      }
+    }
     if (hasMatchedAsset) {
       await syncAvatarRefs(c, row.id, row.name, row.avatar_url);
     }

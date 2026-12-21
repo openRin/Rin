@@ -1,4 +1,5 @@
 import { registerBlogPermissions } from "@openrin/blog-core/rbac";
+import { isMissingTableError } from "@openrin/core";
 import type { RinEnv, Router, ServerEnv } from "@openrin/server";
 import type { WorkerLifecycleHooks } from "@openrin/web-host";
 
@@ -24,7 +25,37 @@ function registerLazySitemapRoute(app: Router<ServerEnv>): void {
   app.get("/sitemap.xsl", async (c) => (await load()).handleSitemapXslRequest(c));
 }
 
+async function hasEntriesTable(db: D1Database | undefined): Promise<boolean> {
+  if (!db) return false;
+  try {
+    await db.prepare("SELECT 1 FROM entries LIMIT 1").first();
+    return true;
+  } catch (err) {
+    if (isMissingTableError(err)) return false;
+    throw err;
+  }
+}
+
 export const hooks: WorkerLifecycleHooks = {
+  extraRoutes: [
+    {
+      name: "sitemap-xsl",
+      match: ({ pathname }) => pathname === "/sitemap.xsl",
+      handle: async ({ env }) => {
+        if (!(await hasEntriesTable(env.DB))) {
+          return new Response("Not Found", { status: 404 });
+        }
+        const { SITEMAP_XSL } = await import("@openrin/plugin-entries/sitemap");
+        return new Response(SITEMAP_XSL, {
+          status: 200,
+          headers: {
+            "Content-Type": "application/xslt+xml; charset=utf-8",
+            "Cache-Control": "public, max-age=86400",
+          },
+        });
+      },
+    },
+  ],
   metaExtraRoutes: [registerLazyFeedRoutes, registerLazySitemapRoute],
   onApiKernelInit: (kernel) => {
     registerBlogPermissions();

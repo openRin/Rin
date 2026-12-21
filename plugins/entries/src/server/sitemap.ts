@@ -7,7 +7,7 @@ import {
   type StoredEntriesConfig,
 } from "@openrin/blog-core/contracts";
 import type { SitemapBatchPlanHookPayload, SitemapUrlItem } from "@openrin/blog-core/events";
-import { isMissingPinnedAtColumnError } from "@openrin/blog-core/fast-reader";
+import { isMissingPinnedAtColumnError, isMissingTableError } from "@openrin/blog-core/fast-reader";
 import type { I18nSettings, RinD1Database, SupportedLocale } from "@openrin/contracts";
 import type { Router, RouterContext } from "@openrin/contracts/router";
 import {
@@ -20,9 +20,9 @@ import { buildLocalizedPath } from "@openrin/i18n/routing";
 import type { ServerEnv } from "@openrin/server";
 import { escapeXml, safeJsonParse } from "@openrin/server/utils";
 import { buildContentEtag, matchesIfNoneMatch } from "./http-etag.ts";
-import { handleSitemapXslRequest } from "./sitemap-xsl.ts";
+import { handleSitemapXslRequest, SITEMAP_XSL } from "./sitemap-xsl.ts";
 
-export { handleSitemapXslRequest };
+export { handleSitemapXslRequest, SITEMAP_XSL };
 
 export async function handleSitemapRequest(c: RouterContext<ServerEnv>): Promise<Response> {
   const origin = new URL(c.req.url).origin;
@@ -71,6 +71,9 @@ export async function handleSitemapRequest(c: RouterContext<ServerEnv>): Promise
       if (includePinnedAt && isMissingPinnedAtColumnError(err)) {
         includePinnedAt = false;
         continue;
+      }
+      if (isMissingTableError(err)) {
+        return c.text("Not Found", 404);
       }
       throw err;
     }

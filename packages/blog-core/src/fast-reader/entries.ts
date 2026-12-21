@@ -62,6 +62,7 @@ export async function fetchPublishedEntriesBatchFast(
   tag: TagDTO | null;
   htmlByEntryLocale?: Map<string, string>;
   extras?: Record<string, unknown>;
+  missingTables?: boolean;
   mapEntries: (
     locale: SupportedLocale,
     pagination?: { limit?: number; offset?: number },
@@ -421,6 +422,7 @@ export async function fetchPublishedEntriesBatchFast(
     return {
       site: preloadedSite ?? DEFAULT_PUBLIC_SITE_CONFIG,
       tag: null,
+      missingTables: true,
       mapEntries: () => ({ items: [], total: 0 }),
     };
   }

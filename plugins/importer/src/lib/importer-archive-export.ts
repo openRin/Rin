@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
 import type { EntryStatus, EntryType } from "@openrin/blog-core/contracts";
-import { SETTING_KEYS } from "@openrin/core";
+import { isMissingTableError, SETTING_KEYS } from "@openrin/core";
 import { batchStatements, chunkArray, type RinDatabase, type TableRow } from "@openrin/db";
 import type { ServerEnv } from "@openrin/server";
 import { resolveImageMimeAndExt } from "@openrin/server/image-mime";
@@ -21,42 +21,75 @@ import {
 } from "./importer-archive-export-media.ts";
 import { exportArchiveMoments } from "./importer-archive-export-moments.ts";
 
+async function queryOptionalRows<T>(db: RinDatabase, query: string): Promise<T[]> {
+  try {
+    return ((await db.prepare(query).all<T>()).results ?? []) as T[];
+  } catch (err) {
+    if (isMissingTableError(err)) return [];
+    throw err;
+  }
+}
+
 export async function exportRinArchiveStream(
   db: RinDatabase,
   env: ServerEnv["Bindings"],
 ): Promise<ReadableStream<Uint8Array>> {
-  const [
-    entryBatchRes,
-    tagBatchRes,
-    commentBatchRes,
-    friendBatchRes,
-    userBatchRes,
-    mediaBatchRes,
-    s3SettingRes,
-  ] = await db.batch([
-    db.prepare("SELECT * FROM entries ORDER BY id ASC"),
-    db.prepare(
-      "SELECT et.entry_id, t.name FROM entry_tags et INNER JOIN tags t ON et.tag_id = t.id",
-    ),
-    db.prepare("SELECT * FROM comments ORDER BY id ASC"),
-    db.prepare("SELECT * FROM friends ORDER BY sort_order ASC, id ASC"),
-    db.prepare("SELECT id, username, display_name FROM users"),
-    db.prepare("SELECT id, key, url, mime_type, storage_backend FROM media_assets"),
-    db
-      .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
-      .bind(SETTING_KEYS.STORAGE_S3),
-  ]);
+  let entryRows: TableRow<"entries">[] = [];
+  let tagJoinRows: Array<{ entry_id: number; name: string }> = [];
+  let commentRows: TableRow<"comments">[] = [];
+  let friendRows: TableRow<"friends">[] = [];
+  let userRows: Array<{ id: number; username: string; display_name: string }> = [];
+  let mediaRows: ExportMediaAsset[] = [];
+  let rawS3Json: string | undefined;
 
-  const entryRows = (entryBatchRes?.results ?? []) as TableRow<"entries">[];
-  const tagJoinRows = (tagBatchRes?.results ?? []) as Array<{ entry_id: number; name: string }>;
-  const commentRows = (commentBatchRes?.results ?? []) as TableRow<"comments">[];
-  const friendRows = (friendBatchRes?.results ?? []) as TableRow<"friends">[];
-  const userRows = (userBatchRes?.results ?? []) as Array<{
-    id: number;
-    username: string;
-    display_name: string;
-  }>;
-  const mediaRows = (mediaBatchRes?.results ?? []) as ExportMediaAsset[];
+  try {
+    const [eR, tR, cR, fR, uR, mR, sR] = await db.batch([
+      db.prepare("SELECT * FROM entries ORDER BY id ASC"),
+      db.prepare(
+        "SELECT et.entry_id, t.name FROM entry_tags et INNER JOIN tags t ON et.tag_id = t.id",
+      ),
+      db.prepare("SELECT * FROM comments ORDER BY id ASC"),
+      db.prepare("SELECT * FROM friends ORDER BY sort_order ASC, id ASC"),
+      db.prepare("SELECT id, username, display_name FROM users"),
+      db.prepare("SELECT id, key, url, mime_type, storage_backend FROM media_assets"),
+      db
+        .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
+        .bind(SETTING_KEYS.STORAGE_S3),
+    ]);
+    entryRows = (eR?.results ?? []) as TableRow<"entries">[];
+    tagJoinRows = (tR?.results ?? []) as Array<{ entry_id: number; name: string }>;
+    commentRows = (cR?.results ?? []) as TableRow<"comments">[];
+    friendRows = (fR?.results ?? []) as TableRow<"friends">[];
+    userRows = (uR?.results ?? []) as Array<{ id: number; username: string; display_name: string }>;
+    mediaRows = (mR?.results ?? []) as ExportMediaAsset[];
+    rawS3Json = (sR?.results?.[0] as { value_json?: string } | undefined)?.value_json;
+  } catch (err) {
+    if (!isMissingTableError(err)) throw err;
+    const [uR, sR] = await db.batch([
+      db.prepare("SELECT id, username, display_name FROM users"),
+      db
+        .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
+        .bind(SETTING_KEYS.STORAGE_S3),
+    ]);
+    userRows = (uR?.results ?? []) as Array<{ id: number; username: string; display_name: string }>;
+    rawS3Json = (sR?.results?.[0] as { value_json?: string } | undefined)?.value_json;
+    [entryRows, tagJoinRows, commentRows, friendRows, mediaRows] = await Promise.all([
+      queryOptionalRows<TableRow<"entries">>(db, "SELECT * FROM entries ORDER BY id ASC"),
+      queryOptionalRows<{ entry_id: number; name: string }>(
+        db,
+        "SELECT et.entry_id, t.name FROM entry_tags et INNER JOIN tags t ON et.tag_id = t.id",
+      ),
+      queryOptionalRows<TableRow<"comments">>(db, "SELECT * FROM comments ORDER BY id ASC"),
+      queryOptionalRows<TableRow<"friends">>(
+        db,
+        "SELECT * FROM friends ORDER BY sort_order ASC, id ASC",
+      ),
+      queryOptionalRows<ExportMediaAsset>(
+        db,
+        "SELECT id, key, url, mime_type, storage_backend FROM media_assets",
+      ),
+    ]);
+  }
 
   const userById = new Map(userRows.map((u) => [u.id, u]));
   const entrySlugById = new Map(entryRows.map((e) => [e.id, e.slug]));
@@ -68,7 +101,6 @@ export async function exportRinArchiveStream(
   }
 
   const mediaByUrl = new Map(mediaRows.map((m) => [m.url, m]));
-  const rawS3Json = (s3SettingRes?.results?.[0] as { value_json?: string } | undefined)?.value_json;
   const exportS3Cfg = safeJsonParse<StoredStorageConfig>(rawS3Json, DEFAULT_STORAGE_S3);
   const manifest = {
     version: "rin-export-v2" as const,
