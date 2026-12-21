@@ -10,6 +10,7 @@ import type { RinEnv } from "@openrin/server";
 import { resolveTaskQueue } from "@openrin/server/bindings";
 import type { StoredStorageConfig } from "@openrin/server/settings-store";
 import { encodeStorageKey } from "@openrin/server/storage";
+import { createBackgroundJob } from "@openrin/server/task-manager";
 import { enqueueTask } from "@openrin/server/task-queue";
 import { safeJsonParse } from "@openrin/server/utils";
 import { toMediaVariantDto } from "./media-compress-job.ts";
@@ -342,6 +343,35 @@ export async function listMediaWithReferenceCountsAndS3(
       const startedMs = backfillRow?.value_json ? Date.parse(backfillRow.value_json) : Number.NaN;
       if (!(Number.isFinite(startedMs) && Date.now() - startedMs < 5 * 60 * 1000)) {
         const nowIso = new Date().toISOString();
+        const requestedId = crypto.randomUUID();
+        const job = await createBackgroundJob(rawDb, {
+          id: requestedId,
+          type: "media:backfill-refs",
+          pluginId: "media",
+          title: "adminMedia.taskBackfillRefs",
+          permission: "site:manage",
+          dedupeKey: "media:backfill-refs",
+          total: 1,
+          status: "queued",
+          phase: "adminMedia.backfillStageLight",
+          retryable: false,
+          cacheScope: "none",
+          meta: {
+            reason: "adminMedia.taskBackfillRefsReason",
+            summary: "adminMedia.taskBackfillRefsRunning",
+            summaryParams: { scanned: 0, refs: 0 },
+          },
+          supersedeActive: false,
+        }).catch(() => null);
+        if (job && job.id !== requestedId) {
+          await queryPageMediaReferencesAndVariants(
+            rawDb,
+            mediaRows,
+            refsByAsset,
+            hasDimensionsCol ? variantsByAsset : null,
+          );
+          return buildAssetOutput();
+        }
         await rawDb
           .prepare(
             "INSERT OR REPLACE INTO site_settings (key, value_json, is_public, updated_at) VALUES ('media.refs_backfilling', ?, 0, ?)",
@@ -351,7 +381,8 @@ export async function listMediaWithReferenceCountsAndS3(
           .catch(() => {});
         await enqueueTask(options.env, {
           type: "media:backfill-refs",
-          data: { stage: "light", offset: 0 },
+          data: { stage: "light", offset: 0, scannedRecords: 0, indexedRefs: 0 },
+          ...(job ? { _job: { id: job.id, generation: job.generation, managed: true } } : {}),
         });
       }
     }

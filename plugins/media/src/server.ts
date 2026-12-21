@@ -162,6 +162,13 @@ export const mediaServerPlugin = defineServerPlugin({
               Number.isFinite(batchSize) && batchSize > 0 ? batchSize : 10,
               rawStage,
               afterId,
+              undefined,
+              {
+                job: qCtx.job,
+                scannedRecords: Number(data.scannedRecords ?? 0),
+                indexedRefs: Number(data.indexedRefs ?? 0),
+                isFinalAttempt: qCtx.isFinalAttempt,
+              },
             );
           },
           {

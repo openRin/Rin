@@ -82,6 +82,17 @@ export const mediaAdmin = {
     blurhashClose: "关闭",
     taskCompress: "压缩媒体图片",
     taskBackfillRefs: "回填媒体引用索引",
+    taskBackfillRefsReason:
+      "首次建立媒体引用索引（访问媒体库且媒体数 > 20 时自动触发一次，完成后不再重复执行）",
+    taskBackfillRefsRunning:
+      "正在扫描站点配置、友链、动态、评论与文章中的媒体链接以建立引用计数索引（已扫描 {{scanned}} 条记录，建立 {{refs}} 条引用）",
+    taskBackfillRefsDone:
+      "已扫描 {{scanned}} 条记录并建立 {{refs}} 条媒体引用索引，用于媒体库「引用计数」与「未使用清理」",
+    backfillStageLight: "站点配置与友链",
+    backfillStageEntries: "文章与页面",
+    backfillStageMoments: "动态",
+    backfillStageComments: "评论",
+    backfillStageDone: "索引完成",
     taskRewriteUrls: "重写媒体链接地址",
     taskBatchDelete: "批量删除媒体资源",
   },
