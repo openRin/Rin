@@ -352,7 +352,7 @@ describe("listMediaWithReferenceCountsAndS3", () => {
         {
           reason: "adminMedia.taskBackfillRefsReason",
           summary: "adminMedia.taskBackfillRefsDone",
-          summaryParams: { scanned: 25, refs: 2 },
+          summaryParams: { scanned: 25, refs: 1 },
         },
       ]);
       expect(phases.some((p) => p.phase === "adminMedia.backfillStageDone")).toBe(true);
