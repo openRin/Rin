@@ -106,6 +106,7 @@ describe("post permalink presets (#649)", () => {
       "/search",
       "/rss.xml",
       "/sitemap.xml",
+      "/sitemap.xsl",
       "/robots.txt",
       "/post",
       "/posts",

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { DEFAULT_R2_CACHE_CONFIG, type R2CacheConfig } from "@openrin/contracts";
 import type { RinEnv } from "@openrin/server";
 import * as webHostMod from "@openrin/web-host";
+import { buildCorePaths, FEED_OR_META_PATH_RE, publicPathToR2Key } from "../mirror/paths.ts";
 import { renderPathToR2 } from "../mirror/render.ts";
 
 const spies: Array<{ mockRestore: () => void }> = [];
@@ -158,5 +159,32 @@ describe("renderPathToR2 HTML Cache-Control normalization", () => {
     expect((puts.get("robots.txt")?.httpMetadata as R2HTTPMetadata | undefined)?.cacheControl).toBe(
       "public, max-age=86400",
     );
+  });
+
+  test("includes /sitemap.xsl in core paths and mirrors it with xslt+xml content type and 24h cache", async () => {
+    expect(buildCorePaths(["zh-CN"], "zh-CN", 1, 10, {})).toContain("/sitemap.xsl");
+    expect(FEED_OR_META_PATH_RE.test("/sitemap.xsl")).toBe(true);
+    expect(publicPathToR2Key("/sitemap.xsl")).toBe("sitemap.xsl");
+
+    const metaSpy = spyOn(webHostMod, "handleMetaRequest").mockImplementation(
+      async () =>
+        new Response("<xsl:stylesheet />", {
+          status: 200,
+        }),
+    );
+    spies.push(metaSpy);
+
+    const { bucket, puts } = createCapturingBucket();
+    const key = await renderPathToR2(
+      bucket,
+      createStubEnv(),
+      "https://blog.example.com",
+      "/sitemap.xsl",
+    );
+
+    expect(key).toBe("sitemap.xsl");
+    const meta = puts.get("sitemap.xsl")?.httpMetadata as R2HTTPMetadata | undefined;
+    expect(meta?.contentType).toBe("application/xslt+xml; charset=utf-8");
+    expect(meta?.cacheControl).toBe("public, max-age=86400");
   });
 });

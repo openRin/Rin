@@ -60,6 +60,21 @@ Under **Admin → Site Settings → Static Page Cache** (in the **Cache Policy**
 
 ---
 
+## Search Engine Indexing
+
+If your site struggles to get indexed by Baidu, Petal Search, or other search engines after going live, the most common cause on Cloudflare is managed `robots.txt` rules rather than Rin's sitemap output:
+
+1. **Inspect Live `/robots.txt`**
+   - Open `https://your-domain/robots.txt`. If you see a `# BEGIN Cloudflare Managed content` block containing `Disallow: /` for crawlers such as `Baiduspider` or `PetalBot`, Cloudflare is actively blocking those search engines from crawling your site.
+2. **Disable or Adjust Cloudflare Managed `robots.txt`**
+   - In the Cloudflare Dashboard, open your domain and go to **AI Crawl Control** (or **Security → Bots**), then disable **Managed `robots.txt`** (or allow the search engine crawlers you want to index your site).
+   - Reload `/robots.txt` afterward to verify that the unwanted `Disallow: /` entries are gone.
+3. **Verify Sitemap & Resubmit**
+   - Open `/sitemap.xml` in a browser (Rin includes `/sitemap.xsl` to render it as a clean readable table) and confirm your post URLs look correct. Single-locale entries automatically omit redundant `<xhtml:link>` tags.
+   - Once `/robots.txt` permits crawling, resubmit `https://your-domain/sitemap.xml` in Google Search Console, Bing Webmaster Tools, or Baidu Search Resource Platform.
+
+---
+
 ## Troubleshooting Quick Reference
 
 | Symptom | Likely Cause | Resolution |

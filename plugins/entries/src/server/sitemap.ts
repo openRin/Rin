@@ -20,6 +20,9 @@ import { buildLocalizedPath } from "@openrin/i18n/routing";
 import type { ServerEnv } from "@openrin/server";
 import { escapeXml, safeJsonParse } from "@openrin/server/utils";
 import { buildContentEtag, matchesIfNoneMatch } from "./http-etag.ts";
+import { handleSitemapXslRequest } from "./sitemap-xsl.ts";
+
+export { handleSitemapXslRequest };
 
 function isMissingCategoriesTableError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err);
@@ -222,15 +225,18 @@ export async function handleSitemapRequest(c: RouterContext<ServerEnv>): Promise
 
   const xml = [
     '<?xml version="1.0" encoding="UTF-8"?>',
+    '<?xml-stylesheet type="text/xsl" href="/sitemap.xsl"?>',
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">',
     ...urlNodes.map((node) => {
       const inner = [
         `    <loc>${escapeXml(node.loc)}</loc>`,
         node.lastmod ? `    <lastmod>${escapeXml(node.lastmod)}</lastmod>` : "",
-        ...node.alternates.map(
-          (alt) =>
-            `    <xhtml:link rel="alternate" hreflang="${escapeXml(alt.hreflang)}" href="${escapeXml(alt.href)}" />`,
-        ),
+        ...(node.alternates.length > 1
+          ? node.alternates.map(
+              (alt) =>
+                `    <xhtml:link rel="alternate" hreflang="${escapeXml(alt.hreflang)}" href="${escapeXml(alt.href)}" />`,
+            )
+          : []),
       ]
         .filter(Boolean)
         .join("\n");
@@ -256,4 +262,5 @@ export async function handleSitemapRequest(c: RouterContext<ServerEnv>): Promise
 
 export function registerSitemapRoute(app: Router<ServerEnv>): void {
   app.get("/sitemap.xml", handleSitemapRequest);
+  app.get("/sitemap.xsl", handleSitemapXslRequest);
 }

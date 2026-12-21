@@ -19,9 +19,9 @@ function registerLazyFeedRoutes(app: Router<ServerEnv>): void {
 }
 
 function registerLazySitemapRoute(app: Router<ServerEnv>): void {
-  app.get("/sitemap.xml", async (c) =>
-    (await import("@openrin/plugin-entries/sitemap")).handleSitemapRequest(c),
-  );
+  const load = () => import("@openrin/plugin-entries/sitemap");
+  app.get("/sitemap.xml", async (c) => (await load()).handleSitemapRequest(c));
+  app.get("/sitemap.xsl", async (c) => (await load()).handleSitemapXslRequest(c));
 }
 
 export const hooks: WorkerLifecycleHooks = {

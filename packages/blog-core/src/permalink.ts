@@ -30,6 +30,7 @@ const RESERVED_ROOT_SEGMENTS = new Set([
   "atom.xml",
   "feed.json",
   "sitemap.xml",
+  "sitemap.xsl",
   "robots.txt",
 ]);
 

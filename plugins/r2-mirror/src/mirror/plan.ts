@@ -524,6 +524,7 @@ export async function prepareMirrorPlan(
       )) {
         if (
           p !== "/robots.txt" &&
+          p !== "/sitemap.xsl" &&
           !p.endsWith("/moments") &&
           !/\/moments\/page\/\d+$/.test(p) &&
           !p.endsWith("/friends") &&

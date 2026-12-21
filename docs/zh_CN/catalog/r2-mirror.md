@@ -54,7 +54,7 @@
 
 ### R2 对象键与元数据文件
 
-- **路径映射**：`/` → `index.html`；`/post/hello` → `post/hello/index.html`；`/en/archive` → `en/archive/index.html`；`robots.txt`、`sitemap.xml`、`rss.xml`、`atom.xml`、`feed.json`（含语言前缀）保持原路径。
+- **路径映射**：`/` → `index.html`；`/post/hello` → `post/hello/index.html`；`/en/archive` → `en/archive/index.html`；`robots.txt`、`sitemap.xml`、`sitemap.xsl`、`rss.xml`、`atom.xml`、`feed.json`（含语言前缀）保持原路径。
 - **元数据**：`_rin_mirror_manifest.json`、`_rin_mirror_progress.json`、`_rin_mirror_dirty.json`、`_rin_mirror_assets_hash.json`、`_rin_mirror_deploy_nonce.json`（5 分钟 TTL）。
 
 ### 自定义插件控制缓存作用域
