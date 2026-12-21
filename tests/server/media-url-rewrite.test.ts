@@ -2,8 +2,13 @@ import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import type { MediaRewriteUrlsPayload } from "@openrin/blog-core/events";
 import { createApiApp } from "@openrin/server";
 import { hashPassword } from "@openrin/server/crypto";
+import { registerCommentsMediaRewriteHooks } from "../../plugins/comments/src/server/media-hooks.ts";
+import { registerEntriesMediaRewriteHooks } from "../../plugins/entries/src/server/media-hooks.ts";
+import { registerFriendsMediaRewriteHooks } from "../../plugins/friends/src/server/media-hooks.ts";
+import type { MediaEventEmitter } from "../../plugins/media/src/lib/media-hooks.ts";
 import {
   extractLegacyHostFromAssetUrl,
   MEDIA_URL_REWRITE_TASK,
@@ -14,6 +19,7 @@ import {
   runMediaUrlRewriteChunk,
   startMediaUrlRewriteJob,
 } from "../../plugins/media/src/lib/media-url-rewrite.ts";
+import { registerMomentsMediaRewriteHooks } from "../../plugins/moments/src/server/media-hooks.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
 import { TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";
 
@@ -227,6 +233,18 @@ describe("media-url-rewrite chunked queue job", () => {
         now,
       );
 
+    const testEmitter = {
+      async serial(name: string, payload: unknown) {
+        if (name === "media:rewrite-urls") {
+          const rewritePayload = payload as MediaRewriteUrlsPayload;
+          registerFriendsMediaRewriteHooks(rewritePayload);
+          registerMomentsMediaRewriteHooks(rewritePayload);
+          registerCommentsMediaRewriteHooks(rewritePayload);
+          registerEntriesMediaRewriteHooks(rewritePayload);
+        }
+      },
+    } as MediaEventEmitter;
+
     await startMediaUrlRewriteJob(d1, env as never, {
       targetHost: "https://media.example.com",
       siteOrigin: "https://blog.example.com",
@@ -235,7 +253,7 @@ describe("media-url-rewrite chunked queue job", () => {
     while (queue.sent.length > 0) {
       const msg = queue.sent.shift() as { type: string; data: Record<string, unknown> };
       expect(msg.type).toBe(MEDIA_URL_REWRITE_TASK);
-      await runMediaUrlRewriteChunk(d1, env as never, msg.data);
+      await runMediaUrlRewriteChunk(d1, env as never, msg.data, { emit: testEmitter });
     }
 
     const job = await readMediaUrlRewriteJob(d1);
