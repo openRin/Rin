@@ -1,5 +1,8 @@
+import type { LiveMediaRefRecord, MediaLiveRefContributor } from "@openrin/blog-core/events";
 import type { MediaReferenceKind } from "@openrin/contracts";
+import { batchStatements } from "@openrin/db";
 import { encodeStorageKey } from "@openrin/server/storage";
+import { collectMediaRefContributors, type MediaEventEmitter } from "./media-hooks.ts";
 import { extractReferencedMediaKeys } from "./media-refs.ts";
 
 export const INDEXED_ONLY_REF_KINDS = ["entry", "moment", "comment"] as const;
@@ -30,17 +33,11 @@ const EXCLUDED_LIVE_SETTING_KEYS_SQL = [
 
 export const LIVE_SETTINGS_SQL = `SELECT key, value_json FROM site_settings WHERE key IN ('site.avatar', 'site.avatar_variants', 'site.favicon', 'site.favicon_variants', 'site.footer', 'friends.notice') OR (key NOT IN (${EXCLUDED_LIVE_SETTING_KEYS_SQL}) AND (instr(value_json, '/') > 0 OR instr(value_json, '.') > 0))`;
 
-export interface LiveLightweightMediaRef {
-  mediaKey: string;
-  kind: MediaReferenceKind;
-  id: number;
-  label: string;
-}
+export type LiveLightweightMediaRef = LiveMediaRefRecord;
 
 export interface LiveRefStatements {
   usersStmt: D1PreparedStatement;
   settingsStmt: D1PreparedStatement;
-  friendsStmt: D1PreparedStatement;
 }
 
 function collectSettingValues(
@@ -101,14 +98,12 @@ export function buildLiveRefStatements(rawDb: D1Database): LiveRefStatements {
       "SELECT id, username, display_name, avatar_url FROM users WHERE avatar_url IS NOT NULL AND avatar_url != ''",
     ),
     settingsStmt: rawDb.prepare(LIVE_SETTINGS_SQL),
-    friendsStmt: rawDb.prepare("SELECT id, name, avatar_url FROM friends WHERE avatar_url != ''"),
   };
 }
 
 export function extractLiveRefsFromBatchResults(
   usersRes: D1Result<unknown> | undefined,
   settingsRes: D1Result<unknown> | undefined,
-  friendsRes?: D1Result<unknown> | undefined,
 ): LiveLightweightMediaRef[] {
   const refs: LiveLightweightMediaRef[] = [];
 
@@ -133,37 +128,62 @@ export function extractLiveRefsFromBatchResults(
     }
   }
 
-  for (const f of (friendsRes?.results ?? []) as Array<{
-    id: number;
-    name: string;
-    avatar_url: string;
-  }>) {
-    if (!f.avatar_url) continue;
-    for (const mediaKey of extractReferencedMediaKeys([f.avatar_url])) {
-      refs.push({ mediaKey, kind: "friend", id: f.id, label: f.name });
+  return refs;
+}
+
+export async function runLiveRefBatchWithContributors(
+  rawDb: D1Database,
+  prefixStmts: readonly D1PreparedStatement[],
+  emitOverride?: MediaEventEmitter | null,
+): Promise<{
+  results: D1Result<unknown>[];
+  coreOffset: number;
+  contributorRefs: LiveLightweightMediaRef[];
+}> {
+  const { usersStmt, settingsStmt } = buildLiveRefStatements(rawDb);
+  const { liveContributors } = await collectMediaRefContributors(rawDb, emitOverride);
+  let activeContributors: MediaLiveRefContributor[] = [...liveContributors];
+
+  while (true) {
+    const contribStmts = activeContributors.flatMap((c) => c.statements as D1PreparedStatement[]);
+    const allStmts = [...prefixStmts, usersStmt, settingsStmt, ...contribStmts];
+    try {
+      const results = await batchStatements(rawDb, allStmts, 50);
+      const coreOffset = prefixStmts.length;
+      const contribStart = coreOffset + 2;
+      const contributorRefs: LiveLightweightMediaRef[] = [];
+      let cursor = contribStart;
+      for (const contrib of activeContributors) {
+        const len = contrib.statements.length;
+        contributorRefs.push(...contrib.parse(results, cursor));
+        cursor += len;
+      }
+      return { results, coreOffset, contributorRefs };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const missingIdx = activeContributors.findIndex(
+        (c) => c.table && msg.includes(`no such table: ${c.table}`),
+      );
+      if (missingIdx >= 0) {
+        activeContributors = activeContributors.filter((_, i) => i !== missingIdx);
+        continue;
+      }
+      throw err;
     }
   }
-
-  return refs;
 }
 
 export async function queryLiveLightweightMediaRefs(
   rawDb: D1Database,
+  emitOverride?: MediaEventEmitter | null,
 ): Promise<LiveLightweightMediaRef[]> {
-  const { usersStmt, settingsStmt, friendsStmt } = buildLiveRefStatements(rawDb);
-  try {
-    const [usersRes, settingsRes, friendsRes] = await rawDb.batch([
-      usersStmt,
-      settingsStmt,
-      friendsStmt,
-    ]);
-    return extractLiveRefsFromBatchResults(usersRes, settingsRes, friendsRes);
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (!msg.includes("no such table: friends")) {
-      throw err;
-    }
-    const [usersRes, settingsRes] = await rawDb.batch([usersStmt, settingsStmt]);
-    return extractLiveRefsFromBatchResults(usersRes, settingsRes);
-  }
+  const { results, coreOffset, contributorRefs } = await runLiveRefBatchWithContributors(
+    rawDb,
+    [],
+    emitOverride,
+  );
+  return [
+    ...extractLiveRefsFromBatchResults(results[coreOffset], results[coreOffset + 1]),
+    ...contributorRefs,
+  ];
 }

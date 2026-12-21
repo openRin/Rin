@@ -21,6 +21,8 @@
     }
   },
   "defaultEnabled": true,
+  "affectsPublicSite": true,
+  "usesProseEnhancer": true,
   "server": "./src/server.ts",
   "ssr": "./src/ssr.tsx",
   "admin": "./src/admin.ts",
@@ -32,7 +34,12 @@
   "serverCapabilities": {
     "routes": ["/v1/comments", "/v1/admin/comments"],
     "publicReadRoutes": ["/v1/comments"],
-    "events": ["analytics:overview-batch", "admin:settings-sections"],
+    "events": [
+      "analytics:overview-batch",
+      "admin:settings-sections",
+      "media:collect-live-refs",
+      "media:rewrite-urls"
+    ],
     "services": ["mcp", "notifier"],
     "requiresServices": ["turnstile"],
     "bindings": ["rateLimiter"]

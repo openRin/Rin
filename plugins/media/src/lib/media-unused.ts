@@ -1,9 +1,9 @@
 import { batchStatements, chunkArray } from "@openrin/db";
 import { encodeStorageKey } from "@openrin/server/storage";
 import {
-  buildLiveRefStatements,
   extractLiveRefsFromBatchResults,
   INDEXED_ONLY_REF_KINDS,
+  runLiveRefBatchWithContributors,
 } from "./media-live-refs.ts";
 
 interface NarrowMediaAssetRow {
@@ -70,25 +70,11 @@ export async function findUnusedMediaAssetIds(
   const refsIndexedStmt = rawDb.prepare(
     "SELECT value_json FROM site_settings WHERE key = 'media.refs_indexed' LIMIT 1",
   );
-  const { usersStmt, settingsStmt, friendsStmt } = buildLiveRefStatements(rawDb);
   const firstChunkStmt = buildMediaChunkStatement(rawDb, null, chunkSize, options.uploaderId);
-
-  let results: D1Result<unknown>[];
-  let hasFriendsTable = true;
-  try {
-    results = await rawDb.batch([
-      refsIndexedStmt,
-      usersStmt,
-      settingsStmt,
-      friendsStmt,
-      firstChunkStmt,
-    ]);
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (!msg.includes("no such table: friends")) throw err;
-    hasFriendsTable = false;
-    results = await rawDb.batch([refsIndexedStmt, usersStmt, settingsStmt, firstChunkStmt]);
-  }
+  const { results, coreOffset, contributorRefs } = await runLiveRefBatchWithContributors(rawDb, [
+    refsIndexedStmt,
+    firstChunkStmt,
+  ]);
 
   const refsIndexedVal = (results[0]?.results?.[0] as { value_json?: string } | undefined)
     ?.value_json;
@@ -100,14 +86,14 @@ export async function findUnusedMediaAssetIds(
     return { unusedIds: [], usedFastPath: true };
   }
 
-  const usersRes = results[1];
-  const settingsRes = results[2];
-  const friendsRes = hasFriendsTable ? results[3] : undefined;
-  const firstChunkRes = results[hasFriendsTable ? 4 : 3];
+  const firstChunkRes = results[1];
+  const usersRes = results[coreOffset];
+  const settingsRes = results[coreOffset + 1];
 
-  const liveRefKeys = new Set(
-    extractLiveRefsFromBatchResults(usersRes, settingsRes, friendsRes).map((r) => r.mediaKey),
-  );
+  const liveRefKeys = new Set([
+    ...extractLiveRefsFromBatchResults(usersRes, settingsRes).map((r) => r.mediaKey),
+    ...contributorRefs.map((r) => r.mediaKey),
+  ]);
 
   const unusedIds: number[] = [];
   let rows = (firstChunkRes?.results ?? []) as NarrowMediaAssetRow[];

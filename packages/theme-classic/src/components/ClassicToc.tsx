@@ -38,12 +38,18 @@ export function ClassicToc({ toc, style }: ClassicTocProps) {
   if (toc.length === 0) return null;
   const minDepth = Math.min(...toc.map((item) => item.depth));
   return (
-    <ul class="classic-toc-list" data-rin-toc-list="" style={style}>
+    <ul class="rin-toc-list" data-rin-toc-list="" style={style}>
       {toc.map((item) => {
         const level = Math.min(6, Math.max(1, item.depth - minDepth + 1));
         return (
-          <li class="classic-toc-item" data-level={level} data-depth={item.depth}>
-            <a href={`#${item.id}`} class="classic-toc-link" data-level={level} title={item.text}>
+          <li class="rin-toc-item" data-level={level} data-depth={item.depth}>
+            <a
+              href={`#${item.id}`}
+              class="rin-toc-link"
+              data-rin-toc-link=""
+              data-level={level}
+              title={item.text}
+            >
               {item.text}
             </a>
           </li>

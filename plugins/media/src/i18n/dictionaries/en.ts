@@ -21,6 +21,7 @@ export const mediaAdmin = {
     refEntry: "Post · {{label}}",
     refMoment: "Moment · {{label}}",
     refFriend: "Friend · {{label}}",
+    refComment: "Comment · {{label}}",
     refUserAvatar: "Avatar · {{label}}",
     refSiteAvatar: "Site Avatar",
     refSiteFavicon: "Site Favicon",

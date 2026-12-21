@@ -6,6 +6,10 @@ import { registerMcpToolList } from "@openrin/server/mcp-helpers";
 import { registerMomentsServerErrors } from "./i18n/server-errors.ts";
 import { MOMENTS_MIGRATIONS } from "./migrations.ts";
 import { MOMENTS_MCP_TOOLS } from "./server/mcp-tools.ts";
+import {
+  registerMomentsMediaHooks,
+  registerMomentsMediaRewriteHooks,
+} from "./server/media-hooks.ts";
 
 registerBlogPermissions();
 registerMomentsServerErrors();
@@ -42,6 +46,9 @@ export const momentsServerPlugin = defineServerPlugin({
       ...urls,
       { path: "/moments", changefreq: "daily", priority: 0.6 },
     ]);
+
+    ctx.on("media:collect-live-refs", registerMomentsMediaHooks);
+    ctx.on("media:rewrite-urls", registerMomentsMediaRewriteHooks);
 
     ctx.inject(["queue"], (qPluginCtx) => {
       const queue = qPluginCtx.require("queue");

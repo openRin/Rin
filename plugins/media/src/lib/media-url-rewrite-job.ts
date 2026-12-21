@@ -9,8 +9,7 @@ import { normalizeRewriteHosts } from "./media-url-rewrite-utils.ts";
 export const MEDIA_URL_REWRITE_TASK = "media:rewrite-urls";
 export const JOB_SETTINGS_KEY = "media.url_rewrite_job";
 
-export type MediaUrlRewriteStage =
-  "assets" | "variants" | "light" | "moments" | "comments" | "entries";
+export type MediaUrlRewriteStage = string;
 
 export interface MediaUrlRewriteJobState {
   status: "idle" | "running" | "completed" | "failed";

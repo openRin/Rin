@@ -21,6 +21,8 @@
     }
   },
   "defaultEnabled": true,
+  "affectsPublicSite": true,
+  "usesProseEnhancer": true,
   "server": "./src/server.ts",
   "ssr": "./src/ssr.tsx",
   "admin": "./src/admin.ts",
@@ -28,7 +30,7 @@
   "serverCapabilities": {
     "routes": ["/v1/moments"],
     "publicReadRoutes": ["/v1/moments"],
-    "events": ["sitemap:urls"],
+    "events": ["sitemap:urls", "media:collect-live-refs", "media:rewrite-urls"],
     "services": ["queue", "mcp"]
   }
 }

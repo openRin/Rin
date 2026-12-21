@@ -18,6 +18,10 @@ import { createJsonSettingsSection } from "@openrin/server/settings";
 import { DEFAULT_AI_CONFIG, type StoredAiConfig } from "@openrin/server/settings-store";
 import { registerEntriesServerErrors } from "./i18n/server-errors.ts";
 import { ENTRIES_MCP_TOOLS } from "./server/mcp-tools.ts";
+import {
+  registerEntriesMediaHooks,
+  registerEntriesMediaRewriteHooks,
+} from "./server/media-hooks.ts";
 import { ENTRY_NOTIFICATION_EVENTS } from "./server/notification-events.ts";
 import { COMPILE_TRANSLATION_TASK } from "./server/translation-compile-constants.ts";
 
@@ -29,6 +33,8 @@ const entriesSettingsSection = createJsonSettingsSection<StoredEntriesConfig>({
   id: "entries",
   key: BLOG_SETTING_KEYS.ENTRIES_CONFIG,
   isPublic: true,
+  cacheScope: "full",
+  affectsPublicSite: true,
   defaults: DEFAULT_ENTRIES_CONFIG,
   toAdmin(stored) {
     return {
@@ -45,6 +51,7 @@ const entriesSettingsSection = createJsonSettingsSection<StoredEntriesConfig>({
 const aiSettingsSection = createJsonSettingsSection<StoredAiConfig>({
   id: "ai",
   key: SETTING_KEYS.AI_CONFIG,
+  affectsPublicSite: false,
   defaults: DEFAULT_AI_CONFIG,
   secretField: "apiKey",
   toAdmin(stored, env) {
@@ -114,6 +121,12 @@ export const entriesServerPlugin = defineServerPlugin({
             qCtx.db as unknown as RinDatabase,
             data,
             markdownService?.getHooks(),
+            async (rows) => {
+              await ctx.emit.parallel("entry:plain-text-updated", {
+                db: qCtx.db as unknown as import("@openrin/contracts").RinD1Database,
+                rows,
+              });
+            },
           );
         }),
       );
@@ -158,6 +171,9 @@ export const entriesServerPlugin = defineServerPlugin({
       entriesSettingsSection,
       aiSettingsSection,
     ]);
+
+    ctx.on("media:collect-live-refs", registerEntriesMediaHooks);
+    ctx.on("media:rewrite-urls", registerEntriesMediaRewriteHooks);
 
     ctx.on("user:before-delete", async (rawPayload) => {
       const payload = rawPayload as { userId: number; db: D1Database };

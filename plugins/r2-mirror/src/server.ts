@@ -14,6 +14,8 @@ import type { MirrorSyncHandler } from "./server/types.ts";
 export const r2CacheSettingsSection = createJsonSettingsSection<R2CacheConfig>({
   id: "r2Cache",
   key: SETTING_KEYS.R2_CACHE_CONFIG,
+  cacheScope: "full",
+  affectsPublicSite: true,
   defaults: DEFAULT_R2_CACHE_CONFIG,
   toAdmin(stored) {
     return { ...normalizeR2CacheConfig(stored) };

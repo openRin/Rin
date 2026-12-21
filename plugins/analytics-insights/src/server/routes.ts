@@ -3,6 +3,7 @@ import { v } from "@openrin/contracts";
 import { Router } from "@openrin/contracts/router";
 import type { ServerEnv } from "@openrin/server";
 import { requirePermission } from "@openrin/server/auth";
+import { cacheScopeMiddleware } from "@openrin/server/cache-scope";
 import { validationErrorResponse } from "@openrin/server/errors";
 import { compactAnalyticsBuckets } from "../core/compactor.ts";
 import { readBucketStorageStats } from "../core/compactor-stats.ts";
@@ -10,6 +11,7 @@ import { queryAnalyticsTimeseries } from "./query.ts";
 
 export function createAnalyticsInsightsRoutes() {
   const app = new Router<ServerEnv>();
+  app.use("*", cacheScopeMiddleware("none"));
 
   app.get("/timeseries", requirePermission("analytics:view"), async (c) => {
     const rawQuery = {

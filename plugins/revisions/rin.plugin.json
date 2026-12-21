@@ -26,6 +26,7 @@
   "author": "Rin",
   "defaultEnabled": false,
   "locked": false,
+  "affectsPublicSite": false,
   "server": "./src/server.ts",
   "admin": "./src/admin.ts",
   "migrations": "./src/migrations/index.ts",

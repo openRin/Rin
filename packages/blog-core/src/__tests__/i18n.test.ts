@@ -123,10 +123,10 @@ function registerAllBlogPluginI18n(): void {
 }
 
 describe("blog-core & co-located plugin i18n", () => {
-  test("blog-core keeps only shared adminModules/adminThemes keys and 4 cross-plugin server errors", () => {
+  test("blog-core keeps only shared adminThemes.name_classic and 4 cross-plugin server errors (no hardcoded plugin names or name_shiue)", () => {
     const sections = Object.keys(enTranslations).sort();
-    expect(sections).toEqual(["adminModules", "adminThemes"]);
-    expect(Object.keys(enTranslations.adminModules)).toContain("mod_r2_mirror");
+    expect(sections).toEqual(["adminThemes"]);
+    expect(Object.keys(enTranslations.adminThemes)).toEqual(["name_classic"]);
     expect(Object.keys(enErrors).sort()).toEqual([
       "common.error",
       "entries.notFound",
@@ -153,16 +153,33 @@ describe("blog-core & co-located plugin i18n", () => {
     expect(Object.keys(jaErrors).sort()).toEqual(errBaseline);
   });
 
-  test("registerBlogPublicI18n and loadBlogAdminLocale register shared errors and lazy admin modules/themes cleanly", async () => {
+  test("all built-in plugin manifests declare localized names for zh-CN, zh-TW, and ja", () => {
+    const pluginsDir = join(REPO_ROOT, "plugins");
+    const manifestDirs = readdirSync(pluginsDir).filter((name) =>
+      statSync(join(pluginsDir, name)).isDirectory(),
+    );
+    expect(manifestDirs.length).toBeGreaterThanOrEqual(14);
+    for (const dir of manifestDirs) {
+      const raw = JSON.parse(readFileSync(join(pluginsDir, dir, "rin.plugin.json"), "utf8")) as {
+        name?: string;
+        i18n?: Record<string, { name?: string }>;
+      };
+      expect(raw.name?.trim().length ?? 0).toBeGreaterThan(0);
+      for (const loc of ["zh-CN", "zh-TW", "ja"] as const) {
+        expect(raw.i18n?.[loc]?.name?.trim().length ?? 0).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  test("registerBlogPublicI18n and loadBlogAdminLocale register shared errors and lazy admin themes cleanly", async () => {
     registerBlogPublicI18n();
     for (const locale of LOCALES) {
       expect(translateServerError(locale, "entries.notFound")).not.toBe("entries.notFound");
       expect(translateServerError(locale, "media.fileSizeRange")).not.toBe("media.fileSizeRange");
       const loaded = await loadBlogAdminLocale(locale);
-      expect(loaded).toHaveProperty("adminModules");
+      expect(loaded).not.toHaveProperty("adminModules");
       expect(loaded).toHaveProperty("adminThemes");
       const t = await loadTranslator(locale);
-      expect(t("adminModules.mod_r2_mirror" as I18nKey)).not.toBe("adminModules.mod_r2_mirror");
       expect(t("adminThemes.name_classic" as I18nKey)).not.toBe("adminThemes.name_classic");
     }
   });

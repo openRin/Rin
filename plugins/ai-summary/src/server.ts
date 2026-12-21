@@ -16,9 +16,18 @@ export default defineServerPlugin<AiSummaryConfig>({
   description: "OpenAI-compatible entry summaries and translation via Cloudflare Queue",
   defaultEnabled: false,
   configSchema: AI_SUMMARY_CONFIG_SCHEMA,
-  inject: { required: ["queue", "ai"], optional: ["db"] },
+  inject: { required: ["queue", "ai"], optional: ["db", "router"] },
   apply(ctx, config) {
     const queue = ctx.require("queue");
+
+    ctx.inject(["router"], (rCtx) => {
+      const router = rCtx.require("router");
+      rCtx.onDispose(
+        router.lazy("/v1/admin/entries", () =>
+          import("./server/routes.ts").then((m) => m.createAiSummaryRoutes()),
+        ),
+      );
+    });
 
     ctx.onDispose(
       queue.register("ai-summary", async (data, qCtx) => {

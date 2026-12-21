@@ -117,7 +117,6 @@ const FULL_REBUILD_PREFIXES = [
   "/api/v1/admin/categories",
   "/api/v1/admin/import",
   "/api/v1/auth/profile",
-  "/api/v1/plugins/demo-mode/rollback",
 ] as const;
 
 function matchesPathPrefix(pathname: string, prefix: string): boolean {
@@ -136,7 +135,6 @@ export function classifyMirrorMutation(
     pathname.startsWith("/api/v1/admin/ai") ||
     pathname.startsWith("/api/v1/analytics") ||
     pathname.startsWith("/api/v1/admin/analytics") ||
-    pathname.startsWith("/api/v1/plugins/analytics-insights") ||
     pathname === "/api/v1/admin/mirror/sync" ||
     pathname.startsWith("/api/v1/admin/migrations") ||
     pathname.startsWith("/api/v1/admin/notifications") ||

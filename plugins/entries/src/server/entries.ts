@@ -7,8 +7,7 @@ import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
 import { requireAuth } from "@openrin/server/auth";
 import { resourceCacheScope, setCacheScope } from "@openrin/server/cache-scope";
-import { AppError, resolveRequestLocaleFromContext, validateJson } from "@openrin/server/errors";
-import { enqueueTask } from "@openrin/server/task-queue";
+import { AppError, validateJson } from "@openrin/server/errors";
 import { parseIdParam } from "@openrin/server/utils";
 import { registerEntryCreateRoute } from "./entries-create.ts";
 import { registerEntryListRoutes } from "./entries-list.ts";
@@ -155,70 +154,6 @@ export function createEntryRoutes(
       ok: true,
       type: existing.type,
       ...(cacheEpoch !== undefined ? { cacheEpoch } : {}),
-    });
-  });
-
-  app.post("/:id/ai-summary", async (c) => {
-    const host = c.get("pluginHost");
-    if (host && !(await host.isPluginEnabled("ai-summary", c.env, c.get("db")))) {
-      throw new AppError("MODULE_DISABLED", 403, "common.moduleDisabled", {
-        params: { featureId: "ai-summary" },
-      });
-    }
-    const id = parseIdParam(c, "id", "entries.invalidId");
-    const db = c.get("db");
-    await loadOwnedEntry(db, c.get("user")!, id);
-
-    let locale: string | undefined;
-    let override: { title?: string; contentMd?: string } | undefined;
-    try {
-      const body = (await c.req.json()) as {
-        locale?: string;
-        title?: string;
-        contentMd?: string;
-      };
-      if (typeof body?.locale === "string" && body.locale.trim()) {
-        locale = body.locale.trim();
-      }
-      if (typeof body?.title === "string" || typeof body?.contentMd === "string") {
-        override = {
-          title: typeof body.title === "string" ? body.title : undefined,
-          contentMd: typeof body.contentMd === "string" ? body.contentMd : undefined,
-        };
-      }
-    } catch {
-      // Optional body
-    }
-
-    if (!override) {
-      await enqueueTask(c.env, { type: "ai-summary", data: { entryId: id, locale } });
-      setCacheScope(c, "none");
-      return c.json({ ok: true, queued: true });
-    }
-
-    const res = (await emit?.bail(
-      "ai-summary:generate" as never,
-      {
-        db,
-        entryId: id,
-        locale,
-        override,
-        requestLocale: resolveRequestLocaleFromContext(c),
-        env: c.env,
-      } as never,
-    )) as { ok: boolean; aiSummary?: string; reason?: string } | undefined;
-    if (!res) {
-      throw new AppError("MODULE_DISABLED", 403, "common.moduleDisabled", {
-        params: { featureId: "ai-summary" },
-      });
-    }
-
-    setCacheScope(c, "none");
-    return c.json({
-      ok: res.ok,
-      queued: false,
-      aiSummary: res.aiSummary,
-      reason: res.reason,
     });
   });
 

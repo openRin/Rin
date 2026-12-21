@@ -21,10 +21,14 @@
   "version": "1.2.4-dev",
   "author": "Rin",
   "defaultEnabled": false,
+  "affectsPublicSite": true,
   "server": "./src/server.ts",
+  "ssr": "./src/ssr.tsx",
+  "styles": "./src/styles.less",
   "admin": "./src/admin.ts",
   "configSchema": "./src/config.ts",
   "serverCapabilities": {
+    "routes": ["/v1/admin/entries"],
     "events": ["entry:after-publish", "ai-summary:generate"],
     "services": ["queue"],
     "bindings": ["ai"]

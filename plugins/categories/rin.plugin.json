@@ -26,6 +26,7 @@
   "author": "Rin",
   "defaultEnabled": false,
   "locked": false,
+  "affectsPublicSite": true,
   "server": "./src/server.ts",
   "ssr": "./src/ssr.tsx",
   "admin": "./src/admin.ts",
@@ -39,7 +40,7 @@
       "public:entries-contributors",
       "public:entry-contributors",
       "entries:filter",
-      "sitemap:urls"
+      "sitemap:batch-plan"
     ]
   }
 }

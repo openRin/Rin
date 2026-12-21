@@ -172,6 +172,36 @@ export default defineServerPlugin({
       await syncEntryFtsBatch(targetDb, action, entryIds);
     });
 
+    ctx.on("entry:plain-text-updated", async ({ db: reqDb, rows }) => {
+      if (rows.length === 0) return;
+      const targetDb = (reqDb ?? dbSvc.raw) as unknown as D1Database;
+      try {
+        const ftsResults = await targetDb.batch(
+          rows.map((item) =>
+            targetDb
+              .prepare("UPDATE entries_fts SET plain_text = ? WHERE rowid = ?")
+              .bind(item.plainText, item.translationId),
+          ),
+        );
+        const fallbackStmts: D1PreparedStatement[] = [];
+        for (let i = 0; i < rows.length; i++) {
+          if ((ftsResults[i]?.meta?.changes ?? 0) === 0) {
+            const item = rows[i]!;
+            fallbackStmts.push(
+              targetDb
+                .prepare("UPDATE entries_fts SET plain_text = ? WHERE entry_id = ? AND locale = ?")
+                .bind(item.plainText, item.entryId, item.locale),
+            );
+          }
+        }
+        if (fallbackStmts.length > 0) {
+          await targetDb.batch(fallbackStmts);
+        }
+      } catch (err) {
+        handleFtsSyncError("update plain_text", err);
+      }
+    });
+
     ctx.inject(["queue"], (qCtx) => {
       const queue = qCtx.require("queue");
       qCtx.onDispose(

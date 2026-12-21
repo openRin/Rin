@@ -15,9 +15,9 @@ import { safeJsonParse } from "@openrin/server/utils";
 import { toMediaVariantDto } from "./media-compress-job.ts";
 import { isMissingBlurhashColumnError, toMediaDto } from "./media-constants.ts";
 import {
-  buildLiveRefStatements,
   extractLiveRefsFromBatchResults,
   INDEXED_ONLY_REF_KINDS,
+  runLiveRefBatchWithContributors,
 } from "./media-live-refs.ts";
 
 interface RawMediaRow {
@@ -125,35 +125,47 @@ async function queryPageMediaReferencesAndVariants(
       )
       .bind(...chunk),
   );
-  const { usersStmt, settingsStmt, friendsStmt } = buildLiveRefStatements(rawDb);
   let includeVariants = variantStmts.length > 0;
-  let includeFriends = allLookupKeys.length > 0;
   let results: D1Result<unknown>[] = [];
-  let friendsRes: D1Result<unknown> | undefined;
+  let coreOffset = 0;
+  let contributorRefs: Array<{
+    mediaKey: string;
+    kind: MediaReferenceKind;
+    id: number;
+    label: string;
+  }> = [];
 
-  for (let attempt = 0; attempt < 3; attempt += 1) {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
     const activeVariantStmts = includeVariants ? variantStmts : [];
     const activeRefStmts = allLookupKeys.length > 0 ? refStmts : [];
-    const activeLiveStmts =
-      allLookupKeys.length > 0
-        ? includeFriends
-          ? [usersStmt, settingsStmt, friendsStmt]
-          : [usersStmt, settingsStmt]
-        : [];
-    const allStmts = [...activeVariantStmts, ...activeRefStmts, ...activeLiveStmts];
-    if (allStmts.length === 0) return;
+    if (allLookupKeys.length === 0) {
+      if (activeVariantStmts.length === 0) return;
+      try {
+        results = await batchStatements(rawDb, activeVariantStmts, 50);
+        break;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (includeVariants && msg.includes("no such table: media_variants")) {
+          includeVariants = false;
+          continue;
+        }
+        throw err;
+      }
+    }
+    const prefixStmts = [...activeVariantStmts, ...activeRefStmts];
     try {
-      results = await batchStatements(rawDb, allStmts, 50);
+      const batchRes = await runLiveRefBatchWithContributors(rawDb, prefixStmts);
+      results = batchRes.results;
+      coreOffset = batchRes.coreOffset;
+      contributorRefs = batchRes.contributorRefs;
       break;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (includeVariants && msg.includes("no such table: media_variants")) {
         includeVariants = false;
-      } else if (includeFriends && msg.includes("no such table: friends")) {
-        includeFriends = false;
-      } else {
-        throw err;
+        continue;
       }
+      throw err;
     }
   }
 
@@ -166,9 +178,8 @@ async function queryPageMediaReferencesAndVariants(
 
   const refEnd = cursor + refStmts.length;
   const refResults = results.slice(cursor, refEnd);
-  const usersRes = results[refEnd];
-  const settingsRes = results[refEnd + 1];
-  friendsRes = includeFriends ? results[refEnd + 2] : undefined;
+  const usersRes = results[coreOffset];
+  const settingsRes = results[coreOffset + 1];
 
   const seenPerAsset = mediaRows.map(() => new Set<string>());
   const pushRef = (key: string, kind: MediaReferenceKind, id: number, label: string) => {
@@ -192,7 +203,10 @@ async function queryPageMediaReferencesAndVariants(
       pushRef(r.media_key, r.ref_kind, r.ref_id, r.ref_label);
     }
   }
-  for (const live of extractLiveRefsFromBatchResults(usersRes, settingsRes, friendsRes)) {
+  for (const live of extractLiveRefsFromBatchResults(usersRes, settingsRes)) {
+    pushRef(live.mediaKey, live.kind, live.id, live.label);
+  }
+  for (const live of contributorRefs) {
     pushRef(live.mediaKey, live.kind, live.id, live.label);
   }
 }
@@ -315,19 +329,14 @@ export async function listMediaWithReferenceCountsAndS3(
   }
 
   let hasRefTable = false;
-  let trCount = 0;
   try {
-    const [, trCountRes] = await rawDb.batch([
-      rawDb.prepare("SELECT 1 FROM media_references LIMIT 1"),
-      rawDb.prepare("SELECT COUNT(*) AS cnt FROM entry_translations"),
-    ]);
+    await rawDb.prepare("SELECT 1 FROM media_references LIMIT 1").first();
     hasRefTable = true;
-    trCount = Number((trCountRes?.results?.[0] as { cnt?: number } | undefined)?.cnt ?? 0);
   } catch {
     hasRefTable = false;
   }
 
-  if (hasRefTable && trCount > 20) {
+  if (hasRefTable && total > 20) {
     if (options.env && resolveTaskQueue(options.env)) {
       const backfillRow = initialSettings.find((row) => row.key === "media.refs_backfilling");
       const startedMs = backfillRow?.value_json ? Date.parse(backfillRow.value_json) : Number.NaN;

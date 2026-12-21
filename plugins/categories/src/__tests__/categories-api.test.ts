@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { CategoryDTO, EntrySummaryDTO } from "@openrin/blog-core/contracts";
-import { createApiApp, type RinEnv } from "@openrin/server";
+import { createApiApp, getHostForApp, type RinEnv } from "@openrin/server";
 import { createPublicMetaApp } from "@openrin/server/meta";
 import { createSqliteD1Mock } from "../../../../tests/server/d1-mock.ts";
 import {
@@ -49,7 +49,20 @@ async function setupCategoriesApi() {
     ],
   });
 
-  const meta = createPublicMetaApp({ extraRoutes: [registerSitemapRoute] });
+  const meta = createPublicMetaApp({
+    extraRoutes: [
+      (app) => {
+        app.use("*", async (c, next) => {
+          const host = getHostForApp(api);
+          if (host) {
+            c.set("pluginHost", host);
+          }
+          await next();
+        });
+      },
+      registerSitemapRoute,
+    ],
+  });
 
   const req = (path: string, init?: RequestInit) =>
     api.fetch(new Request(`https://rin.example${path}`, init), env);

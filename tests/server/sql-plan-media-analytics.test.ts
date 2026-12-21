@@ -13,6 +13,7 @@ import {
   TIER,
 } from "../../plugins/analytics-insights/src/core/index.ts";
 import { queryAnalyticsTimeseries } from "../../plugins/analytics-insights/src/server/query.ts";
+import { registerEntriesMediaHooks } from "../../plugins/entries/src/server/media-hooks.ts";
 import { runMediaRefsBackfillChunk } from "../../plugins/media/src/lib/media-usage-backfill.ts";
 import { MEDIA_MIGRATIONS } from "../../plugins/media/src/migrations.ts";
 import { fetchMediaMetadataForUrls } from "../../plugins/media/src/server/fast-reader.ts";
@@ -274,12 +275,20 @@ describe("media, analytics, analytics-insights, and r2-mirror SQL plans", () => 
       },
     } as unknown as RinEnv;
 
-    const chunk1 = await runMediaRefsBackfillChunk(d1, env, 0, 2, "entries", 0);
+    const testEmitter = {
+      async serial(name: string, payload: unknown) {
+        if (name === "media:collect-live-refs") {
+          registerEntriesMediaHooks(payload as never);
+        }
+      },
+    } as never;
+
+    const chunk1 = await runMediaRefsBackfillChunk(d1, env, 0, 2, "entries", 0, testEmitter);
     expect(chunk1.done).toBe(false);
     expect(chunk1.processedEntries).toBe(2);
     expect((queued[0] as { data?: { afterId?: number } }).data?.afterId).toBe(2);
 
-    const chunk2 = await runMediaRefsBackfillChunk(d1, env, 0, 2, "entries", 2);
+    const chunk2 = await runMediaRefsBackfillChunk(d1, env, 0, 2, "entries", 2, testEmitter);
     expect(chunk2.done).toBe(true);
     expect(chunk2.processedEntries).toBe(1);
 

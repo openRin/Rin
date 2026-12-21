@@ -29,15 +29,16 @@ function fillToc(listEl: HTMLElement, toc: readonly TocItem[]): void {
   const frag = document.createDocumentFragment();
   for (const item of toc) {
     const lv = String(Math.min(6, Math.max(1, item.depth - min + 1)));
-    const li = mk("li", "classic-toc-item");
+    const li = mk("li", "rin-toc-item");
     li.dataset.level = lv;
     li.dataset.depth = String(item.depth);
-    const row = mk("div", "classic-toc-row");
-    const sp = mk("span", "classic-toc-spacer-icon");
+    const row = mk("div", "rin-toc-row");
+    const sp = mk("span", "rin-toc-spacer-icon");
     sp.setAttribute("aria-hidden", "true");
-    const a = mk("a", "classic-toc-link") as HTMLAnchorElement;
+    const a = mk("a", "rin-toc-link") as HTMLAnchorElement;
     a.href = `#${item.id}`;
     a.dataset.level = lv;
+    a.dataset.rinTocLink = "";
     a.title = a.textContent = item.text;
     row.appendChild(sp);
     row.appendChild(a);

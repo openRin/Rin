@@ -21,6 +21,7 @@
   "version": "1.2.4-dev",
   "author": "Rin",
   "defaultEnabled": true,
+  "affectsPublicSite": false,
   "server": "./src/server.ts",
   "admin": "./src/admin.ts",
   "serverCapabilities": {

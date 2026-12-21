@@ -6,6 +6,10 @@ import { registerMcpToolList } from "@openrin/server/mcp-helpers";
 import { registerCommentsServerErrors } from "./i18n/server-errors.ts";
 import { COMMENTS_MIGRATIONS } from "./migrations.ts";
 import { COMMENTS_MCP_TOOLS } from "./server/mcp-tools.ts";
+import {
+  registerCommentsMediaHooks,
+  registerCommentsMediaRewriteHooks,
+} from "./server/media-hooks.ts";
 import { COMMENT_NOTIFICATION_EVENTS } from "./server/notification-events.ts";
 import { commentsSettingsSection } from "./server/settings.ts";
 
@@ -53,6 +57,9 @@ export const commentsServerPlugin = defineServerPlugin({
     });
 
     ctx.on("admin:settings-sections", (sections) => [...sections, commentsSettingsSection]);
+
+    ctx.on("media:collect-live-refs", registerCommentsMediaHooks);
+    ctx.on("media:rewrite-urls", registerCommentsMediaRewriteHooks);
 
     ctx.on("analytics:overview-batch", ({ db, statements, applyResults }) => {
       statements.push(db.prepare("SELECT COUNT(*) AS cnt FROM comments WHERE status = 'pending'"));

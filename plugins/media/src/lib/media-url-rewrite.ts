@@ -1,3 +1,4 @@
+import type { RinD1Database } from "@openrin/contracts";
 import { prepareCacheEpochBumpStatement, SETTING_KEYS } from "@openrin/core";
 import type { RinEnv } from "@openrin/server";
 import { invalidateMetaSettingCaches } from "@openrin/server/meta";
@@ -5,6 +6,11 @@ import { DEFAULT_STORAGE_S3, type StoredStorageConfig } from "@openrin/server/se
 import { normalizeHttpUrl } from "@openrin/server/storage";
 import { enqueueTask } from "@openrin/server/task-queue";
 import { safeJsonParse } from "@openrin/server/utils";
+import {
+  collectMediaRewriteContributors,
+  MEDIA_REWRITE_HELPERS,
+  type MediaEventEmitter,
+} from "./media-hooks.ts";
 import {
   isMediaUrlRewriteJobActive,
   MEDIA_URL_REWRITE_TASK,
@@ -15,13 +21,7 @@ import {
   startMediaUrlRewriteJob,
   writeJobState,
 } from "./media-url-rewrite-job.ts";
-import {
-  runAssetsOrVariantsStage,
-  runCommentsStage,
-  runEntriesStage,
-  runLightStage,
-  runMomentsStage,
-} from "./media-url-rewrite-stages.ts";
+import { runAssetsOrVariantsStage, runLightStage } from "./media-url-rewrite-stages.ts";
 import { normalizeRewriteHosts } from "./media-url-rewrite-utils.ts";
 
 export {
@@ -44,7 +44,7 @@ export async function runMediaUrlRewriteChunk(
   db: D1Database,
   env: RinEnv,
   data: MediaUrlRewriteTaskData,
-  opts?: { isFinalAttempt?: boolean },
+  opts?: { isFinalAttempt?: boolean; emit?: MediaEventEmitter | null },
 ): Promise<{ done: boolean; updatedCount: number }> {
   const stage: MediaUrlRewriteStage = data.stage ?? "assets";
   const offset = Math.max(0, Math.floor(Number(data.offset ?? 0)));
@@ -68,6 +68,7 @@ export async function runMediaUrlRewriteChunk(
   try {
     const oldHosts = [...oldHostsSet];
     const rewriteOpts = { targetHost, oldHosts, siteOrigin };
+    const { chunkContributors } = await collectMediaRewriteContributors(db, opts?.emit);
     let nextStage: MediaUrlRewriteStage | null = null;
     let nextOffset = 0;
     let nextAfterId = 0;
@@ -86,34 +87,36 @@ export async function runMediaUrlRewriteChunk(
       nextOffset = res.hasMore ? (useKeyset ? 0 : offset + 80) : 0;
       nextAfterId = res.hasMore ? (res.lastId ?? afterId ?? 0) : 0;
     } else if (stage === "light") {
-      updatedCount += await runLightStage(db, rewriteOpts);
-      nextStage = "moments";
-    } else if (stage === "moments") {
-      const res = await runMomentsStage(db, offset, rewriteOpts, afterId);
-      updatedCount += res.updated;
-      nextStage = res.hasMore ? "moments" : "comments";
-      nextOffset = res.hasMore ? (useKeyset ? 0 : offset + 25) : 0;
-      nextAfterId = res.hasMore ? (res.lastId ?? afterId ?? 0) : 0;
-    } else if (stage === "comments") {
-      const res = await runCommentsStage(db, offset, rewriteOpts, afterId);
-      updatedCount += res.updated;
-      nextStage = res.hasMore ? "comments" : "entries";
-      nextOffset = res.hasMore ? (useKeyset ? 0 : offset + 40) : 0;
-      nextAfterId = res.hasMore ? (res.lastId ?? afterId ?? 0) : 0;
+      updatedCount += await runLightStage(db, rewriteOpts, opts?.emit);
+      nextStage = chunkContributors[0]?.id ?? null;
     } else {
-      const res = await runEntriesStage(db, offset, rewriteOpts, afterId);
-      updatedCount += res.updated;
-      if (res.hasMore) {
-        nextStage = "entries";
-        nextOffset = useKeyset ? 0 : offset + 15;
-        nextAfterId = res.lastId ?? afterId ?? 0;
+      const currentIdx = chunkContributors.findIndex((c) => c.id === stage);
+      if (currentIdx >= 0) {
+        const current = chunkContributors[currentIdx]!;
+        const nowIso = new Date().toISOString();
+        const res = await current.run({
+          db: db as unknown as RinD1Database,
+          offset,
+          afterId,
+          nowIso,
+          opts: rewriteOpts,
+          helpers: MEDIA_REWRITE_HELPERS,
+        });
+        updatedCount += res.updated;
+        if (res.hasMore) {
+          nextStage = current.id;
+          nextOffset = res.nextOffset;
+          nextAfterId = res.lastId ?? afterId ?? 0;
+        } else {
+          nextStage = chunkContributors[currentIdx + 1]?.id ?? null;
+        }
       }
     }
 
     const nowIso = new Date().toISOString();
     const jobBase: MediaUrlRewriteJobState = {
       status: nextStage ? "running" : "completed",
-      stage: nextStage ?? "entries",
+      stage: nextStage ?? stage,
       targetHost,
       updatedCount,
       startedAt,

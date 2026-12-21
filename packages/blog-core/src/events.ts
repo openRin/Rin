@@ -1,5 +1,8 @@
 import "@openrin/plugin-kernel";
 import type { RinD1Database, SupportedLocale } from "@openrin/contracts";
+import type { MediaCollectLiveRefsPayload, MediaRewriteUrlsPayload } from "./events-media.ts";
+
+export * from "./events-media.ts";
 
 export interface EntryTranslationSnapshot {
   readonly locale: string;
@@ -65,6 +68,30 @@ export interface SitemapUrlItem {
   readonly priority?: number;
 }
 
+export interface SitemapBatchPlanHookPayload {
+  readonly db: RinD1Database;
+  readonly statements: unknown[];
+  readonly applyResults: Array<
+    (
+      results: ReadonlyArray<{ results?: unknown[] }>,
+      offset: number,
+      urls: SitemapUrlItem[],
+    ) => number
+  >;
+}
+
+export interface EntryPlainTextRow {
+  readonly translationId: number;
+  readonly entryId: number;
+  readonly locale: string;
+  readonly plainText: string;
+}
+
+export interface EntryPlainTextUpdatedPayload {
+  readonly db: RinD1Database;
+  readonly rows: readonly EntryPlainTextRow[];
+}
+
 export interface FeedEntryItem {
   readonly id: number;
   readonly slug: string;
@@ -117,6 +144,7 @@ declare module "@openrin/plugin-kernel" {
       readonly entryIds: readonly number[];
       readonly action: string;
     }) => void | Promise<void>;
+    "entry:plain-text-updated": (payload: EntryPlainTextUpdatedPayload) => void | Promise<void>;
     "analytics:overview-batch": (
       payload: AnalyticsOverviewBatchHookPayload,
     ) => void | Promise<void>;
@@ -170,10 +198,13 @@ declare module "@openrin/plugin-kernel" {
       url: string;
     }) => void | Promise<void>;
     "media:after-delete": (payload: { assetId: number; key: string }) => void | Promise<void>;
+    "media:collect-live-refs": (payload: MediaCollectLiveRefsPayload) => void | Promise<void>;
+    "media:rewrite-urls": (payload: MediaRewriteUrlsPayload) => void | Promise<void>;
     "feed:entries": (
       items: FeedEntryItem[],
       meta: { locale: SupportedLocale },
     ) => FeedEntryItem[] | Promise<FeedEntryItem[]>;
+    "sitemap:batch-plan": (payload: SitemapBatchPlanHookPayload) => void | Promise<void>;
     "sitemap:urls": (urls: SitemapUrlItem[]) => SitemapUrlItem[] | Promise<SitemapUrlItem[]>;
     "public:entries-contributors": (contributors: unknown[]) => unknown[] | Promise<unknown[]>;
     "public:entry-contributors": (contributors: unknown[]) => unknown[] | Promise<unknown[]>;

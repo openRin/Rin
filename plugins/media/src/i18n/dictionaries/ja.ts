@@ -21,6 +21,7 @@ export const mediaAdmin = {
     refEntry: "記事 · {{label}}",
     refMoment: "モーメント · {{label}}",
     refFriend: "相互リンク · {{label}}",
+    refComment: "コメント · {{label}}",
     refUserAvatar: "アバター · {{label}}",
     refSiteAvatar: "サイトアイコン",
     refSiteFavicon: "ファビコン",

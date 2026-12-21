@@ -5,8 +5,8 @@ import {
   type StaleRenderItemDTO,
   type StaleRendersResponse,
 } from "@openrin/blog-core/contracts";
-import { isMissingTableError } from "@openrin/blog-core/fast-reader";
-import { type SupportedLocale, v } from "@openrin/contracts";
+import type { EntryPlainTextRow } from "@openrin/blog-core/events";
+import { type RinD1Database, type SupportedLocale, v } from "@openrin/contracts";
 import { Router } from "@openrin/contracts/router";
 import {
   hasPermission,
@@ -165,12 +165,7 @@ export function createStaleRendersRouter(
     const nowIso = new Date().toISOString();
     const markdownHooks = getMarkdownHooks?.();
     const updateStmts: D1PreparedStatement[] = [];
-    const ftsRows: Array<{
-      translationId: number;
-      entryId: number;
-      locale: string;
-      plainText: string;
-    }> = [];
+    const ftsRows: EntryPlainTextRow[] = [];
     let processed = 0;
     let failed = 0;
     let hasPublishedChange = false;
@@ -246,32 +241,12 @@ export function createStaleRendersRouter(
       const remRows = (results[remIdx]?.results ?? []) as Array<{ count?: number }>;
       remaining = Number(remRows[0]?.count ?? 0);
       if (ftsRows.length > 0) {
-        try {
-          const ftsResults = await db.batch(
-            ftsRows.map((item) =>
-              db
-                .prepare("UPDATE entries_fts SET plain_text = ? WHERE rowid = ?")
-                .bind(item.plainText, item.translationId),
-            ),
-          );
-          const fallbackStmts: D1PreparedStatement[] = [];
-          for (let i = 0; i < ftsRows.length; i++) {
-            if ((ftsResults[i]?.meta?.changes ?? 0) === 0) {
-              const item = ftsRows[i]!;
-              fallbackStmts.push(
-                db
-                  .prepare(
-                    "UPDATE entries_fts SET plain_text = ? WHERE entry_id = ? AND locale = ?",
-                  )
-                  .bind(item.plainText, item.entryId, item.locale),
-              );
-            }
-          }
-          if (fallbackStmts.length > 0) {
-            await db.batch(fallbackStmts);
-          }
-        } catch (err) {
-          if (!isMissingTableError(err)) throw err;
+        const host = c.get("pluginHost");
+        if (host) {
+          await host.kernel.events.parallel("entry:plain-text-updated", {
+            db: db as unknown as RinD1Database,
+            rows: ftsRows,
+          });
         }
       }
     } else {
