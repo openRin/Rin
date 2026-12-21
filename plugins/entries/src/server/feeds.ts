@@ -64,7 +64,7 @@ async function loadFeedData(
     throw err;
   }
   const site = batch.site;
-  if (site.modules.entries === false) {
+  if (batch.missingTables || site.modules.entries === false) {
     return { site, locale: null, items: [] };
   }
   const locale: SupportedLocale | null = requestedLocale

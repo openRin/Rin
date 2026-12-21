@@ -1,4 +1,5 @@
 import { Buffer } from "node:buffer";
+import { isMissingTableError } from "@openrin/core";
 import type { TableRow } from "@openrin/db";
 import type { ServerEnv } from "@openrin/server";
 import { resolveImageMimeAndExt } from "@openrin/server/image-mime";
@@ -27,23 +28,29 @@ export async function exportArchiveMoments(params: {
   let momentGlobalIdx = 0;
   let lastMomentId = 0;
   while (true) {
-    const momentChunkRes = await db
-      .prepare(
-        "SELECT id, author_id, content_md, media_json, translations_json, created_at, updated_at FROM moments WHERE id > ? ORDER BY id ASC LIMIT 100",
-      )
-      .bind(lastMomentId)
-      .all<
-        Pick<
-          TableRow<"moments">,
-          | "id"
-          | "author_id"
-          | "content_md"
-          | "media_json"
-          | "translations_json"
-          | "created_at"
-          | "updated_at"
-        >
-      >();
+    let momentChunkRes: D1Result<
+      Pick<
+        TableRow<"moments">,
+        | "id"
+        | "author_id"
+        | "content_md"
+        | "media_json"
+        | "translations_json"
+        | "created_at"
+        | "updated_at"
+      >
+    >;
+    try {
+      momentChunkRes = await db
+        .prepare(
+          "SELECT id, author_id, content_md, media_json, translations_json, created_at, updated_at FROM moments WHERE id > ? ORDER BY id ASC LIMIT 100",
+        )
+        .bind(lastMomentId)
+        .all();
+    } catch (err) {
+      if (isMissingTableError(err)) return;
+      throw err;
+    }
     const momentChunk = momentChunkRes.results ?? [];
     for (const m of momentChunk) {
       const mIdx = momentGlobalIdx++;

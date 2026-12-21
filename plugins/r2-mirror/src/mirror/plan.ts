@@ -67,32 +67,45 @@ function prepareR2CacheStatement(db: D1Database): D1PreparedStatement {
     .bind(SETTING_KEYS.R2_CACHE_CONFIG);
 }
 
-function isOptionalSchemaMissing(err: unknown, key: "moments" | "categories"): boolean {
+type OptionalMirrorTable = "moments" | "categories" | "tags";
+
+function isOptionalSchemaMissing(err: unknown, key: OptionalMirrorTable): boolean {
   const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
-  return isMissingTableError(err) && msg.includes(`no such table: ${key}`);
+  if (!isMissingTableError(err)) return false;
+  if (key === "tags") {
+    return msg.includes("no such table: tags") || msg.includes("no such table: entry_tags");
+  }
+  return msg.includes(`no such table: ${key}`);
 }
 
 async function runBatchWithOptionalTables(
   db: D1Database,
   baseStmts: D1PreparedStatement[],
-  optional: Array<{ key: "moments" | "categories"; stmt: D1PreparedStatement }>,
+  optional: Array<{ key: OptionalMirrorTable; stmt: D1PreparedStatement }>,
 ): Promise<{
   baseResults: D1Result<unknown>[];
-  optionalResults: Partial<Record<"moments" | "categories", D1Result<unknown>>>;
+  optionalResults: Partial<Record<OptionalMirrorTable, D1Result<unknown>>>;
+  optionalMulti: Partial<Record<OptionalMirrorTable, D1Result<unknown>[]>>;
 }> {
   let active = [...optional];
   while (true) {
     try {
       const results = await db.batch([...baseStmts, ...active.map((o) => o.stmt)]);
-      const optionalResults: Partial<Record<"moments" | "categories", D1Result<unknown>>> = {};
+      const optionalResults: Partial<Record<OptionalMirrorTable, D1Result<unknown>>> = {};
+      const optionalMulti: Partial<Record<OptionalMirrorTable, D1Result<unknown>[]>> = {};
       for (let i = 0; i < active.length; i += 1) {
         const res = results[baseStmts.length + i];
         if (!res) continue;
-        optionalResults[active[i]!.key] = res;
+        const k = active[i]!.key;
+        optionalResults[k] = res;
+        const list = optionalMulti[k] ?? [];
+        list.push(res);
+        optionalMulti[k] = list;
       }
       return {
         baseResults: results.slice(0, baseStmts.length),
         optionalResults,
+        optionalMulti,
       };
     } catch (err) {
       if (active.length === 0) throw err;
@@ -125,7 +138,7 @@ export async function prepareMirrorPlan(
       fetchSiteContextFast(db),
     ]);
     const permalinkFormat = getPostPermalinkFormatFromSite(site);
-    const optionalStmts: Array<{ key: "moments" | "categories"; stmt: D1PreparedStatement }> = [];
+    const optionalStmts: Array<{ key: OptionalMirrorTable; stmt: D1PreparedStatement }> = [];
     if (site.modules.moments) {
       optionalStmts.push({
         key: "moments",
@@ -143,9 +156,28 @@ export async function prepareMirrorPlan(
       1,
       options?.entryTagsChunkSize ?? MIRROR_FULL_ENTRY_TAGS_CHUNK_SIZE,
     );
+    if (site.modules.tags !== false) {
+      optionalStmts.push(
+        {
+          key: "tags",
+          stmt: db.prepare(
+            `SELECT t.slug, COUNT(*) AS cnt FROM tags t INNER JOIN entry_tags et ON et.tag_id = t.id INNER JOIN entries e ON e.id = et.entry_id WHERE e.type = 'post' AND e.listed = 1 AND e.${PUBLISHED_SQL} GROUP BY t.slug`,
+          ),
+        },
+        {
+          key: "tags",
+          stmt: db
+            .prepare(
+              `SELECT et.entry_id, et.tag_id, tg.slug FROM entry_tags et INNER JOIN tags tg ON tg.id = et.tag_id INNER JOIN entries e ON e.id = et.entry_id WHERE e.type = 'post' AND e.listed = 1 AND e.${PUBLISHED_SQL} ORDER BY et.entry_id ASC, et.tag_id ASC LIMIT ?`,
+            )
+            .bind(tagChunkSize),
+        },
+      );
+    }
     const {
-      baseResults: [entriesRes, tagsRes, entryTagsRes, cacheRes],
+      baseResults: [entriesRes, cacheRes],
       optionalResults,
+      optionalMulti,
     } = await runBatchWithOptionalTables(
       db,
       [
@@ -154,18 +186,11 @@ export async function prepareMirrorPlan(
             `SELECT id, slug, type, listed, published_at, updated_at FROM entries WHERE type IN ('post', 'page') AND ${PUBLISHED_SQL} ORDER BY id ASC LIMIT ?`,
           )
           .bind(chunkSize),
-        db.prepare(
-          `SELECT t.slug, COUNT(*) AS cnt FROM tags t INNER JOIN entry_tags et ON et.tag_id = t.id INNER JOIN entries e ON e.id = et.entry_id WHERE e.type = 'post' AND e.listed = 1 AND e.${PUBLISHED_SQL} GROUP BY t.slug`,
-        ),
-        db
-          .prepare(
-            `SELECT et.entry_id, et.tag_id, tg.slug FROM entry_tags et INNER JOIN tags tg ON tg.id = et.tag_id INNER JOIN entries e ON e.id = et.entry_id WHERE e.type = 'post' AND e.listed = 1 AND e.${PUBLISHED_SQL} ORDER BY et.entry_id ASC, et.tag_id ASC LIMIT ?`,
-          )
-          .bind(tagChunkSize),
         prepareR2CacheStatement(db),
       ],
       optionalStmts,
     );
+    const [tagsRes, entryTagsRes] = optionalMulti.tags ?? [];
     const r2Cache = parseR2CacheFromSettingResult(cacheRes);
     const firstPage = (entriesRes?.results ?? []) as PublishedEntryRow[];
     const entries = await fetchRemainingPublishedEntries(db, firstPage, chunkSize);
@@ -404,14 +429,23 @@ export async function prepareMirrorPlan(
         )
         .bind(...chunk),
     );
-    const optionalStmts: Array<{ key: "moments" | "categories"; stmt: D1PreparedStatement }> = [];
+    const optionalStmts: Array<{ key: OptionalMirrorTable; stmt: D1PreparedStatement }> = [];
     if (site.modules.categories) {
       optionalStmts.push({
         key: "categories",
         stmt: db.prepare("SELECT slug FROM categories"),
       });
     }
-    const { baseResults: batchRes, optionalResults } = await runBatchWithOptionalTables(
+    if (site.modules.tags !== false) {
+      for (const stmt of [...tagStmts, ...entryTagStmts, ...prevTagStmts]) {
+        optionalStmts.push({ key: "tags", stmt });
+      }
+    }
+    const {
+      baseResults: batchRes,
+      optionalResults,
+      optionalMulti,
+    } = await runBatchWithOptionalTables(
       db,
       [
         db.prepare(
@@ -419,12 +453,10 @@ export async function prepareMirrorPlan(
         ),
         prepareR2CacheStatement(db),
         ...entryStmts,
-        ...tagStmts,
-        ...entryTagStmts,
-        ...prevTagStmts,
       ],
       optionalStmts,
     );
+    const tagBatchRes = optionalMulti.tags ?? [];
     const countRow = batchRes[0];
     r2Cache = parseR2CacheFromSettingResult(batchRes[1]);
     const entries: Array<{
@@ -445,10 +477,9 @@ export async function prepareMirrorPlan(
         entries.push(row);
       }
     }
-    const entryTagOffset = 2 + entryStmts.length + tagStmts.length;
     const nextEntryTagsById = new Map<number, string[]>();
     for (let i = 0; i < entryTagStmts.length; i += 1) {
-      for (const row of (batchRes[entryTagOffset + i]?.results ?? []) as Array<{
+      for (const row of (tagBatchRes[tagStmts.length + i]?.results ?? []) as Array<{
         entry_id?: number;
         slug?: string;
       }>) {
@@ -558,9 +589,8 @@ export async function prepareMirrorPlan(
         }
       }
       const tagCounts = new Map<string, number>();
-      const tagCountOffset = 2 + entryStmts.length;
       for (let i = 0; i < tagStmts.length; i += 1) {
-        for (const row of (batchRes[tagCountOffset + i]?.results ?? []) as Array<{
+        for (const row of (tagBatchRes[i]?.results ?? []) as Array<{
           slug?: string;
           cnt?: number;
         }>) {
@@ -569,9 +599,9 @@ export async function prepareMirrorPlan(
           }
         }
       }
-      const prevTagOffset = entryTagOffset + entryTagStmts.length;
+      const prevTagOffset = tagStmts.length + entryTagStmts.length;
       for (let i = 0; i < prevTagStmts.length; i += 1) {
-        for (const row of (batchRes[prevTagOffset + i]?.results ?? []) as Array<{
+        for (const row of (tagBatchRes[prevTagOffset + i]?.results ?? []) as Array<{
           slug?: string;
           cnt?: number;
         }>) {
@@ -596,7 +626,11 @@ export async function prepareMirrorPlan(
         manifestKeys: manifest.keys,
         keysToDelete,
       });
-      if (hasMissingEntry || tagsChanged || tagRows.some((r) => r.cnt <= 0)) {
+      if (
+        site.modules.tags !== false &&
+        optionalMulti.tags &&
+        (hasMissingEntry || tagsChanged || tagRows.some((r) => r.cnt <= 0))
+      ) {
         for (const loc of enabledLocales) pathsToWrite.add(lp("/tags", loc));
       }
       if (site.modules.categories) {
