@@ -492,4 +492,39 @@ describe("analytics-insights recording, compaction, and queries", () => {
       TEST_BUILTIN_PLUGINS,
     );
   });
+
+  test("opportunistic compaction runs when stale and respects 30m isolate gate and 1h DB interval", async () => {
+    const { d1 } = setupDb();
+    const { maybeRunOpportunisticCompaction, resetOpportunisticCompactionGate } = await import(
+      "../../plugins/analytics-insights/src/core/compactor.ts"
+    );
+    const { readBucketStorageStats } = await import(
+      "../../plugins/analytics-insights/src/core/compactor-stats.ts"
+    );
+    const nowSec = 1_765_800_000;
+    await recordAnalyticsEvent(d1, {
+      metric: METRIC.VISIT,
+      pagePath: "/auto-compact",
+      ip: "203.0.113.42",
+      region: "CN",
+      nowSec,
+    });
+
+    resetOpportunisticCompactionGate();
+    expect(await maybeRunOpportunisticCompaction(d1, nowSec)).toBe(true);
+    const liveAfter = await readBucketStorageStats(d1);
+    expect(liveAfter.totalRows).toBe(1);
+    expect(liveAfter.dictEntries).toBe(3);
+    expect(liveAfter.rawEvents).toBe(1);
+    expect(liveAfter.uncompactedEvents).toBe(0);
+
+    // Within 30-min isolate gate -> skips without touching DB
+    expect(await maybeRunOpportunisticCompaction(d1, nowSec + 600)).toBe(false);
+
+    // After 30-min isolate gate, still < 1h since lastCompactedAt -> skips compaction
+    expect(await maybeRunOpportunisticCompaction(d1, nowSec + 2_000)).toBe(false);
+
+    // After >= 1h since lastCompactedAt -> runs again cleanly
+    expect(await maybeRunOpportunisticCompaction(d1, nowSec + 4_000)).toBe(true);
+  });
 });

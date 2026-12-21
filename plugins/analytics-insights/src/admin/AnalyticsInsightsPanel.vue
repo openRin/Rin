@@ -6,6 +6,7 @@ import type {
   AnalyticsGroupBy,
   AnalyticsMetricChartDTO,
   AnalyticsSeriesDTO,
+  AnalyticsStorageStatsDTO,
   AnalyticsTimeseriesResponseDTO,
 } from "@openrin/blog-core/contracts";
 import {
@@ -43,7 +44,13 @@ const loading = ref(true);
 const refreshing = ref(false);
 const compacting = ref(false);
 const storageOpen = ref(false);
+const storageLoading = ref(false);
+const liveStorage = ref<AnalyticsStorageStatsDTO | null>(null);
 const data = ref<AnalyticsTimeseriesResponseDTO | null>(null);
+
+const displayStorage = computed<AnalyticsStorageStatsDTO | null>(
+  () => liveStorage.value ?? data.value?.storage ?? null,
+);
 
 const resolvedWindow = computed(() => resolveTimeWindow(time.value));
 const numberFmt = computed(() => new Intl.NumberFormat(locale.value));
@@ -127,12 +134,18 @@ async function fetchTimeseries() {
     granularity.value = effectiveGranularity;
   }
   try {
-    data.value = await analyticsInsightsApi.getTimeseries({
+    const res = await analyticsInsightsApi.getTimeseries({
       startAt: win.startAt,
       endAt: win.endAt,
       granularity: effectiveGranularity,
       groupBy: groupBy.value,
     });
+    data.value = res;
+    if (storageOpen.value) {
+      void refreshStorageStats();
+    } else {
+      liveStorage.value = null;
+    }
   } catch {
     toast.error(t("adminInsights.loadFailed"));
   } finally {
@@ -141,11 +154,24 @@ async function fetchTimeseries() {
   }
 }
 
+async function refreshStorageStats() {
+  if (storageLoading.value) return;
+  storageLoading.value = true;
+  try {
+    liveStorage.value = await analyticsInsightsApi.getStorage();
+  } catch {
+    // Keep last known storage summary if live refresh fails transiently.
+  } finally {
+    storageLoading.value = false;
+  }
+}
+
 async function handleCompactNow() {
   if (compacting.value) return;
   compacting.value = true;
   try {
     const res = await analyticsInsightsApi.compactStorage();
+    liveStorage.value = res.storage;
     if (data.value) {
       data.value = { ...data.value, storage: res.storage };
     }
@@ -163,6 +189,10 @@ async function handleCompactNow() {
     compacting.value = false;
   }
 }
+
+watch(storageOpen, (open) => {
+  if (open) void refreshStorageStats();
+});
 
 watch([time, groupBy, granularity], () => {
   void fetchTimeseries();
@@ -195,34 +225,49 @@ onMounted(() => {
             <RinColumn :gap="2" class="rin-text" data-size="xs">
               <RinRow align="center" justify="between">
                 <span class="rin-text" data-tone="muted">{{ t("adminInsights.storageRows") }}</span>
-                <span class="rin-insights-numeric">{{ numberFmt.format(data?.storage.totalRows ?? 0) }}</span>
+                <span class="rin-insights-numeric">{{ numberFmt.format(displayStorage?.totalRows ?? 0) }}</span>
               </RinRow>
               <RinRow align="center" justify="between">
                 <span class="rin-text" data-tone="muted">{{ t("adminInsights.storageSize") }}</span>
-                <span class="rin-insights-numeric">{{ formatCompactBytes(data?.storage.estimatedBytes ?? 0) }}</span>
+                <span class="rin-insights-numeric">{{ formatCompactBytes(displayStorage?.estimatedBytes ?? 0) }}</span>
               </RinRow>
               <RinRow align="center" justify="between">
                 <span class="rin-text" data-tone="muted">{{ t("adminInsights.storageTier5m") }}</span>
-                <span class="rin-insights-numeric">{{ numberFmt.format(data?.storage.tiers.fine5m ?? 0) }}</span>
+                <span class="rin-insights-numeric">{{ numberFmt.format(displayStorage?.tiers.fine5m ?? 0) }}</span>
               </RinRow>
               <RinRow align="center" justify="between">
                 <span class="rin-text" data-tone="muted">{{ t("adminInsights.storageTier1h") }}</span>
-                <span class="rin-insights-numeric">{{ numberFmt.format(data?.storage.tiers.hourly1h ?? 0) }}</span>
+                <span class="rin-insights-numeric">{{ numberFmt.format(displayStorage?.tiers.hourly1h ?? 0) }}</span>
               </RinRow>
               <RinRow align="center" justify="between">
                 <span class="rin-text" data-tone="muted">{{ t("adminInsights.storageTier1d") }}</span>
-                <span class="rin-insights-numeric">{{ numberFmt.format(data?.storage.tiers.daily1d ?? 0) }}</span>
+                <span class="rin-insights-numeric">{{ numberFmt.format(displayStorage?.tiers.daily1d ?? 0) }}</span>
+              </RinRow>
+              <RinRow v-if="displayStorage?.dictEntries !== undefined" align="center" justify="between">
+                <span class="rin-text" data-tone="muted">{{ t("adminInsights.storageDictEntries") }}</span>
+                <span class="rin-insights-numeric">{{ numberFmt.format(displayStorage.dictEntries) }}</span>
+              </RinRow>
+              <RinRow v-if="displayStorage?.rawEvents !== undefined" align="center" justify="between">
+                <span class="rin-text" data-tone="muted">{{ t("adminInsights.storageRawEvents") }}</span>
+                <span class="rin-insights-numeric">{{ numberFmt.format(displayStorage.rawEvents) }}</span>
+              </RinRow>
+              <RinRow v-if="(displayStorage?.uncompactedEvents ?? 0) > 0" align="center" justify="between">
+                <span class="rin-text" data-tone="muted">{{ t("adminInsights.storagePendingEvents") }}</span>
+                <span class="rin-insights-numeric">{{ numberFmt.format(displayStorage?.uncompactedEvents ?? 0) }}</span>
               </RinRow>
               <RinRow align="center" justify="between">
                 <span class="rin-text" data-tone="muted">{{ t("adminInsights.storageLastCompact") }}</span>
                 <span class="rin-insights-numeric">
                   {{
-                    data?.storage.lastCompactedAt
-                      ? new Date(data.storage.lastCompactedAt).toLocaleString(locale)
+                    displayStorage?.lastCompactedAt
+                      ? new Date(displayStorage.lastCompactedAt).toLocaleString(locale)
                       : t("adminInsights.storageNever")
                   }}
                 </span>
               </RinRow>
+              <span class="rin-text" data-size="xs" data-tone="muted">
+                {{ t("adminInsights.storageAutoSchedule") }}
+              </span>
             </RinColumn>
             <RinButton
               variant="secondary"

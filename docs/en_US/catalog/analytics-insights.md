@@ -6,7 +6,7 @@
 
 - **Multi-dimension stacked charts**: HiDPI Canvas 2D charts with a dual-calendar range picker, linear/log scale toggle, and interactive legend.
 - **Privacy normalization**: Strips host/query/locale from paths and collapses IPv6 addresses to `/64` prefixes.
-- **3-tier auto compaction**: Cron rolls `5m → 1h → 1d` buckets and folds long-tail keys into `__other__` to cap D1 growth.
+- **3-tier auto compaction**: Hourly cron (`0 * * * *`) plus opportunistic background fallback automatically rolls `5m → 1h → 1d` buckets, garbage-collects orphan dictionary keys, and folds long-tail keys into `__other__`.
 - **Independent toggle**: Works standalone even if `analytics` is disabled (falls back to Meta Beacon on entry pages).
 
 
@@ -31,29 +31,21 @@
 - Services & hooks: Provides `analytics-insights-sink`; listens to `comment:after-create`; registers Cron `analytics-insights:compact`
 - DI: `inject: { required: ["router", "cron"], optional: ["analytics"] }`
 
-### Admin HTTP API (`site:manage`)
+### Admin HTTP API (`analytics:view` to read, `site:manage` to compact)
 
 | Method | Path | Description |
 | :--- | :--- | :--- |
 | `GET` | `/api/v1/plugins/analytics-insights/timeseries` | Params: `startAt`, `endAt` (≤ 366 days), `granularity`, `groupBy` (`metric`\|`page`\|`region`\|`ip`); Top-24 series plus `__other__`, resolves post titles for `page` |
-| `GET` | `/api/v1/plugins/analytics-insights/storage` | Per-tier row counts, estimated bytes (~48 B/row), and last compaction stats |
-| `POST` | `/api/v1/plugins/analytics-insights/compact` | Trigger full compaction and return pruned counts |
+| `GET` | `/api/v1/plugins/analytics-insights/storage` | Live counts and byte estimates across `analytics_rollups`, `analytics_dict`, `analytics_events` (incl. pending compaction), and last compaction metadata |
+| `POST` | `/api/v1/plugins/analytics-insights/compact` | Trigger full compaction and return pruned counts (skips D1 bookmark, `Cache-Control: no-store`) |
 
-### 3-Tier Rollup Retention
+### Compact Binary Storage & Auto-Compaction
 
-| Tier | Step | Retention | Per-Bucket Cap (`PAGE` / `IP`) |
-| :--- | :--- | :--- | :--- |
-| `0` (`FINE_5M`) | 300s (5m) | 48 hours | 40 (overflow → `__other__`) |
-| `1` (`HOURLY_1H`) | 3600s (1h) | 30 days | 60 (overflow → `__other__`) |
-| `2` (`DAILY_1D`) | 86400s (1d) | 365 days | 80 (overflow → `__other__`) |
-
-When total rows exceed `MAX_TOTAL_ROWS` (`100_000`), the compactor tightens `IP` cap to `20` and trims the oldest daily `IP` rows. Compaction state lives at `site_settings` key `analytics.insights.state`.
-
-### Database Table (`0001_init_analytics_insights.sql`)
-
-- `analytics_buckets`: composite PK `(tier, dimension, bucket_ts, metric, dim_key)` with atomic `ON CONFLICT ... DO UPDATE` counter increments.
-  - `dimension`: `0` = `TOTAL`, `1` = `PAGE`, `2` = `REGION`, `3` = `IP`
-  - `metric`: `0` = `VISIT`, `1` = `COMMENT`
+- `analytics_events`: Single-row write-ahead buffer (`AUTOINCREMENT` PK) retaining up to 500 recent events (max 7 days).
+- `analytics_dict`: Integer dictionary table (`AUTOINCREMENT` PK + `UNIQUE(dim, val)`) with orphan GC.
+- `analytics_rollups`: `WITHOUT ROWID` table (PK `(tier, bucket_ts)`) with scalar `visits`/`comments` columns and ULEB128 delta-varint binary `payload` BLOB.
+- `wrangler.jsonc` enables `"triggers": { "crons": ["0 * * * *"] }` by default (opt out via `WORKER_CRONS=off`), backed by a 30-minute isolate-gated `TASK_QUEUE` opportunistic fallback (compacts when ≥ 1 hour has elapsed).
+- Legacy `analytics_buckets` rows remain readable and are drained automatically with zero data loss.
 
 ### Meta Beacon Contract
 

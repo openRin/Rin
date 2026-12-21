@@ -168,7 +168,7 @@ describe("analytics visit hot-path optimizations", () => {
       batch: async (stmts: unknown[]) => stmts.map(() => ({ results: [] })),
     } as unknown as D1Database;
 
-    const buildApp = (role: "author" | "member") => {
+    const buildApp = (role: "admin" | "author" | "member") => {
       const app = new Router<ServerEnv>();
       app.onError(handleAppError);
       app.use("*", async (c, next) => {
@@ -203,17 +203,33 @@ describe("analytics visit hot-path optimizations", () => {
         )
       ).status,
     ).toBe(200);
-    expect(
-      (
-        await authorApp.fetch(
-          new Request("https://blog.example/v1/plugins/analytics-insights/compact", {
-            method: "POST",
-          }),
-          env,
-          execCtx,
-        )
-      ).status,
-    ).toBe(403);
+    const compactRes = await authorApp.fetch(
+      new Request("https://blog.example/v1/plugins/analytics-insights/compact", {
+        method: "POST",
+      }),
+      env,
+      execCtx,
+    );
+    expect(compactRes.status).toBe(403);
+
+    const adminApp = buildApp("admin");
+    const adminCompactRes = await adminApp.fetch(
+      new Request("https://blog.example/v1/plugins/analytics-insights/compact", {
+        method: "POST",
+      }),
+      env,
+      execCtx,
+    );
+    expect(adminCompactRes.status).toBe(200);
+    expect(adminCompactRes.headers.get("Cache-Control")).toBe("no-store");
+
+    const storageRes = await authorApp.fetch(
+      new Request("https://blog.example/v1/plugins/analytics-insights/storage"),
+      env,
+      execCtx,
+    );
+    expect(storageRes.status).toBe(200);
+    expect(storageRes.headers.get("Cache-Control")).toBe("no-store");
 
     const memberApp = buildApp("member");
     expect(

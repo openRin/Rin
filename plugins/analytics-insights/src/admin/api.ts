@@ -3,6 +3,7 @@ import type {
   AnalyticsCompactResponseDTO,
   AnalyticsGranularity,
   AnalyticsGroupBy,
+  AnalyticsStorageStatsDTO,
   AnalyticsTimeseriesResponseDTO,
 } from "@openrin/blog-core/contracts";
 
@@ -22,6 +23,10 @@ export const analyticsInsightsApi = {
     return apiRequest<AnalyticsTimeseriesResponseDTO>(
       `/api/v1/plugins/analytics-insights/timeseries?${query.toString()}`,
     );
+  },
+
+  async getStorage(): Promise<AnalyticsStorageStatsDTO> {
+    return apiRequest<AnalyticsStorageStatsDTO>("/api/v1/plugins/analytics-insights/storage");
   },
 
   async compactStorage(): Promise<AnalyticsCompactResponseDTO> {

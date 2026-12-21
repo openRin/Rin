@@ -73,6 +73,7 @@ export interface AnalyticsVisitSink {
     input: AnalyticsVisitSinkInput,
     env?: ServerEnv["Bindings"],
   ): Promise<void>;
+  maybeCompactInBackground?(env?: ServerEnv["Bindings"]): void;
 }
 
 export type AnalyticsVisitSinkProvider = () => AnalyticsVisitSink | null;
@@ -257,6 +258,7 @@ export function createPublicAnalyticsRoutes(getVisitSink?: AnalyticsVisitSinkPro
             c.env,
           ),
         );
+        sink.maybeCompactInBackground?.(c.env);
         c.header("Cache-Control", "no-store");
         return c.json({ ok: true });
       }
@@ -321,6 +323,7 @@ export function createPublicAnalyticsRoutes(getVisitSink?: AnalyticsVisitSinkPro
           c.env,
         ),
       );
+      activeSink?.maybeCompactInBackground?.(c.env);
 
       const dto: EntryStatsDTO = {
         entryId,
