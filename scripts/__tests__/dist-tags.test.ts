@@ -133,6 +133,49 @@ describe("computeDistTagUpdates", () => {
     expect(plan.tagsToAdd).toEqual(["rc", "alpha"]);
     expect(plan.skippedNewer).toEqual([]);
   });
+
+  test("never downgrades newer primaryTag, release alias, or explicit extra tags", () => {
+    const noCascade = computeDistTagUpdates({
+      publishedVersion: "1.0.0",
+      primaryTag: "latest",
+      alreadyPublished: true,
+      currentDistTags: {
+        latest: "2.0.0",
+        release: "2.0.0",
+        rc: "2.1.0-rc.1",
+        alpha: "0.9.0-alpha.1",
+      },
+      explicitExtraTags: ["rc", "alpha"],
+      cascade: false,
+    });
+    expect(noCascade.tagsToAdd).toEqual(["alpha"]);
+    expect(noCascade.skippedNewer).toEqual([
+      { tag: "latest", current: "2.0.0" },
+      { tag: "release", current: "2.0.0" },
+      { tag: "rc", current: "2.1.0-rc.1" },
+    ]);
+
+    const withCascade = computeDistTagUpdates({
+      publishedVersion: "1.0.0",
+      primaryTag: "latest",
+      alreadyPublished: true,
+      currentDistTags: {
+        latest: "2.0.0",
+        release: "2.0.0",
+        rc: "2.1.0-rc.1",
+        alpha: "1.0.0",
+        nightly: "0.9.0-nightly.1",
+      },
+      explicitExtraTags: ["rc"],
+      cascade: true,
+    });
+    expect(withCascade.tagsToAdd).toEqual(["nightly"]);
+    expect(withCascade.skippedNewer).toEqual([
+      { tag: "latest", current: "2.0.0" },
+      { tag: "release", current: "2.0.0" },
+      { tag: "rc", current: "2.1.0-rc.1" },
+    ]);
+  });
 });
 
 describe("parseNpmViewDistTagsOutput", () => {
