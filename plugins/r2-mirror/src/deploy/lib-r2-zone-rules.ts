@@ -98,13 +98,30 @@ export function buildMirrorZoneCacheRule(
   };
 }
 
+function extractRuleHosts(expression: unknown): string[] {
+  if (typeof expression !== "string") return [];
+  const match = expression.match(/http\.host\s+in\s+\{([^}]*)\}/);
+  if (!match) return [];
+  return [...match[1]!.matchAll(/"([^"]+)"/g)].map((m) => m[1]!.trim().toLowerCase());
+}
+
+function ruleTargetsAnyDomain(
+  rule: Record<string, unknown>,
+  domainSet: ReadonlySet<string>,
+): boolean {
+  const hosts = extractRuleHosts(rule.expression);
+  return hosts.some((h) => domainSet.has(h));
+}
+
 async function upsertPhaseRules(params: {
   zoneId: string;
   apiToken: string;
   phase: "http_request_transform" | "http_request_cache_settings";
+  domains: readonly string[];
   rinRules: MirrorZoneRulePayload[];
   fetchImpl: typeof fetch;
 }): Promise<void> {
+  const domainSet = new Set(params.domains.map((d) => d.trim().toLowerCase()).filter(Boolean));
   const baseUrl = `${CF_API_BASE}/zones/${encodeURIComponent(params.zoneId)}/rulesets/phases/${encodeURIComponent(params.phase)}/entrypoint`;
   const headers = {
     Authorization: `Bearer ${params.apiToken}`,
@@ -118,7 +135,10 @@ async function upsertPhaseRules(params: {
   if (getRes.ok) {
     const data = (await getRes.json()) as { result?: { rules?: Array<Record<string, unknown>> } };
     existingRules = (data.result?.rules ?? []).filter(
-      (r) => typeof r.description !== "string" || !r.description.includes(RIN_RULE_TAG),
+      (r) =>
+        typeof r.description !== "string" ||
+        !r.description.includes(RIN_RULE_TAG) ||
+        !ruleTargetsAnyDomain(r, domainSet),
     );
   } else if (getRes.status !== 404) {
     const text = await getRes.text().catch(() => "");
@@ -155,6 +175,7 @@ export async function ensureMirrorZoneRules(params: {
     zoneId: params.zoneId,
     apiToken: params.apiToken,
     phase: "http_request_transform",
+    domains: params.domains,
     rinRules: buildMirrorZoneTransformRules(params.domains, params.extraWorkerRoutes),
     fetchImpl,
   });
@@ -162,6 +183,7 @@ export async function ensureMirrorZoneRules(params: {
     zoneId: params.zoneId,
     apiToken: params.apiToken,
     phase: "http_request_cache_settings",
+    domains: params.domains,
     rinRules: [buildMirrorZoneCacheRule(params.domains, params.extraWorkerRoutes)],
     fetchImpl,
   });
