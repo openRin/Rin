@@ -10,6 +10,7 @@ import { skipD1Bookmark } from "@openrin/server/d1-session";
 import {
   AppError,
   handleAppError,
+  isD1ReadOnlyOrQuotaError,
   localizedErrorPayload,
   validateJson,
 } from "@openrin/server/errors";
@@ -263,18 +264,31 @@ export function createPublicAnalyticsRoutes(getVisitSink?: AnalyticsVisitSinkPro
           });
         }
         const visitPath = path || "/";
-        await timing.time("d1_write", () =>
-          sink.recordVisit(
-            db,
-            {
-              pagePath: visitPath,
-              ip,
-              region,
-              referer: resolveSafeReferer(visitPath),
-            },
-            c.env,
-          ),
-        );
+        try {
+          await timing.time("d1_write", () =>
+            sink.recordVisit(
+              db,
+              {
+                pagePath: visitPath,
+                ip,
+                region,
+                referer: resolveSafeReferer(visitPath),
+              },
+              c.env,
+            ),
+          );
+        } catch (err) {
+          if (isD1ReadOnlyOrQuotaError(err)) {
+            console.warn(
+              "[analytics] Skipping page visit write due to D1 read-only/quota limit:",
+              err,
+            );
+            c.header("Cache-Control", "no-store");
+            c.header("X-Rin-Degraded", "d1-write-quota");
+            return c.json({ ok: true, degraded: true });
+          }
+          throw err;
+        }
         sink.maybeCompactInBackground?.(c.env);
         c.header("Cache-Control", "no-store");
         return c.json({ ok: true });
@@ -328,18 +342,36 @@ export function createPublicAnalyticsRoutes(getVisitSink?: AnalyticsVisitSinkPro
       const nowIso = new Date().toISOString();
       const pagePath = path || buildEntryPath({ id: entryId, slug: row.slug, type: row.type });
 
-      await timing.time("d1_write", () =>
-        runEntryVisitWrite(
-          db,
-          entryId,
-          nextPv,
-          hllToWrite,
-          nowIso,
-          activeSink,
-          { pagePath, ip, region, referer: resolveSafeReferer(pagePath) },
-          c.env,
-        ),
-      );
+      try {
+        await timing.time("d1_write", () =>
+          runEntryVisitWrite(
+            db,
+            entryId,
+            nextPv,
+            hllToWrite,
+            nowIso,
+            activeSink,
+            { pagePath, ip, region, referer: resolveSafeReferer(pagePath) },
+            c.env,
+          ),
+        );
+      } catch (err) {
+        if (isD1ReadOnlyOrQuotaError(err)) {
+          console.warn(
+            "[analytics] Skipping entry visit write due to D1 read-only/quota limit:",
+            err,
+          );
+          c.header("Cache-Control", "no-store");
+          c.header("X-Rin-Degraded", "d1-write-quota");
+          return c.json({
+            entryId,
+            pv: row.pv ?? 0,
+            uv: row.hll_data ? estimateHllCount(row.hll_data) : 0,
+            degraded: true,
+          });
+        }
+        throw err;
+      }
       activeSink?.maybeCompactInBackground?.(c.env);
 
       const dto: EntryStatsDTO = {

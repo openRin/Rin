@@ -1,9 +1,19 @@
-import { type BenchReport, type BenchSnapshot, fmtKiB, fmtMs } from "./types.ts";
+import {
+  type BenchReport,
+  type BenchSnapshot,
+  type FreeTierResourceId,
+  type FreeTierResourceStatus,
+  fmtKiB,
+  fmtMs,
+  fmtResourceValue,
+} from "./types.ts";
 
 export const GZIP_WARN_PCT = 0.05;
 export const GZIP_WARN_MIN_BYTES = 512;
 export const D1_WARN_DELTA = 1;
 export const LATENCY_INFO_PCT = 0.15;
+export const BUDGET_WARN_DELTA_PCT = 0.15;
+export const BUDGET_WARN_MIN_USAGE_PCT = 2;
 
 export interface BundleComparison {
   readonly name: string;
@@ -34,10 +44,24 @@ export interface LatencyComparison {
   readonly slowNote: boolean;
 }
 
+export interface BudgetComparison {
+  readonly id: FreeTierResourceId;
+  readonly dailyUsage: number;
+  readonly dailyLimit: number;
+  readonly unit: "rows" | "bytes" | "requests" | "ms" | "ops";
+  readonly usagePct: number;
+  readonly status: FreeTierResourceStatus;
+  readonly delta: number | null;
+  readonly deltaPct: number | null;
+  readonly note?: string;
+  readonly warn: boolean;
+}
+
 export interface BenchComparison {
   readonly bundles: readonly BundleComparison[];
   readonly d1: readonly D1Comparison[];
   readonly latency: readonly LatencyComparison[];
+  readonly budget: readonly BudgetComparison[];
   readonly warnings: readonly string[];
 }
 
@@ -118,7 +142,39 @@ export function compareReports(
     };
   });
 
-  return { bundles, d1, latency, warnings };
+  const baseBudget = new Map((baseline?.budget?.resources ?? []).map((r) => [r.id, r]));
+  const budget: BudgetComparison[] = (current.budget?.resources ?? []).map((r) => {
+    const prev = baseBudget.get(r.id);
+    const delta = prev ? r.dailyUsage - prev.dailyUsage : null;
+    const deltaPct =
+      prev && prev.dailyUsage > 0 ? (r.dailyUsage - prev.dailyUsage) / prev.dailyUsage : null;
+    const regressed =
+      deltaPct !== null &&
+      deltaPct > BUDGET_WARN_DELTA_PCT &&
+      r.usagePct >= BUDGET_WARN_MIN_USAGE_PCT;
+    const warn = r.status !== "ok" || regressed;
+    if (r.status !== "ok") {
+      warnings.push(`\`${r.id}\` Free-Tier usage is ${r.usagePct.toFixed(1)}% (${r.status})`);
+    } else if (regressed && deltaPct !== null) {
+      warnings.push(
+        `\`${r.id}\` daily usage increased by +${(deltaPct * 100).toFixed(1)}% (${r.usagePct.toFixed(2)}% of limit)`,
+      );
+    }
+    return {
+      id: r.id,
+      dailyUsage: r.dailyUsage,
+      dailyLimit: r.dailyLimit,
+      unit: r.unit,
+      usagePct: r.usagePct,
+      status: r.status,
+      delta,
+      deltaPct,
+      ...(r.note ? { note: r.note } : {}),
+      warn,
+    };
+  });
+
+  return { bundles, d1, latency, budget, warnings };
 }
 
 function fmtSignedBytes(delta: number | null, pct: number | null): string {
@@ -214,6 +270,27 @@ export function renderPrComment(
     );
   }
   lines.push("");
+
+  if (cmp.budget.length > 0) {
+    lines.push("#### Cloudflare Free-Tier Daily Budget");
+    lines.push("| Resource | Daily Usage | Limit | Usage % | Δ | Status |");
+    lines.push("| --- | ---: | ---: | ---: | ---: | --- |");
+    for (const r of cmp.budget) {
+      const statusIcon =
+        r.status === "critical" ? "🔴 critical" : r.status === "warn" ? "🟡 warn" : "🟢 ok";
+      const deltaStr =
+        r.delta === null
+          ? "new"
+          : Math.abs(r.delta) < 0.01
+            ? "±0"
+            : `${r.delta > 0 ? "+" : "-"}${fmtResourceValue(Math.abs(r.delta), r.unit)}${r.deltaPct !== null ? ` (${r.delta > 0 ? "+" : "-"}${Math.abs(r.deltaPct * 100).toFixed(1)}%)` : ""}`;
+      const flag = r.warn && r.status === "ok" ? " ⚠️" : "";
+      lines.push(
+        `| \`${r.id}\` | ${fmtResourceValue(r.dailyUsage, r.unit)} | ${fmtResourceValue(r.dailyLimit, r.unit)} | ${r.usagePct.toFixed(2)}% | ${deltaStr}${flag} | ${statusIcon} |`,
+      );
+    }
+    lines.push("");
+  }
 
   if (changedPlugins.length > 0) {
     lines.push("#### Changed Built-in Plugins (≥ 256 B gzip)");

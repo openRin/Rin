@@ -13,6 +13,7 @@ const en = {
   waitingSub: "Waiting for the first benchmark snapshot on main.",
   emptySnapshots: "No snapshots recorded yet.",
   emptyMetric: "No history data for this metric yet.",
+  emptyBudget: "No Free-Tier budget snapshot recorded yet.",
   loadError: "Failed to load history.json ({status})",
   headerSub: "{repo} · {count} snapshot(s) · latest {sha} ({date})",
   tabs: {
@@ -21,6 +22,7 @@ const en = {
     plugins: "Plugins ({count})",
     d1: "D1",
     latency: "Latency",
+    budget: "Free Tier",
   },
   kpi: {
     ariaLabel: "Key metrics",
@@ -67,6 +69,16 @@ const en = {
     iqr: "p25–p75",
     p95: "p95",
     rtUnit: "rt",
+    resource: "Resource",
+    dailyUsage: "Daily Usage",
+    limit: "Limit",
+    usagePct: "Usage %",
+    status: "Status",
+  },
+  status: {
+    ok: "OK",
+    warn: "Warn",
+    critical: "Critical",
   },
   footer: {
     poweredBy: "Powered by {brand}",
@@ -91,6 +103,7 @@ export const DASHBOARD_I18N: Record<DashboardLocale, DashboardMessages> = {
     waitingSub: "正在等待 main 分支的首个基准测试快照。",
     emptySnapshots: "暂无快照记录。",
     emptyMetric: "该指标暂无历史数据。",
+    emptyBudget: "暂无免费额度快照记录。",
     loadError: "加载 history.json 失败 ({status})",
     headerSub: "{repo} · 共 {count} 次快照 · 最新 {sha} ({date})",
     tabs: {
@@ -99,6 +112,7 @@ export const DASHBOARD_I18N: Record<DashboardLocale, DashboardMessages> = {
       plugins: "插件 ({count})",
       d1: "D1",
       latency: "延迟",
+      budget: "免费额度",
     },
     kpi: {
       ariaLabel: "关键指标",
@@ -145,6 +159,16 @@ export const DASHBOARD_I18N: Record<DashboardLocale, DashboardMessages> = {
       iqr: "p25–p75",
       p95: "p95",
       rtUnit: "次往返",
+      resource: "资源",
+      dailyUsage: "日用量",
+      limit: "日限额",
+      usagePct: "占比",
+      status: "状态",
+    },
+    status: {
+      ok: "正常",
+      warn: "预警",
+      critical: "危险",
     },
     footer: {
       poweredBy: "由 {brand} 驱动",
@@ -164,6 +188,7 @@ export const DASHBOARD_I18N: Record<DashboardLocale, DashboardMessages> = {
     waitingSub: "正在等待 main 分支的首個基準測試快照。",
     emptySnapshots: "尚無快照記錄。",
     emptyMetric: "此指標尚無歷史資料。",
+    emptyBudget: "尚無免費額度快照記錄。",
     loadError: "載入 history.json 失敗 ({status})",
     headerSub: "{repo} · 共 {count} 次快照 · 最新 {sha} ({date})",
     tabs: {
@@ -172,6 +197,7 @@ export const DASHBOARD_I18N: Record<DashboardLocale, DashboardMessages> = {
       plugins: "外掛 ({count})",
       d1: "D1",
       latency: "延遲",
+      budget: "免費額度",
     },
     kpi: {
       ariaLabel: "關鍵指標",
@@ -218,6 +244,16 @@ export const DASHBOARD_I18N: Record<DashboardLocale, DashboardMessages> = {
       iqr: "p25–p75",
       p95: "p95",
       rtUnit: "次往返",
+      resource: "資源",
+      dailyUsage: "日用量",
+      limit: "日限額",
+      usagePct: "佔比",
+      status: "狀態",
+    },
+    status: {
+      ok: "正常",
+      warn: "預警",
+      critical: "危險",
     },
     footer: {
       poweredBy: "由 {brand} 驅動",
@@ -237,6 +273,7 @@ export const DASHBOARD_I18N: Record<DashboardLocale, DashboardMessages> = {
     waitingSub: "main ブランチの最初のベンチマークスナップショットを待っています。",
     emptySnapshots: "まだスナップショットは記録されていません。",
     emptyMetric: "この指標の履歴データはまだありません。",
+    emptyBudget: "無料枠予算のスナップショットはまだありません。",
     loadError: "history.json の読み込みに失敗しました ({status})",
     headerSub: "{repo} · {count} 件のスナップショット · 最新 {sha} ({date})",
     tabs: {
@@ -245,6 +282,7 @@ export const DASHBOARD_I18N: Record<DashboardLocale, DashboardMessages> = {
       plugins: "プラグイン ({count})",
       d1: "D1",
       latency: "レイテンシ",
+      budget: "無料枠",
     },
     kpi: {
       ariaLabel: "主要指標",
@@ -291,6 +329,16 @@ export const DASHBOARD_I18N: Record<DashboardLocale, DashboardMessages> = {
       iqr: "p25–p75",
       p95: "p95",
       rtUnit: "往復",
+      resource: "リソース",
+      dailyUsage: "日次使用量",
+      limit: "上限",
+      usagePct: "使用率",
+      status: "状態",
+    },
+    status: {
+      ok: "正常",
+      warn: "警告",
+      critical: "危険",
     },
     footer: {
       poweredBy: "{brand} で動作",

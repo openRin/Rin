@@ -4,11 +4,12 @@ import { dirname, resolve } from "node:path";
 import { measureAllBundles } from "./bundle-sizes.ts";
 import { renderPrComment } from "./compare.ts";
 import { buildDashboardSite } from "./dashboard.ts";
+import { measureFreeTierBudget } from "./free-tier-budget.ts";
 import { appendSnapshot, getLatestBaseline, loadHistory, saveHistory } from "./history.ts";
 import { measureRuntimePerf } from "./runtime-perf.ts";
 import { type BenchReport, type BenchSnapshot, toMarkdownSummary } from "./types.ts";
 
-type OnlyMode = "all" | "bundle" | "perf" | "none";
+type OnlyMode = "all" | "bundle" | "perf" | "budget" | "none";
 type OutputFormat = "json" | "markdown";
 
 interface CliOptions {
@@ -45,7 +46,7 @@ function parseArgs(argv: readonly string[]): CliOptions {
   for (const arg of argv) {
     if (arg.startsWith("--only=")) {
       const v = arg.slice("--only=".length);
-      if (v === "all" || v === "bundle" || v === "perf" || v === "none") only = v;
+      if (v === "all" || v === "bundle" || v === "perf" || v === "budget" || v === "none") only = v;
       else throw new Error(`Invalid --only value: ${v}`);
     } else if (arg.startsWith("--format=")) {
       const v = arg.slice("--format=".length);
@@ -95,10 +96,23 @@ async function main() {
     if (!opts.input) throw new Error("--only=none requires --input=<report.json>");
     report = JSON.parse(readFileSync(resolve(rinRoot, opts.input), "utf8")) as BenchReport;
   } else {
-    const bundles = opts.only === "perf" ? [] : await measureAllBundles(rinRoot);
+    const bundles =
+      opts.only === "all" || opts.only === "bundle" ? await measureAllBundles(rinRoot) : [];
     const perf =
-      opts.only === "bundle" ? { d1: [], latency: [] } : await measureRuntimePerf(rinRoot);
-    report = { generatedAt: new Date().toISOString(), bundles, d1: perf.d1, latency: perf.latency };
+      opts.only === "all" || opts.only === "perf"
+        ? await measureRuntimePerf(rinRoot)
+        : { d1: [], latency: [] };
+    const budget =
+      opts.only === "all" || opts.only === "budget"
+        ? await measureFreeTierBudget(rinRoot)
+        : undefined;
+    report = {
+      generatedAt: new Date().toISOString(),
+      bundles,
+      d1: perf.d1,
+      latency: perf.latency,
+      ...(budget ? { budget } : {}),
+    };
   }
 
   if (opts.out) {

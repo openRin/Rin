@@ -66,6 +66,7 @@ function buildIndexHtml(repo: string, pluginCount: number): string {
           <button class="tab-btn" type="button" data-tab="plugins" data-i18n="tabs.plugins">${pluginsLabel}</button>
           <button class="tab-btn" type="button" data-tab="d1" data-i18n="tabs.d1">${en.tabs.d1}</button>
           <button class="tab-btn" type="button" data-tab="latency" data-i18n="tabs.latency">${en.tabs.latency}</button>
+          <button class="tab-btn" type="button" data-tab="budget" data-i18n="tabs.budget">${en.tabs.budget}</button>
         </nav>
 
         <div class="classic-header-right">

@@ -1,7 +1,10 @@
+import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { BUNDLED_MIGRATIONS } from "@openrin/db/migrations";
+import { BUNDLED_PLUGIN_MIGRATIONS } from "../../.rin/generated/plugin-migrations.ts";
 import {
   collectCoreClientFiles,
   parseAdminEntryAssets,
@@ -12,11 +15,13 @@ import { buildDashboardSite } from "./dashboard.ts";
 import { DASHBOARD_I18N, DASHBOARD_LOCALES } from "./dashboard-i18n.ts";
 import { DASHBOARD_METRICS_I18N } from "./dashboard-metrics-i18n.ts";
 import { classifyDelta, computeYAxisRange } from "./dashboard-scale.ts";
+import { computeTableWriteMultipliers, measureFreeTierBudget } from "./free-tier-budget.ts";
 import { appendSnapshot, getLatestBaseline } from "./history.ts";
 import {
   type BenchReport,
   type BenchSnapshot,
   computeLatencyStats,
+  type FreeTierBudgetReport,
   toMarkdownSummary,
 } from "./types.ts";
 
@@ -380,5 +385,136 @@ describe("bench helpers", () => {
     expect(classifyDelta(1, 1, "d1").status).toBe("unchanged");
     expect(classifyDelta(2, 1, "d1").status).toBe("up");
     expect(classifyDelta(1, 2, "d1").status).toBe("down");
+  });
+
+  test("computeTableWriteMultipliers accounts for SQLite indexes including page_input_deps = 3x", () => {
+    const sqlite = new Database(":memory:");
+    try {
+      for (const m of [...BUNDLED_MIGRATIONS, ...BUNDLED_PLUGIN_MIGRATIONS]) sqlite.exec(m.sql);
+      const mult = computeTableWriteMultipliers(sqlite);
+      expect(mult.page_input_deps).toBe(3);
+      expect(mult.entries).toBeGreaterThanOrEqual(2);
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  test("compareReports, renderPrComment, and buildDashboardSite handle budget reports and legacy snapshots", () => {
+    const makeBudget = (
+      d1Writes: number,
+      status: "ok" | "warn" | "critical",
+    ): FreeTierBudgetReport => ({
+      workload: {
+        publishedPosts: 30,
+        locales: 2,
+        pages: 4,
+        tags: 20,
+        comments: 40,
+        moments: 10,
+        friends: 8,
+        mediaAssets: 25,
+        mediaAssetAvgBytes: 153_600,
+        edgeHitsPerDay: 1_520,
+        edgeMissesPerDay: 380,
+        visitsPerDay: 2_000,
+      },
+      resources: [
+        {
+          id: "d1_rows_written",
+          dailyUsage: d1Writes,
+          dailyLimit: 100_000,
+          unit: "rows",
+          usagePct: (d1Writes / 100_000) * 100,
+          status,
+        },
+        {
+          id: "r2_storage_bytes",
+          dailyUsage: 4 * 1024 * 1024,
+          dailyLimit: 10 * 1024 * 1024 * 1024,
+          unit: "bytes",
+          usagePct: 0.04,
+          status: "ok",
+        },
+      ],
+      scenarios: [],
+      d1TableMultipliers: { page_input_deps: 3 },
+    });
+
+    // Legacy snapshot without budget remains clean
+    const legacyCmp = compareReports(makeReport(), makeReport());
+    expect(legacyCmp.budget).toHaveLength(0);
+    expect(legacyCmp.warnings).toHaveLength(0);
+
+    // Budget regression >15% when usage >=2% triggers warning
+    const base = makeReport({ budget: makeBudget(5_000, "ok") });
+    const regressed = makeReport({ budget: makeBudget(6_500, "ok") });
+    const regCmp = compareReports(regressed, base);
+    expect(regCmp.budget.find((r) => r.id === "d1_rows_written")?.warn).toBe(true);
+    expect(regCmp.warnings.some((w) => w.includes("d1_rows_written"))).toBe(true);
+
+    // High usage status !== ok triggers warning even without baseline
+    const warnOnly = compareReports(makeReport({ budget: makeBudget(55_000, "warn") }), null);
+    expect(warnOnly.warnings.some((w) => w.includes("warn"))).toBe(true);
+
+    const comment = renderPrComment(
+      regressed,
+      {
+        sha: "1234567abcdef",
+        shortSha: "1234567",
+        timestamp: "2026-12-21T00:00:00.000Z",
+        message: "base",
+        ref: "main",
+        report: base,
+      },
+      { headSha: "deadbeef12345" },
+    );
+    expect(comment).toContain("#### Cloudflare Free-Tier Daily Budget");
+    expect(comment).toContain("d1_rows_written");
+
+    const dir = mkdtempSync(join(tmpdir(), "rin-bench-budget-site-"));
+    try {
+      const history = appendSnapshot(null, {
+        sha: "abc1234567",
+        shortSha: "abc1234",
+        timestamp: "2026-12-22T00:00:00.000Z",
+        message: "budget snapshot",
+        ref: "main",
+        report: regressed,
+      });
+      buildDashboardSite(history, dir);
+      const html = readFileSync(join(dir, "index.html"), "utf8");
+      const css = readFileSync(join(dir, "styles.css"), "utf8");
+      const js = readFileSync(join(dir, "app.js"), "utf8");
+      expect(html).toContain('data-tab="budget"');
+      expect(css).not.toMatch(/border-left|border-inline-start/);
+      expect(js).not.toContain("innerHTML");
+      expect(js).toContain("budget/d1_rows_written");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("measureFreeTierBudget returns all 9 Cloudflare Free-Tier resources", async () => {
+    const rinRoot = join(import.meta.dir, "../..");
+    const report = await measureFreeTierBudget(rinRoot);
+    const ids = report.resources.map((r) => r.id).sort();
+    expect(ids).toEqual([
+      "d1_rows_read",
+      "d1_rows_written",
+      "d1_storage_bytes",
+      "queue_ops",
+      "r2_class_a_ops",
+      "r2_class_b_ops",
+      "r2_storage_bytes",
+      "worker_cpu_p95_ms",
+      "worker_requests",
+    ]);
+    for (const r of report.resources) {
+      expect(Number.isFinite(r.dailyUsage)).toBe(true);
+      expect(r.dailyUsage).toBeGreaterThanOrEqual(0);
+      expect(r.dailyLimit).toBeGreaterThan(0);
+      expect(Number.isFinite(r.usagePct)).toBe(true);
+    }
+    expect(report.scenarios.length).toBeGreaterThanOrEqual(9);
   });
 });
