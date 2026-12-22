@@ -1,8 +1,15 @@
 import { Database } from "bun:sqlite";
 import { BUNDLED_MIGRATIONS } from "@openrin/db/migrations";
-import { createApiApp } from "@openrin/server";
 import { sha256Hex } from "@openrin/server/crypto";
+import {
+  createWriteProvenanceTracker,
+  lookupAffectedPages,
+  snapshotWriteProvenance,
+  wrapD1ForWriteTrace,
+} from "@openrin/server/input-provenance";
 import { pruneOldJobs, reapStaleJobs } from "@openrin/server/task-manager";
+import { createWorkerHandler } from "@openrin/web-host";
+import { API_AOT_DISPATCH } from "../../.rin/generated/api-dispatch.ts";
 import { BUNDLED_FEATURE_MANIFESTS } from "../../.rin/generated/feature-manifests.ts";
 import { BUNDLED_PLUGIN_MIGRATIONS } from "../../.rin/generated/plugin-migrations.ts";
 import { BUNDLED_SERVER_PLUGINS, FORCED_MODULE_IDS } from "../../.rin/generated/server-plugins.ts";
@@ -11,11 +18,8 @@ import {
   BUNDLED_THEME_METADATA_LIST,
   BUNDLED_THEMES,
 } from "../../.rin/generated/ssr-plugins.ts";
-import { setWorkerAppConfig } from "../../node_modules/@openrin/web-host/runtime-config.js";
 import { hooks as blogWorkerHooks } from "../../packages/preset-blog/src/worker-hooks.ts";
-import { compactAnalyticsBuckets } from "../../plugins/analytics-insights/src/core/compactor.ts";
-import { dispatchMirrorSyncChunked } from "../../plugins/r2-mirror/src/server/mirror.ts";
-import { handleMirrorQueueBatch } from "../../plugins/r2-mirror/src/server/mirror-hooks.ts";
+import { handleMirrorAfterApiMutation } from "../../plugins/r2-mirror/src/server/mirror-hooks.ts";
 import { createSqliteD1Mock } from "../../tests/server/d1-mock.ts";
 import {
   computeLatencyStats,
@@ -436,39 +440,82 @@ function createInstrumentedR2(baselineExtraBytes = 0) {
   };
 }
 
+function createExecContext() {
+  const pending: Promise<unknown>[] = [];
+  const ctx = {
+    waitUntil(promise: Promise<unknown>) {
+      pending.push(Promise.resolve(promise));
+    },
+    passThroughOnException() {},
+    props: {},
+  } as unknown as ExecutionContext;
+  return {
+    ctx,
+    async flush() {
+      while (pending.length > 0) {
+        const batch = pending.splice(0, pending.length);
+        await Promise.all(batch);
+      }
+    },
+  };
+}
+
+interface QueuedEntry {
+  body: unknown;
+  attempts: number;
+}
+
 function createInstrumentedQueue() {
   let messagesSent = 0;
-  const pending: unknown[] = [];
+  let seq = 0;
+  const pending: QueuedEntry[] = [];
   const queue = {
     async send(body: unknown) {
       messagesSent += 1;
-      pending.push(body);
+      pending.push({ body, attempts: 1 });
     },
     async sendBatch(batch: ReadonlyArray<{ body: unknown }>) {
       messagesSent += batch.length;
-      for (const item of batch) pending.push(item.body);
+      for (const item of batch) pending.push({ body: item.body, attempts: 1 });
     },
   };
   const drain = async (
     env: never,
     onBatch: (batch: MessageBatch<unknown>, env: never) => Promise<void>,
+    maxBatches = 100,
   ) => {
+    let batches = 0;
     while (pending.length > 0) {
+      batches += 1;
+      if (batches > maxBatches) {
+        throw new Error(`Queue drain exceeded safety cap (${maxBatches} batches)`);
+      }
       const slice = pending.splice(0, 10);
-      const messages = slice.map((body, idx) => ({
-        id: `msg-${idx}-${Date.now()}`,
-        timestamp: new Date(),
-        body,
-        attempts: 1,
-        ack() {},
-        retry() {},
-      })) as unknown as Message<unknown>[];
+      const messages = slice.map((entry) => {
+        seq += 1;
+        let retried = false;
+        return {
+          id: `msg-${seq}`,
+          timestamp: new Date(),
+          body: entry.body,
+          attempts: entry.attempts,
+          ack() {},
+          retry() {
+            if (!retried && entry.attempts < 3) {
+              retried = true;
+              pending.push({ body: entry.body, attempts: entry.attempts + 1 });
+            }
+          },
+        };
+      }) as unknown as Message<unknown>[];
       await onBatch(
         {
           queue: "rin-bench-queue",
           messages,
           ackAll() {},
-          retryAll() {},
+          retryAll() {
+            for (const m of messages) m.retry();
+          },
         } as unknown as MessageBatch<unknown>,
         env,
       );
@@ -679,7 +726,7 @@ async function seedRealisticBlog(profile: FreeTierWorkloadProfile) {
     // Ignore if entry_stats absent
   }
 
-  setWorkerAppConfig({
+  const worker = createWorkerHandler({
     themes: BUNDLED_THEMES,
     themeMetadata: BUNDLED_THEME_METADATA_LIST,
     serverPlugins: BUNDLED_SERVER_PLUGINS,
@@ -687,15 +734,15 @@ async function seedRealisticBlog(profile: FreeTierWorkloadProfile) {
     featureManifests: BUNDLED_FEATURE_MANIFESTS,
     forcedModuleIds: FORCED_MODULE_IDS,
     hooks: blogWorkerHooks,
-    aotDispatch: { routes: [], prefixRoutes: [] },
+    aotDispatch: API_AOT_DISPATCH,
   });
 
   const multipliers = computeTableWriteMultipliers(sqlite);
   const d1 = createBillingD1Instrumentor(sqlite, multipliers);
   const r2 = createInstrumentedR2(profile.mediaAssets * profile.mediaAssetAvgBytes);
   const queue = createInstrumentedQueue();
+  const exec = createExecContext();
 
-  const app = createApiApp({ plugins: BUNDLED_SERVER_PLUGINS });
   const origin = "https://rin.example";
   const env = {
     DB: d1.db,
@@ -710,11 +757,12 @@ async function seedRealisticBlog(profile: FreeTierWorkloadProfile) {
     "Content-Type": "application/json",
   };
 
-  // Warm isolate / plugin host snapshot once before measurements
-  await (await app.fetch(new Request(`${origin}/v1/health`), env)).text();
-  await (await app.fetch(new Request(`${origin}/v1/site`), env)).text();
+  // Warm Worker router / plugin host snapshot once before measurements
+  await (await worker.fetch!(new Request(`${origin}/api/v1/health`), env, exec.ctx)).text();
+  await (await worker.fetch!(new Request(`${origin}/api/v1/site`), env, exec.ctx)).text();
+  await exec.flush();
 
-  return { sqlite, multipliers, d1, r2, queue, app, env, origin, authHeaders };
+  return { sqlite, multipliers, d1, r2, queue, exec, worker, env, origin, authHeaders };
 }
 
 interface RawScenarioSample {
@@ -788,28 +836,32 @@ export async function measureFreeTierBudget(
   _rinRoot: string,
   profile: FreeTierWorkloadProfile = DEFAULT_WORKLOAD_PROFILE,
 ): Promise<FreeTierBudgetReport> {
-  const { sqlite, multipliers, d1, r2, queue, app, env, origin, authHeaders } =
+  const { sqlite, multipliers, d1, r2, queue, exec, worker, env, origin, authHeaders } =
     await seedRealisticBlog(profile);
 
-  const fetchJsonOk = async (path: string, init?: RequestInit) => {
-    const res = await app.fetch(new Request(`${origin}${path}`, init), env);
+  const workerFetchOk = async (path: string, init?: RequestInit) => {
+    const res = await worker.fetch!(new Request(`${origin}${path}`, init), env, exec.ctx);
+    await exec.flush();
     if (!res.ok) {
       throw new Error(`budget scenario ${path} failed (${res.status}): ${await res.text()}`);
     }
     await res.text();
   };
 
-  const drainMirrorQueue = async () => {
+  const drainQueue = async () => {
     await queue.drain(env, async (batch, batchEnv) => {
-      await handleMirrorQueueBatch(batch, batchEnv, async () => ({
-        invalidated: false,
-      }));
+      await worker.queue!(batch, batchEnv, exec.ctx);
+      await exec.flush();
     });
   };
 
-  // Seed initial R2 mirror so mirror_page_edge_miss and deploy_refresh_steady measure steady state.
-  await dispatchMirrorSyncChunked(env, origin, { scope: "full", tier: "full" });
-  await drainMirrorQueue();
+  // Seed initial R2 mirror through the real admin sync endpoint + queue worker so steady-state
+  // scenarios measure real content-hash skips, background_jobs, and page_input_deps.
+  await workerFetchOk("/api/v1/admin/mirror/sync?background=1", {
+    method: "POST",
+    headers: authHeaders,
+  });
+  await drainQueue();
 
   const scenarios: FreeTierScenarioEntry[] = [];
 
@@ -830,22 +882,23 @@ export async function measureFreeTierBudget(
     ),
   );
 
-  // 2. Dynamic SSR / public API reads (uncached API calls)
+  // 2. Dynamic SSR / public API reads through full Worker fetch middleware
   scenarios.push(
     await runScenario("dynamic_ssr_api_read", 100, 5, d1, r2, queue, async (i) => {
-      const idx = Math.abs(i) % 4;
-      if (idx === 0) await fetchJsonOk("/v1/site");
-      else if (idx === 1) await fetchJsonOk("/v1/entries?limit=20");
-      else if (idx === 2) await fetchJsonOk("/v1/entries/budget-post-1");
+      const idx = Math.abs(i) % 5;
+      if (idx === 0) await workerFetchOk("/");
+      else if (idx === 1) await workerFetchOk("/post/budget-post-1");
+      else if (idx === 2) await workerFetchOk("/api/v1/site");
+      else if (idx === 3) await workerFetchOk("/api/v1/entries?limit=20");
       else {
-        await fetchJsonOk("/v1/search?q=cloudflare", {
+        await workerFetchOk("/api/v1/search?q=cloudflare", {
           headers: { "cf-connecting-ip": `2001:db8::${(Math.abs(i) + 100).toString(16)}` },
         });
       }
     }),
   );
 
-  // 3. Analytics visit beacon (2,000/day)
+  // 3. Analytics visit beacon (2,000/day) through full Worker fetch + queue drain
   scenarios.push(
     await runScenario(
       "analytics_visit_beacon",
@@ -856,7 +909,7 @@ export async function measureFreeTierBudget(
       queue,
       async (i) => {
         const entryId = (Math.abs(i) % profile.publishedPosts) + 1;
-        await fetchJsonOk("/v1/analytics/visit", {
+        await workerFetchOk("/api/v1/analytics/visit", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -865,15 +918,16 @@ export async function measureFreeTierBudget(
           },
           body: JSON.stringify({ entryId, path: `/post/budget-post-${entryId}` }),
         });
+        await drainQueue();
       },
     ),
   );
 
-  // 4. Guest comment creation (15/day)
+  // 4. Guest comment creation (15/day) through full Worker fetch + queue drain
   scenarios.push(
     await runScenario("guest_comment_create", 15, 3, d1, r2, queue, async (i) => {
       const seq = Math.abs(i) + 100;
-      await fetchJsonOk("/v1/comments", {
+      await workerFetchOk("/api/v1/comments", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -886,60 +940,59 @@ export async function measureFreeTierBudget(
           content: `Benchmark comment ${seq}`,
         }),
       });
+      await drainQueue();
     }),
   );
 
-  // 5. Admin dashboard read (30/day)
+  // 5. Admin dashboard read (30/day) through full Worker fetch
   scenarios.push(
     await runScenario("admin_dashboard_read", 30, 3, d1, r2, queue, async (i) => {
       const idx = Math.abs(i) % 3;
       if (idx === 0) {
-        await fetchJsonOk("/v1/admin/analytics/overview", { headers: authHeaders });
+        await workerFetchOk("/api/v1/admin/analytics/overview", { headers: authHeaders });
       } else if (idx === 1) {
-        await fetchJsonOk("/v1/plugins/analytics-insights/storage", { headers: authHeaders });
+        await workerFetchOk("/api/v1/plugins/analytics-insights/storage", { headers: authHeaders });
       } else {
-        await fetchJsonOk("/v1/admin/tasks", { headers: authHeaders });
+        await workerFetchOk("/api/v1/admin/tasks", { headers: authHeaders });
       }
     }),
   );
 
-  // 6. Entry body edit + targeted deps mirror sync (2/day)
+  // 6. Burst of 3 rapid entry body edits (2 bursts/day) through real provenance + onAfterApiMutation + queue coalescing
   scenarios.push(
     await runScenario(
-      "entry_body_edit_sync",
+      "entry_body_edit_burst_sync",
       2,
       2,
       d1,
       r2,
       queue,
       async (i) => {
-        await fetchJsonOk("/v1/admin/entries/1", {
-          method: "PUT",
-          headers: authHeaders,
-          body: JSON.stringify({
-            slug: "budget-post-1",
-            type: "post",
-            status: "published",
-            translations: [
-              {
-                locale: "zh-CN",
-                title: "免费额度基准文章 1",
-                contentMd: `## Updated ${i}\n\nSteady-state body edit.`,
-              },
-            ],
-          }),
-        });
-        await dispatchMirrorSyncChunked(env, origin, {
-          scope: "deps",
-          paths: ["/post/budget-post-1", "/en/post/budget-post-1", "/"],
-        });
-        await drainMirrorQueue();
+        for (let b = 0; b < 3; b += 1) {
+          await workerFetchOk("/api/v1/admin/entries/1", {
+            method: "PUT",
+            headers: authHeaders,
+            body: JSON.stringify({
+              slug: "budget-post-1",
+              type: "post",
+              status: "published",
+              translations: [
+                {
+                  locale: "zh-CN",
+                  title: "免费额度基准文章 1",
+                  contentMd: `## Updated ${i}-${b}\n\nSteady-state burst edit.`,
+                },
+              ],
+            }),
+          });
+        }
+        await drainQueue();
       },
       0,
     ),
   );
 
-  // 7. Entry publish full mirror sync (1/day)
+  // 7. Real entry publish (POST /api/v1/admin/entries) flowing through provenance -> mirror:deps/full -> queue
   scenarios.push(
     await runScenario(
       "entry_publish_full_sync",
@@ -948,9 +1001,25 @@ export async function measureFreeTierBudget(
       d1,
       r2,
       queue,
-      async () => {
-        await dispatchMirrorSyncChunked(env, origin, { scope: "full", tier: "full" });
-        await drainMirrorQueue();
+      async (i) => {
+        const slug = `budget-new-post-${Math.abs(i) + 1}`;
+        await workerFetchOk("/api/v1/admin/entries", {
+          method: "POST",
+          headers: authHeaders,
+          body: JSON.stringify({
+            slug,
+            type: "post",
+            status: "published",
+            translations: [
+              {
+                locale: "zh-CN",
+                title: `新发布基准文章 ${Math.abs(i) + 1}`,
+                contentMd: "## New Post\n\nFull Worker publish flow.",
+              },
+            ],
+          }),
+        });
+        await drainQueue();
       },
       0,
     ),
@@ -966,20 +1035,95 @@ export async function measureFreeTierBudget(
       r2,
       queue,
       async () => {
-        await dispatchMirrorSyncChunked(env, origin, { scope: "full", tier: "full" });
-        await drainMirrorQueue();
+        await workerFetchOk("/api/v1/admin/mirror/sync?background=1", {
+          method: "POST",
+          headers: authHeaders,
+        });
+        await drainQueue();
       },
       0,
     ),
   );
 
-  // 9. Hourly maintenance cron (24/day: analytics compaction + stale/old task cleanup)
+  // 9. Internal noise writes (plugin_tables / plugin_kv / analytics_events) MUST NOT trigger mirror rebuilds (sdk#91 guard)
+  scenarios.push(
+    await runScenario(
+      "internal_noise_writes",
+      10,
+      2,
+      d1,
+      r2,
+      queue,
+      async (i) => {
+        const tracker = createWriteProvenanceTracker();
+        const tracedDb = wrapD1ForWriteTrace(d1.db, tracker);
+        const nowIso = new Date().toISOString();
+        const noiseKey = `bench:noise:${Math.abs(i)}`;
+        await tracedDb
+          .prepare(
+            "INSERT OR REPLACE INTO plugin_tables (plugin_id, table_name, created_at) VALUES (?, ?, ?)",
+          )
+          .bind("bench-noise", `bench_noise_tbl_${Math.abs(i)}`, nowIso)
+          .run();
+        await tracedDb
+          .prepare(
+            "INSERT OR REPLACE INTO plugin_kv (plugin_id, key, value_json, updated_at) VALUES (?, ?, ?, ?)",
+          )
+          .bind("bench-noise", noiseKey, JSON.stringify({ seq: i }), nowIso)
+          .run();
+        await tracedDb
+          .prepare("DELETE FROM plugin_kv WHERE plugin_id = ? AND key = ?")
+          .bind("bench-noise", noiseKey)
+          .run();
+        try {
+          await tracedDb
+            .prepare(
+              "INSERT INTO analytics_events (ts, metric, path, region, ip, referer) VALUES (?, 1, '/', 'US', '198.51.100.250', '')",
+            )
+            .bind(Math.floor(Date.now() / 1000))
+            .run();
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          if (!msg.includes("no such table")) throw err;
+        }
+        const snap = snapshotWriteProvenance(tracker);
+        if (snap.mutatedTags.length > 0 || snap.structuralTables.length > 0) {
+          const lookup = await lookupAffectedPages(d1.db, snap.mutatedTags);
+          if (lookup.paths.length > 0 || lookup.overflow || snap.structuralTables.length > 0) {
+            await handleMirrorAfterApiMutation({
+              request: new Request(`${origin}/api/v1/admin/plugins`, { method: "POST" }),
+              response: new Response(JSON.stringify({ ok: true }), {
+                status: 200,
+                headers: { "Content-Type": "application/json" },
+              }),
+              env,
+              pathname: "/api/v1/admin/plugins",
+              method: "POST",
+              origin,
+              parsedBody: { ok: true },
+              mutatedTags: snap.mutatedTags,
+              affectedPaths: lookup.paths,
+              overflow: lookup.overflow,
+              structuralTables: snap.structuralTables,
+            });
+          }
+        }
+        await drainQueue();
+      },
+      0,
+    ),
+  );
+
+  // 10. Hourly maintenance cron (24/day) through real Worker scheduled handler + queue drain + task cleanup
   scenarios.push(
     await runScenario("hourly_maintenance_cron", 24, 2, d1, r2, queue, async () => {
-      await compactAnalyticsBuckets(d1.db).catch((err) => {
-        const msg = err instanceof Error ? err.message : String(err);
-        if (!msg.includes("no such table")) throw err;
-      });
+      await worker.scheduled!(
+        { cron: "0 * * * *", scheduledTime: Date.now() } as ScheduledController,
+        env,
+        exec.ctx,
+      );
+      await exec.flush();
+      await drainQueue();
       await reapStaleJobs(d1.db);
       await pruneOldJobs(d1.db);
     }),
@@ -995,7 +1139,10 @@ export async function measureFreeTierBudget(
     profile.edgeMissesPerDay +
     scenarios
       .filter((s) => s.id !== "mirror_page_edge_miss")
-      .reduce((sum, s) => sum + s.dailyCount, 0);
+      .reduce(
+        (sum, s) => sum + (s.id === "entry_body_edit_burst_sync" ? s.dailyCount * 3 : s.dailyCount),
+        0,
+      );
   const hotPathCpuP95Ms = Math.max(
     ...scenarios
       .filter(

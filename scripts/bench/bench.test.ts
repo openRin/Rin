@@ -514,7 +514,23 @@ describe("bench helpers", () => {
       expect(r.dailyUsage).toBeGreaterThanOrEqual(0);
       expect(r.dailyLimit).toBeGreaterThan(0);
       expect(Number.isFinite(r.usagePct)).toBe(true);
+      // Wall-clock CPU latency varies by runner hardware (e.g., SSR on shared CI vCPUs);
+      // assert deterministic quota metrics strictly stay "ok".
+      if (r.id !== "worker_cpu_p95_ms") {
+        expect(r.status).toBe("ok");
+      }
     }
-    expect(report.scenarios.length).toBeGreaterThanOrEqual(9);
+    expect(report.scenarios.length).toBe(10);
+    const byId = new Map(report.scenarios.map((s) => [s.id, s]));
+    expect(byId.has("entry_body_edit_burst_sync")).toBe(true);
+    expect(byId.has("entry_publish_full_sync")).toBe(true);
+    expect(byId.has("internal_noise_writes")).toBe(true);
+    // Guard sdk#91: internal plugin_tables / plugin_kv / analytics_events writes must never trigger mirror rebuilds
+    expect(byId.get("internal_noise_writes")?.r2ClassAPerOp).toBe(0);
+    expect(byId.get("internal_noise_writes")?.queueOpsPerOp).toBe(0);
+    // Guard steady-state diffing: deploy refresh with unchanged hashes only updates background_jobs
+    // (mult=7, ~178 writes), whereas a regressed full page_input_deps rewrite (~1,339 rows * 2 * 3x ≈ 8,034)
+    // exceeds this cap by >25x.
+    expect(byId.get("deploy_refresh_steady")?.d1RowsWrittenPerOp ?? 999).toBeLessThan(300);
   });
 });
