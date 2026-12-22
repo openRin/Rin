@@ -64,6 +64,7 @@ function DesktopNavLink({
       aria-label={isIconOnly ? item.label : undefined}
       title={tooltip}
       data-rin-tooltip={inMenu ? undefined : tooltip}
+      data-rin-menu-tooltip={inMenu ? tooltip : undefined}
       data-rin-nav-item={topLevel ? "" : undefined}
       class={cx(
         inMenu ? "classic-nav-menu-link" : "classic-nav-link",

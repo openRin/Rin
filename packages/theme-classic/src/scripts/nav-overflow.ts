@@ -5,7 +5,46 @@ const navs=Array.from(qa("nav[data-rin-nav-overflow]",doc));
 if(!navs.length)return;
 
 const triggerSel=":scope>button[aria-controls]";
+const noHover=()=>Boolean(win.matchMedia&&win.matchMedia("(hover: none), (pointer: coarse)").matches);
+let tipEl=null,activeTipLink=null;
+const hideTip=()=>{
+  activeTipLink=null;
+  if(tipEl)tipEl.hidden=true;
+};
+const showTip=(link)=>{
+  const txt=link&&link.getAttribute?link.getAttribute("data-rin-menu-tooltip"):"";
+  if(!txt||!doc.body||noHover()){hideTip();return;}
+  if(link.hasAttribute("title"))link.removeAttribute("title");
+  if(!tipEl){
+    tipEl=doc.createElement("div");
+    tipEl.className="classic-nav-tooltip";
+    tipEl.setAttribute("role","tooltip");
+    tipEl.hidden=true;
+    doc.body.appendChild(tipEl);
+  }
+  activeTipLink=link;
+  tipEl.textContent=txt;
+  tipEl.style.left="0px";
+  tipEl.style.top="0px";
+  tipEl.hidden=false;
+  const r=link.getBoundingClientRect();
+  const tr=tipEl.getBoundingClientRect();
+  const menu=link.closest?link.closest(".classic-nav-menu"):null;
+  const mr=menu?menu.getBoundingClientRect():null;
+  const vw=win.innerWidth||doc.documentElement.clientWidth||0;
+  const vh=win.innerHeight||doc.documentElement.clientHeight||0;
+  let left=r.left+(r.width-tr.width)/2;
+  if(vw)left=Math.max(8,Math.min(left,vw-tr.width-8));
+  const preferAbove=Boolean(mr&&mr.bottom-r.bottom>=20);
+  let top=preferAbove?r.top-tr.height-6:r.bottom+6;
+  if(preferAbove&&top<8)top=r.bottom+6;
+  else if(!preferAbove&&vh&&top+tr.height>vh-8)top=Math.max(8,r.top-tr.height-6);
+  tipEl.style.left=Math.round(left)+"px";
+  tipEl.style.top=Math.round(top)+"px";
+};
+
 const closeAll=(keep)=>{
+  hideTip();
   for(const nav of navs){
     qa(".classic-nav-dropdown",nav).forEach((d)=>{
       if(d===keep)return;
@@ -76,14 +115,35 @@ doc.addEventListener("focusin",(ev)=>{
   const t=ev.target;
   if(!t||!t.closest)return;
   closeAll(t.closest(".classic-nav-dropdown"));
+  const link=t.closest(".classic-nav-menu a[data-rin-menu-tooltip]");
+  if(link){
+    let vis=true;
+    try{vis=link.matches(":focus-visible");}catch{vis=true;}
+    if(vis)showTip(link);
+  }
 });
 
 doc.addEventListener("focusout",(ev)=>{
+  if(activeTipLink&&(ev.target===activeTipLink||(activeTipLink.contains&&activeTipLink.contains(ev.target))))hideTip();
   const next=ev.relatedTarget;
   if(!next)return;
   const d=ev.target&&ev.target.closest?ev.target.closest(".classic-nav-dropdown"):null;
   if(d&&!d.contains(next))closeAll(next.closest?next.closest(".classic-nav-dropdown"):null);
 });
+
+doc.addEventListener("mouseover",(ev)=>{
+  const t=ev.target;
+  const link=t&&t.closest?t.closest(".classic-nav-menu a[data-rin-menu-tooltip]"):null;
+  if(link)showTip(link);
+});
+
+doc.addEventListener("mouseout",(ev)=>{
+  if(!activeTipLink)return;
+  const next=ev.relatedTarget;
+  if(!next||!activeTipLink.contains(next))hideTip();
+});
+
+doc.addEventListener("scroll",hideTip,true);
 
 const getGroupLabel=(btn)=>{
   const sr=q(".rin-nav-label-sr",btn);
@@ -99,6 +159,7 @@ const makeMenuLink=(src,preserveIconOnly)=>{
   const a=src.cloneNode(true);
   a.removeAttribute("data-rin-nav-item");
   a.removeAttribute("data-rin-tooltip");
+  if(!preserveIconOnly)a.removeAttribute("data-rin-menu-tooltip");
   a.removeAttribute("role");
   a.className=preserveIconOnly&&src.classList.contains("is-icon-only")?"classic-nav-menu-link is-icon-only":"classic-nav-menu-link";
   a.hidden=false;

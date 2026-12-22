@@ -2078,11 +2078,13 @@ describe("@openrin/theme-classic settings and palette", () => {
       expect(mixedMenu).toContain('href="https://github.com/openRin/Rin"');
       expect(mixedMenu).toContain('aria-label="GitHub"');
       expect(mixedMenu).toContain('title="Source Code"');
+      expect(mixedMenu).toContain('data-rin-menu-tooltip="Source Code"');
       expect(mixedMenu).toContain('class="classic-nav-menu-link is-icon-only"');
       expect(mixedMenu).toContain('<span class="rin-nav-label-sr">GitHub</span>');
       expect(mixedMenu).toContain('href="/docs"');
       expect(mixedMenu).toContain('aria-label="Docs"');
       expect(mixedMenu).toContain('title="Docs"');
+      expect(mixedMenu).toContain('data-rin-menu-tooltip="Docs"');
       expect(mixedMenu).toContain('<span class="rin-nav-label-sr">Docs</span>');
       // iconOnly without an icon must fall back to visible text
       expect(mixedMenu).toMatch(
@@ -2123,10 +2125,17 @@ describe("@openrin/theme-classic settings and palette", () => {
     expect(dropdownLess).toContain(".classic-nav-menu-link:not(.is-icon-only) .rin-nav-label-sr");
     expect(dropdownLess).not.toMatch(/^\s*\.rin-nav-label-sr\s*\{/m);
     expect(dropdownLess).toContain("&.is-icon-only-menu");
+    expect(dropdownLess).toContain("flex-wrap: wrap;");
+    expect(dropdownLess).toContain("flex: 1 0 100%;");
+    expect(dropdownLess).toContain("width: 2.25rem;");
+    expect(dropdownLess).toContain(".classic-nav-tooltip");
+    expect(dropdownLess).toContain("position: fixed;");
     expect(dropdownLess).not.toMatch(/border-left|border-inline-start/);
     expect(() => new Function(NAV_OVERFLOW_SOURCE)).not.toThrow();
     expect(NAV_OVERFLOW_SOURCE).toContain("makeMenuLink(child,true)");
     expect(NAV_OVERFLOW_SOURCE).toContain("makeMenuLink(item,false)");
+    expect(NAV_OVERFLOW_SOURCE).toContain("data-rin-menu-tooltip");
+    expect(NAV_OVERFLOW_SOURCE).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML/);
   });
 
   test("guards against white/inverted dark-mode shadows and hardcoded rgb box-shadows", () => {
