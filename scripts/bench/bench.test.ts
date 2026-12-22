@@ -393,6 +393,7 @@ describe("bench helpers", () => {
       for (const m of [...BUNDLED_MIGRATIONS, ...BUNDLED_PLUGIN_MIGRATIONS]) sqlite.exec(m.sql);
       const mult = computeTableWriteMultipliers(sqlite);
       expect(mult.page_input_deps).toBe(3);
+      expect(mult.background_jobs).toBe(4);
       expect(mult.entries).toBeGreaterThanOrEqual(2);
     } finally {
       sqlite.close();
@@ -528,9 +529,12 @@ describe("bench helpers", () => {
     // Guard sdk#91: internal plugin_tables / plugin_kv / analytics_events writes must never trigger mirror rebuilds
     expect(byId.get("internal_noise_writes")?.r2ClassAPerOp).toBe(0);
     expect(byId.get("internal_noise_writes")?.queueOpsPerOp).toBe(0);
-    // Guard steady-state diffing: deploy refresh with unchanged hashes only updates background_jobs
-    // (mult=7, ~178 writes), whereas a regressed full page_input_deps rewrite (~1,339 rows * 2 * 3x ≈ 8,034)
-    // exceeds this cap by >25x.
-    expect(byId.get("deploy_refresh_steady")?.d1RowsWrittenPerOp ?? 999).toBeLessThan(300);
+    // Guard steady-state diffing & background_jobs throttling: deploy refresh with unchanged hashes
+    // only updates background_jobs at milestone chunks (mult=4), whereas a regressed full
+    // page_input_deps rewrite (~1,339 rows * 2 * 3x ≈ 8,034) exceeds this cap by >100x.
+    expect(byId.get("deploy_refresh_steady")?.d1RowsWrittenPerOp ?? 999).toBeLessThan(60);
+    // Guard rapid body-only burst edits: must coalesce to targeted deps sync, never mirror:full.
+    expect(byId.get("entry_body_edit_burst_sync")?.r2ClassAPerOp ?? 999).toBeLessThan(15);
+    expect(byId.get("entry_body_edit_burst_sync")?.d1RowsWrittenPerOp ?? 999).toBeLessThan(300);
   });
 });
