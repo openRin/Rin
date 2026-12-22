@@ -369,4 +369,91 @@ describe("analytics visit hot-path optimizations", () => {
       degraded: true,
     });
   });
+
+  test("POST /visit with R2 spool sink writes only entry_stats in D1 and zero analytics_events", async () => {
+    const executedSql: string[] = [];
+    let recordedViaSink = 0;
+
+    const mockDb = {
+      prepare: (sql: string) => ({
+        _sql: sql,
+        bind() {
+          return this;
+        },
+        async first() {
+          if (sql.includes("FROM entries")) {
+            return {
+              status: "published",
+              slug: "hello",
+              type: "post",
+              pv: 10,
+              hll_data: null,
+            };
+          }
+          return null;
+        },
+        async run() {
+          executedSql.push(sql);
+          return { success: true };
+        },
+        async all() {
+          return { results: [] };
+        },
+      }),
+      batch: async (stmts: Array<{ _sql: string }>) => {
+        for (const s of stmts) executedSql.push(s._sql);
+        return stmts.map(() => ({ results: [] }));
+      },
+    } as unknown as D1Database;
+
+    const r2SpoolSink = {
+      isEnabledFromSettingsJson: () => true,
+      normalizeRegionKey: () => "US",
+      usesR2Spool: () => true,
+      prepareVisitStatement: () => {
+        throw new Error("prepareVisitStatement must not be called when R2 spool is active");
+      },
+      recordVisit: async () => {
+        recordedViaSink += 1;
+      },
+    };
+
+    const app = new Router<ServerEnv>();
+    app.onError(handleAppError);
+    app.use("*", serverTimingMiddleware);
+    app.use("*", async (c, next) => {
+      c.set("db" as never, mockDb as never);
+      c.set("rawDb" as never, mockDb as never);
+      c.set(
+        "pluginHost" as never,
+        {
+          getSnapshot: async () => ({
+            states: { analytics: true, "analytics-insights": true },
+          }),
+        } as never,
+      );
+      await next();
+    });
+    app.route(
+      "/api/v1/analytics",
+      createPublicAnalyticsRoutes(() => r2SpoolSink),
+    );
+    const execCtx = { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext;
+    const res = await app.fetch(
+      new Request("https://blog.example/api/v1/analytics/visit", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "CF-Connecting-IP": "198.51.100.77",
+        },
+        body: JSON.stringify({ entryId: 1 }),
+      }),
+      { DB: mockDb } as never,
+      execCtx,
+    );
+    expect(res.status).toBe(200);
+    expect(recordedViaSink).toBe(1);
+    expect(executedSql.some((s) => s.includes("entry_stats"))).toBe(true);
+    expect(executedSql.some((s) => s.includes("analytics_events"))).toBe(false);
+  });
 });

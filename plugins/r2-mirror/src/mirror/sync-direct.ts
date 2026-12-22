@@ -1,9 +1,5 @@
 import { type RinEnv, resolveMirrorBucket } from "@openrin/server";
-import {
-  deletePageInputDeps,
-  type PageInputDepsEntry,
-  replacePageInputDeps,
-} from "@openrin/server/input-provenance";
+import { type PageInputDepsEntry, syncPageInputDepsInR2 } from "@openrin/server/input-provenance";
 import { collectPurgeUrls, publicPathToR2Key } from "./paths.ts";
 import { prepareMirrorPlan } from "./plan.ts";
 import { renderPathToR2Detailed, runBounded } from "./render.ts";
@@ -88,16 +84,11 @@ export async function syncMirrorFull(
   const prevKeys = plan.prevKeys ?? [];
   const staleKeys = plan.keysToDelete;
   await deleteR2KeysBulk(mirror.bucket, staleKeys);
-  if (env.DB) {
-    if (depEntries.length > 0) await replacePageInputDeps(env.DB, depEntries);
-    if (staleKeys.length > 0) {
-      await deletePageInputDeps(
-        env.DB,
-        staleKeys.map((k) =>
-          k === "index.html" ? "/" : k.endsWith("/index.html") ? `/${k.slice(0, -11)}` : `/${k}`,
-        ),
-      );
-    }
+  const stalePaths = staleKeys.map((k) =>
+    k === "index.html" ? "/" : k.endsWith("/index.html") ? `/${k.slice(0, -11)}` : `/${k}`,
+  );
+  if (depEntries.length > 0 || stalePaths.length > 0) {
+    await syncPageInputDepsInR2(mirror.bucket, depEntries, stalePaths);
   }
   if (failedKeys.length > 0) {
     for (const fk of failedKeys) {
@@ -205,16 +196,11 @@ export async function syncMirrorMutation(
   });
   for (const k of plan.keysToDelete) delete nextHashes[k];
   await deleteR2KeysBulk(mirror.bucket, plan.keysToDelete);
-  if (env.DB) {
-    if (depEntries.length > 0) await replacePageInputDeps(env.DB, depEntries);
-    if (plan.keysToDelete.length > 0) {
-      await deletePageInputDeps(
-        env.DB,
-        plan.keysToDelete.map((k) =>
-          k === "index.html" ? "/" : k.endsWith("/index.html") ? `/${k.slice(0, -11)}` : `/${k}`,
-        ),
-      );
-    }
+  const deletedPaths = plan.keysToDelete.map((k) =>
+    k === "index.html" ? "/" : k.endsWith("/index.html") ? `/${k.slice(0, -11)}` : `/${k}`,
+  );
+  if (depEntries.length > 0 || deletedPaths.length > 0) {
+    await syncPageInputDepsInR2(mirror.bucket, depEntries, deletedPaths);
   }
   await writeMirrorManifest(mirror.bucket, {
     epoch: plan.epoch,

@@ -4,6 +4,8 @@ import type {
   AnalyticsTimeseriesResponseDTO,
 } from "@openrin/blog-core/contracts";
 import { BLOG_SETTING_KEYS } from "@openrin/blog-core/contracts";
+import type { RinEnv } from "@openrin/server";
+import { resolveMirrorBucket } from "@openrin/server/bindings";
 import { AppError } from "@openrin/server/errors";
 import { decodeRollupDimension } from "../core/codec.ts";
 import {
@@ -23,6 +25,7 @@ import {
   OTHER_KEY,
 } from "../core/constants.ts";
 import { normalizeRefererKey } from "../core/referer.ts";
+import { readUncompactedSpooledEvents } from "../core/spool.ts";
 import {
   buildMetricChart,
   type ChartBucketRow,
@@ -116,6 +119,7 @@ export async function queryAnalyticsTimeseries(
     granularity: AnalyticsGranularity;
     groupBy: AnalyticsGroupBy;
     nowSec?: number;
+    env?: RinEnv;
   },
 ): Promise<AnalyticsTimeseriesResponseDTO> {
   const { startAt, endAt, granularity, groupBy } = params;
@@ -260,6 +264,34 @@ export async function queryAnalyticsTimeseries(
       }
     } catch (error) {
       if (!isMissingTableError(error)) throw error;
+    }
+  }
+
+  // Fold uncompacted R2 spool events into chart rows (ring buffer excluded to avoid double-counting rollups).
+  const mirrorBucket = params.env ? resolveMirrorBucket(params.env)?.bucket : undefined;
+  if (mirrorBucket) {
+    try {
+      const spooled = await readUncompactedSpooledEvents(mirrorBucket);
+      const spoolAgg = new Map<string, ChartBucketRow>();
+      for (const ev of spooled) {
+        if (ev.ts < firstSlot || ev.ts >= windowEnd) continue;
+        const slotTs = Math.floor(ev.ts / bucketSeconds) * bucketSeconds;
+        let dimKey = "all";
+        if (groupBy === "page") dimKey = ev.path;
+        else if (groupBy === "region") dimKey = ev.region || "unknown";
+        else if (groupBy === "ip") dimKey = ev.ip || "unknown";
+        else if (groupBy === "referer") dimKey = normalizeRefererKey(ev.referer);
+        const mapKey = `${slotTs}\0${ev.metric}\0${dimKey}`;
+        const existing = spoolAgg.get(mapKey);
+        if (existing) {
+          existing.total += 1;
+        } else {
+          spoolAgg.set(mapKey, { slot_ts: slotTs, metric: ev.metric, dim_key: dimKey, total: 1 });
+        }
+      }
+      for (const aggRow of spoolAgg.values()) rows.push(aggRow);
+    } catch (err) {
+      console.warn("[analytics-insights] Failed reading R2 spool for timeseries:", err);
     }
   }
 

@@ -1,8 +1,9 @@
 import type { RinEnv } from "@openrin/server";
-import { resolveAnalyticsEngine } from "@openrin/server/bindings";
+import { resolveAnalyticsEngine, resolveMirrorBucket } from "@openrin/server/bindings";
 import { enqueueOpportunisticCompaction } from "./compactor.ts";
 import { DIMENSION, floorToStep, METRIC, type MetricCode, TIER, TIER_STEP } from "./constants.ts";
 import { normalizePagePath, normalizeRefererKey, sanitizeRefererUrl } from "./referer.ts";
+import { enqueueSpooledAnalyticsEvent } from "./spool.ts";
 
 export { normalizePagePath, normalizeRefererKey, sanitizeRefererUrl };
 
@@ -224,6 +225,37 @@ export async function recordAnalyticsEvent(
   input: AnalyticsEventInput,
   env?: RinEnv,
 ): Promise<void> {
+  const mirrorBucket = env ? resolveMirrorBucket(env)?.bucket : undefined;
+  if (mirrorBucket) {
+    const nowSec = input.nowSec ?? Math.floor(Date.now() / 1000);
+    const normalizedPath = normalizePagePath(input.pagePath);
+    const normalizedRegion = input.region || "unknown";
+    const normalizedIp = normalizeIpKey(input.ip);
+    const siteOrigin =
+      input.siteOrigin ?? (env as { SITE_ORIGIN?: string } | undefined)?.SITE_ORIGIN;
+    const sanitizedReferer = sanitizeRefererUrl(input.referer, siteOrigin, normalizedPath);
+    const refererKey = normalizeRefererKey(sanitizedReferer);
+
+    writeAnalyticsEnginePoint(env, {
+      metric: input.metric === METRIC.COMMENT ? "comment" : "visit",
+      pagePath: normalizedPath,
+      region: normalizedRegion,
+      ip: normalizedIp,
+      refererKey,
+      resourceId: input.entryId,
+    });
+
+    await enqueueSpooledAnalyticsEvent(mirrorBucket, {
+      ts: nowSec,
+      metric: input.metric,
+      path: normalizedPath,
+      region: normalizedRegion,
+      ip: normalizedIp,
+      referer: sanitizedReferer,
+    });
+    return;
+  }
+
   const stmt = prepareAnalyticsEventStatement(db, input, env);
   try {
     await stmt.run();
@@ -256,6 +288,9 @@ export function createInsightsVisitSink() {
     isEnabledFromSettingsJson: isInsightsEnabledFromSettingsJson,
     normalizeRegionKey,
     sanitizeRefererUrl,
+    usesR2Spool(env?: RinEnv): boolean {
+      return Boolean(env && resolveMirrorBucket(env)?.bucket);
+    },
     prepareVisitStatement(
       db: D1Database,
       input: InsightsVisitSinkInput,

@@ -1,5 +1,5 @@
 import { type RinEnv, resolveMirrorBucket } from "@openrin/server";
-import { deletePageInputDeps } from "@openrin/server/input-provenance";
+import { type PageInputDepsEntry, syncPageInputDepsInR2 } from "@openrin/server/input-provenance";
 import { findActiveJobByDedupeKey } from "@openrin/server/task-manager";
 import { collectPurgeUrls } from "./paths.ts";
 import type { PreparedMirrorPlan } from "./plan.ts";
@@ -95,17 +95,18 @@ async function finalizeMirrorManifestAndCleanup(
     unchangedKeys: readonly string[];
     failedKeys: readonly string[];
     hashes: Readonly<Record<string, string>>;
+    depEntries?: readonly PageInputDepsEntry[];
     cleanupKeys?: readonly string[];
     taskJobId?: string;
     taskGeneration?: number;
   },
 ): Promise<{ deleted: number; purged: number; durationMs: number }> {
   await deleteR2KeysBulk(bucket, plan.keysToDelete);
-  if (env.DB && plan.keysToDelete.length > 0) {
-    const deletedPaths = plan.keysToDelete.map((k) =>
-      k === "index.html" ? "/" : k.endsWith("/index.html") ? `/${k.slice(0, -11)}` : `/${k}`,
-    );
-    await deletePageInputDeps(env.DB, deletedPaths);
+  const deletedPaths = plan.keysToDelete.map((k) =>
+    k === "index.html" ? "/" : k.endsWith("/index.html") ? `/${k.slice(0, -11)}` : `/${k}`,
+  );
+  if ((outcome.depEntries?.length ?? 0) > 0 || deletedPaths.length > 0) {
+    await syncPageInputDepsInR2(bucket, outcome.depEntries ?? [], deletedPaths);
   }
   const prevKeys = await resolvePrevKeysForFailed(bucket, plan, outcome.failedKeys);
   const finalKeys = mergeMirrorKeys(
@@ -188,6 +189,7 @@ export async function finalizeSmallMirrorPlan(
     unchangedKeys?: string[];
     failedKeys?: string[];
     hashes?: Record<string, string>;
+    depEntries?: PageInputDepsEntry[];
     taskJobId?: string;
     taskGeneration?: number;
   },
@@ -199,6 +201,7 @@ export async function finalizeSmallMirrorPlan(
     unchangedKeys: options.unchangedKeys ?? [],
     failedKeys: options.failedKeys ?? [],
     hashes: options.hashes ?? {},
+    depEntries: options.depEntries,
     taskJobId: options.taskJobId,
     taskGeneration: options.taskGeneration,
   });
@@ -234,6 +237,7 @@ export async function processMirrorFinalize(
   let allUnchangedKeys: string[] = [];
   let allFailedKeys: string[] = [];
   const mergedHashes: Record<string, string> = {};
+  const mergedDepEntries: PageInputDepsEntry[] = [];
   let receiptKeys: string[] = [];
   if (plan.totalChunks && plan.totalChunks > 0) {
     receiptKeys = await listR2KeysByPrefix(mirror.bucket, mirrorJobChunkPrefix(data.jobId));
@@ -262,6 +266,9 @@ export async function processMirrorFinalize(
             ...(parsed.hashes && typeof parsed.hashes === "object"
               ? { hashes: parsed.hashes }
               : {}),
+            ...(Array.isArray(parsed.depEntries)
+              ? { depEntries: parsed.depEntries as PageInputDepsEntry[] }
+              : {}),
             processed: typeof parsed.processed === "number" ? parsed.processed : 0,
           });
         }
@@ -279,6 +286,9 @@ export async function processMirrorFinalize(
           if (typeof v === "string") mergedHashes[k] = v;
         }
       }
+      if (receipt.depEntries) {
+        mergedDepEntries.push(...receipt.depEntries);
+      }
     }
     allWrittenKeys = [...new Set(allWrittenKeys)];
     allUnchangedKeys = [...new Set(allUnchangedKeys)];
@@ -293,6 +303,7 @@ export async function processMirrorFinalize(
     unchangedKeys: allUnchangedKeys,
     failedKeys: allFailedKeys,
     hashes: mergedHashes,
+    depEntries: mergedDepEntries,
     cleanupKeys: [planKey, lockKey, ...receiptKeys],
     taskJobId: resolvedTaskJobId,
     taskGeneration: resolvedTaskGeneration,

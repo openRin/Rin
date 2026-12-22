@@ -109,7 +109,6 @@ export function verifySchemaObjects(db: Database): string[] {
     "media_variants_key_idx",
     "media_assets_missing_blurhash_idx",
     "users_avatar_url_idx",
-    "entry_stats_pv_idx",
     "entry_tags_tag_idx",
   ];
   const requiredViews = [

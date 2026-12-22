@@ -12,6 +12,7 @@ import {
   recordAnalyticsEvent,
   TIER,
 } from "../../plugins/analytics-insights/src/core/index.ts";
+import { ANALYTICS_INSIGHTS_MIGRATIONS } from "../../plugins/analytics-insights/src/migrations.ts";
 import { queryAnalyticsTimeseries } from "../../plugins/analytics-insights/src/server/query.ts";
 import { registerEntriesMediaHooks } from "../../plugins/entries/src/server/media-hooks.ts";
 import { runMediaRefsBackfillChunk } from "../../plugins/media/src/lib/media-usage-backfill.ts";
@@ -127,19 +128,38 @@ describe("media, analytics, analytics-insights, and r2-mirror SQL plans", () => 
     expect(avatarPlan).toContain("COVERING INDEX users_avatar_url_idx");
   });
 
-  test("entry_stats_pv_idx covers SUM(pv) and avoids temp B-tree for top entries", () => {
+  test("entry_stats_pv_idx and analytics_events_ts_idx are dropped for 1x hot-path D1 write multiplier", () => {
     const sqlite = setupFullSchema();
+    const entryStatsIndexes = sqlite.prepare("PRAGMA index_list(entry_stats)").all() as Array<{
+      name: string;
+    }>;
+    expect(entryStatsIndexes).toHaveLength(0);
+
+    const insightsDb = new Database(":memory:");
+    try {
+      for (const mig of ANALYTICS_INSIGHTS_MIGRATIONS) {
+        execMigrationIgnoreDuplicateCols(insightsDb, mig.sql);
+      }
+      const eventIndexes = insightsDb
+        .prepare("PRAGMA index_list(analytics_events)")
+        .all() as Array<{
+        name: string;
+      }>;
+      expect(eventIndexes).toHaveLength(0);
+    } finally {
+      insightsDb.close();
+    }
+
     const sumPlan = explainDetails(sqlite, "SELECT COALESCE(SUM(pv), 0) FROM entry_stats").join(
       "\n",
     );
-    expect(sumPlan).toContain("COVERING INDEX entry_stats_pv_idx");
+    expect(sumPlan).not.toContain("entry_stats_pv_idx");
 
     const topPlan = explainDetails(
       sqlite,
       "SELECT s.entry_id, s.pv FROM entry_stats s ORDER BY s.pv DESC LIMIT 10",
     ).join("\n");
-    expect(topPlan).toContain("entry_stats_pv_idx");
-    expect(topPlan).not.toContain("TEMP B-TREE");
+    expect(topPlan).not.toContain("entry_stats_pv_idx");
   });
 
   test("analytics_buckets compactor uses tier/dimension/bucket_ts prefix seeks", () => {

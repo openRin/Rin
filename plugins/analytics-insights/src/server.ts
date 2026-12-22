@@ -1,5 +1,6 @@
 import "@openrin/blog-core/events";
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
+import type { RinEnv } from "@openrin/server";
 import { createInsightsVisitSink, recordAnalyticsEvent } from "./core/collector.ts";
 import { METRIC } from "./core/constants.ts";
 import { ANALYTICS_INSIGHTS_MIGRATIONS } from "./migrations.ts";
@@ -28,9 +29,11 @@ export const analyticsInsightsServerPlugin = defineServerPlugin({
     );
 
     ctx.onDispose(
-      cron.register("analytics-insights:compact", async ({ db }) => {
+      cron.register("analytics-insights:compact", async ({ db, env }) => {
         const { compactAnalyticsBuckets } = await import("./core/compactor.ts");
-        await compactAnalyticsBuckets(db as unknown as D1Database).catch((err) => {
+        await compactAnalyticsBuckets(db as unknown as D1Database, {
+          env: env as unknown as RinEnv,
+        }).catch((err) => {
           console.warn("[analytics-insights] Compaction failed:", err);
         });
       }),
@@ -58,6 +61,7 @@ export const analyticsInsightsServerPlugin = defineServerPlugin({
             const { maybeRunOpportunisticCompaction } = await import("./core/compactor.ts");
             await maybeRunOpportunisticCompaction(jobCtx.db as unknown as D1Database, undefined, {
               bypassIsolateGate: true,
+              env: jobCtx.env as unknown as RinEnv,
             });
           },
           {

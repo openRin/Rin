@@ -29,7 +29,10 @@ export function createAnalyticsInsightsRoutes() {
     }
 
     enqueueOpportunisticCompaction(c.env);
-    const data = await queryAnalyticsTimeseries(c.get("rawDb"), parsed.output);
+    const data = await queryAnalyticsTimeseries(c.get("rawDb"), {
+      ...parsed.output,
+      env: c.env,
+    });
     return c.json(data);
   });
 
@@ -48,6 +51,7 @@ export function createAnalyticsInsightsRoutes() {
     const result = await queryRecentAnalyticsEvents(c.get("rawDb"), {
       ...parsed.output,
       siteOrigin: c.env.SITE_ORIGIN || new URL(c.req.url).origin,
+      env: c.env,
     });
     c.header("Cache-Control", "no-store");
     return c.json(result);
@@ -62,7 +66,7 @@ export function createAnalyticsInsightsRoutes() {
 
   app.post("/compact", requirePermission("site:manage"), async (c) => {
     skipD1Bookmark(c);
-    const result = await compactAnalyticsBuckets(c.get("rawDb"));
+    const result = await compactAnalyticsBuckets(c.get("rawDb"), { env: c.env });
     c.header("Cache-Control", "no-store");
     return c.json(result);
   });
