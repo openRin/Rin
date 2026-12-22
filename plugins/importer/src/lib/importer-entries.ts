@@ -8,7 +8,6 @@ import type {
 import type { I18nSettings, SupportedLocale } from "@openrin/contracts";
 import { DEFAULT_I18N_SETTINGS, SETTING_KEYS } from "@openrin/core";
 import { chunkArray, type RinDatabase } from "@openrin/db";
-import { extractPlainText } from "@openrin/markdown/text";
 import type { ServerEnv } from "@openrin/server";
 import { safeJsonParse } from "@openrin/server/utils";
 import {
@@ -23,6 +22,7 @@ import {
   slugify,
   toIsoDate,
 } from "./importer-parsers.ts";
+import { wordPressHtmlToMarkdown } from "./wordpress-html.ts";
 
 export { insertImportedEntry, type PreparedImportEntry };
 
@@ -194,8 +194,7 @@ export async function importWordPressXml(params: {
         slug: uniqueSlug,
         title,
         summary: excerpt,
-        contentMd: extractPlainText(contentHtml),
-        rawHtml: contentHtml,
+        contentMd: wordPressHtmlToMarkdown(contentHtml),
         type: postType === "page" ? "page" : "post",
         status,
         publishedAt: toIsoDate(postDate),
