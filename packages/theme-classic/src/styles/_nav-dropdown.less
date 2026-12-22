@@ -65,7 +65,12 @@
     right: 0;
   }
 
-  .rin-nav-label-sr {
+  &.is-icon-only-menu {
+    min-width: 0;
+    width: max-content;
+  }
+
+  .classic-nav-menu-link:not(.is-icon-only) .rin-nav-label-sr {
     position: static;
     width: auto;
     height: auto;
@@ -93,6 +98,11 @@
     background-color 0.15s ease,
     color 0.15s ease;
 
+  &.is-icon-only {
+    position: relative;
+    min-height: 2.25rem;
+  }
+
   &:hover {
     background: rgb(var(--classic-border-rgb) / 0.06);
     color: var(--rin-accent-text);
@@ -102,6 +112,12 @@
     color: var(--rin-accent-text);
     font-weight: 500;
   }
+}
+
+.classic-nav-menu.is-icon-only-menu > .classic-nav-menu-link.is-icon-only {
+  justify-content: center;
+  min-width: 2.25rem;
+  padding: 0.5rem;
 }
 
 .classic-nav-auto-slot {

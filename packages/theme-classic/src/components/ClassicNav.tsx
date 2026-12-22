@@ -20,6 +20,11 @@ export function isNavGroupActive(item: ExtendedNavItem): boolean {
   return Boolean(item.active || item.children?.some((child) => child.active));
 }
 
+function isItemIconOnly(item: ThemeNavItem): boolean {
+  const icon = resolveNavIcon(item);
+  return Boolean(item.iconOnly && (icon.svg || icon.url));
+}
+
 export function NavIcon({ item }: { item: ThemeNavItem }) {
   const icon = resolveNavIcon(item);
   if (icon.svg) {
@@ -48,9 +53,8 @@ function DesktopNavLink({
   inMenu?: boolean;
   topLevel?: boolean;
 }) {
-  const icon = resolveNavIcon(item);
-  const hasIcon = Boolean(icon.svg || icon.url);
-  const isIconOnly = !inMenu && Boolean(item.iconOnly && hasIcon);
+  const isIconOnly = isItemIconOnly(item);
+  const tooltip = item.tooltip?.trim() || (isIconOnly ? item.label : undefined);
   return (
     <a
       href={item.href}
@@ -58,8 +62,8 @@ function DesktopNavLink({
       rel={item.external ? "noopener noreferrer" : undefined}
       aria-current={item.active ? "page" : undefined}
       aria-label={isIconOnly ? item.label : undefined}
-      title={item.tooltip}
-      data-rin-tooltip={inMenu ? undefined : item.tooltip}
+      title={tooltip}
+      data-rin-tooltip={inMenu ? undefined : tooltip}
       data-rin-nav-item={topLevel ? "" : undefined}
       class={cx(
         inMenu ? "classic-nav-menu-link" : "classic-nav-link",
@@ -74,9 +78,9 @@ function DesktopNavLink({
 
 function DesktopNavGroup({ item, panelId }: { item: ExtendedNavItem; panelId: string }) {
   const children = item.children ?? [];
-  const icon = resolveNavIcon(item);
-  const hasIcon = Boolean(icon.svg || icon.url);
-  const isIconOnly = Boolean(item.iconOnly && hasIcon);
+  const isIconOnly = isItemIconOnly(item);
+  const tooltip = item.tooltip?.trim() || (isIconOnly ? item.label : undefined);
+  const allChildrenIconOnly = children.length > 0 && children.every(isItemIconOnly);
   const active = isNavGroupActive(item);
   return (
     <div class="classic-nav-dropdown" data-rin-nav-item="" data-rin-nav-group="">
@@ -86,15 +90,19 @@ function DesktopNavGroup({ item, panelId }: { item: ExtendedNavItem; panelId: st
         aria-expanded="false"
         aria-controls={panelId}
         aria-label={isIconOnly ? item.label : undefined}
-        title={item.tooltip}
-        data-rin-tooltip={item.tooltip}
+        title={tooltip}
+        data-rin-tooltip={tooltip}
         data-active={active ? "true" : undefined}
       >
         <NavIcon item={item} />
         {isIconOnly ? <span class="rin-nav-label-sr">{item.label}</span> : item.label}
         <Icon icon={ChevronDown} size={13} class="classic-nav-chevron" />
       </button>
-      <div id={panelId} class="classic-nav-menu classic-shadow" hidden>
+      <div
+        id={panelId}
+        class={cx("classic-nav-menu classic-shadow", allChildrenIconOnly && "is-icon-only-menu")}
+        hidden
+      >
         {children.map((child) => (
           <DesktopNavLink item={child} inMenu />
         ))}

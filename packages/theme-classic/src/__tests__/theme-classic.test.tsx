@@ -1999,6 +1999,136 @@ describe("@openrin/theme-classic settings and palette", () => {
     expect(BODY_ENHANCE_SCRIPT).toContain("data-rin-nav-auto-slot");
   });
 
+  test("honors iconOnly for desktop dropdown menu items and folded items while preserving mobile labels (#784)", async () => {
+    const svg = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/></svg>';
+    const navItems: ExtendedNavItem[] = [
+      {
+        label: "Mixed",
+        href: "/mixed",
+        children: [
+          {
+            label: "GitHub",
+            href: "https://github.com/openRin/Rin",
+            external: true,
+            iconSvg: svg,
+            iconOnly: true,
+            tooltip: "Source Code",
+          },
+          {
+            label: "Docs",
+            href: "/docs",
+            iconUrl: "https://cdn.example/docs.svg",
+            iconOnly: true,
+          },
+          {
+            label: "No Icon",
+            href: "/no-icon",
+            iconOnly: true,
+          },
+          {
+            label: "Regular",
+            href: "/regular",
+          },
+        ],
+      },
+      {
+        label: "Icons Only",
+        href: "/icons",
+        children: [
+          { label: "RSS", href: "/rss.xml", iconSvg: svg, iconOnly: true },
+          {
+            label: "Mail",
+            href: "mailto:hi@example.com",
+            iconUrl: "https://cdn.example/mail.svg",
+            iconOnly: true,
+          },
+        ],
+      },
+      {
+        label: "Folded Icon",
+        href: "/folded-icon",
+        folded: true,
+        iconSvg: svg,
+        iconOnly: true,
+      },
+    ];
+
+    for (const headerLayout of ["classic", "compact"] as const) {
+      const expectedVariant = headerLayout === "compact" ? "compact" : "pill";
+      const site = { ...createTestSite({ headerLayout }), navItems };
+      const html = await renderHtmlDocument(
+        themeClassic.Layout({
+          site,
+          render: { origin: "https://rin.example", pathname: "/" },
+        }),
+      );
+
+      const desktopNavRe =
+        headerLayout === "classic"
+          ? /<nav class="classic-nav-pill[^"]*"[\s\S]*?<\/nav>/
+          : /<nav class="classic-nav-compact[^"]*"[\s\S]*?<\/nav>/;
+      const desktopNav = html.match(desktopNavRe)?.[0] ?? "";
+
+      const mixedMenu =
+        desktopNav.match(
+          new RegExp(`<div id="classic-nav-${expectedVariant}-group-0"[^>]*>[\\s\\S]*?<\\/div>`),
+        )?.[0] ?? "";
+      expect(mixedMenu).toContain('class="classic-nav-menu classic-shadow"');
+      expect(mixedMenu).not.toContain("is-icon-only-menu");
+      expect(mixedMenu).toContain('href="https://github.com/openRin/Rin"');
+      expect(mixedMenu).toContain('aria-label="GitHub"');
+      expect(mixedMenu).toContain('title="Source Code"');
+      expect(mixedMenu).toContain('class="classic-nav-menu-link is-icon-only"');
+      expect(mixedMenu).toContain('<span class="rin-nav-label-sr">GitHub</span>');
+      expect(mixedMenu).toContain('href="/docs"');
+      expect(mixedMenu).toContain('aria-label="Docs"');
+      expect(mixedMenu).toContain('title="Docs"');
+      expect(mixedMenu).toContain('<span class="rin-nav-label-sr">Docs</span>');
+      // iconOnly without an icon must fall back to visible text
+      expect(mixedMenu).toMatch(
+        /<a href="\/no-icon"[^>]*class="classic-nav-menu-link">No Icon<\/a>/,
+      );
+      expect(mixedMenu).not.toContain('aria-label="No Icon"');
+      expect(mixedMenu).not.toContain("data-rin-tooltip=");
+
+      const allIconMenu =
+        desktopNav.match(
+          new RegExp(`<div id="classic-nav-${expectedVariant}-group-1"[^>]*>[\\s\\S]*?<\\/div>`),
+        )?.[0] ?? "";
+      expect(allIconMenu).toContain('class="classic-nav-menu classic-shadow is-icon-only-menu"');
+      expect(allIconMenu).toContain('aria-label="RSS"');
+      expect(allIconMenu).toContain('aria-label="Mail"');
+
+      const foldedSlot =
+        desktopNav.match(/<div class="classic-nav-folded-slot">[\s\S]*?<\/div>/)?.[0] ?? "";
+      expect(foldedSlot).toContain('href="/folded-icon"');
+      expect(foldedSlot).toContain('class="classic-nav-menu-link is-icon-only"');
+      expect(foldedSlot).toContain('<span class="rin-nav-label-sr">Folded Icon</span>');
+
+      const mobileMenu =
+        html.match(
+          /<section id="classic-[^"]+-mobile-menu" class="classic-mobile-menu[^"]*"[\s\S]*?<\/section>/,
+        )?.[0] ?? "";
+      expect(mobileMenu).toContain("<span>GitHub</span>");
+      expect(mobileMenu).toContain("<span>Docs</span>");
+      expect(mobileMenu).toContain("<span>Folded Icon</span>");
+      expect(mobileMenu).not.toContain("rin-nav-label-sr");
+      expect(mobileMenu).not.toContain("is-icon-only");
+    }
+
+    const dropdownLess = readFileSync(
+      new URL("../styles/_nav-dropdown.less", import.meta.url),
+      "utf-8",
+    );
+    expect(dropdownLess).toContain(".classic-nav-menu-link:not(.is-icon-only) .rin-nav-label-sr");
+    expect(dropdownLess).not.toMatch(/^\s*\.rin-nav-label-sr\s*\{/m);
+    expect(dropdownLess).toContain("&.is-icon-only-menu");
+    expect(dropdownLess).not.toMatch(/border-left|border-inline-start/);
+    expect(() => new Function(NAV_OVERFLOW_SOURCE)).not.toThrow();
+    expect(NAV_OVERFLOW_SOURCE).toContain("makeMenuLink(child,true)");
+    expect(NAV_OVERFLOW_SOURCE).toContain("makeMenuLink(item,false)");
+  });
+
   test("guards against white/inverted dark-mode shadows and hardcoded rgb box-shadows", () => {
     const stylesDir = resolve(import.meta.dir, "../styles");
     for (const file of readdirSync(stylesDir)) {

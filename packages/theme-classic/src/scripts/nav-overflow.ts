@@ -95,12 +95,12 @@ const getGroupLabel=(btn)=>{
   return txt.trim()||(btn.textContent||"").trim();
 };
 
-const makeMenuLink=(src)=>{
+const makeMenuLink=(src,preserveIconOnly)=>{
   const a=src.cloneNode(true);
   a.removeAttribute("data-rin-nav-item");
   a.removeAttribute("data-rin-tooltip");
   a.removeAttribute("role");
-  a.className="classic-nav-menu-link";
+  a.className=preserveIconOnly&&src.classList.contains("is-icon-only")?"classic-nav-menu-link is-icon-only":"classic-nav-menu-link";
   a.hidden=false;
   return a;
 };
@@ -117,11 +117,11 @@ const fillSlot=(slot,overflow)=>{
       heading.textContent=btn?getGroupLabel(btn):"";
       grp.appendChild(heading);
       qa(":scope>.classic-nav-menu a",item).forEach((child)=>{
-        grp.appendChild(makeMenuLink(child));
+        grp.appendChild(makeMenuLink(child,true));
       });
       frag.appendChild(grp);
     }else if(item.tagName==="A"){
-      frag.appendChild(makeMenuLink(item));
+      frag.appendChild(makeMenuLink(item,false));
     }
   }
   slot.replaceChildren(frag);
