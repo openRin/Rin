@@ -13,6 +13,8 @@ export const DASHBOARD_CSS = `
   --classic-theme-hover: #b0314b;
   --danger: #dc2626;
   --danger-soft: rgb(220 38 38 / 0.1);
+  --warn: #b45309;
+  --warn-soft: rgb(217 119 6 / 0.12);
   --good: #059669;
   --good-soft: rgb(5 150 105 / 0.1);
   --radius-card: 1rem;
@@ -40,6 +42,8 @@ html.dark {
   --classic-border-rgb: 255 255 255;
   --danger: #f87171;
   --danger-soft: rgb(248 113 113 / 0.16);
+  --warn: #fbbf24;
+  --warn-soft: rgb(251 191 36 / 0.16);
   --good: #34d399;
   --good-soft: rgb(52 211 153 / 0.16);
   --shadow-tooltip: 0 14px 32px rgb(0 0 0 / 0.48);
@@ -312,6 +316,18 @@ html.dark .classic-header-glow {
   color: var(--classic-text-muted);
   cursor: help;
 }
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.125rem 0.55rem;
+  border-radius: 9999px;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.status-pill.ok { background: var(--good-soft); color: var(--good); }
+.status-pill.warn { background: var(--warn-soft); color: var(--warn); }
+.status-pill.critical { background: var(--danger-soft); color: var(--danger); }
 .compare-toggle[hidden] { display: none; }
 .chart-controls {
   display: flex;
@@ -435,6 +451,8 @@ tbody tr.metric-row.selected .metric-name { color: var(--classic-theme); font-we
 .bar-cell { width: 160px; min-width: 100px; }
 .bar-track { height: 7px; border-radius: 9999px; background: var(--classic-surface-muted); overflow: hidden; }
 .bar-fill { height: 100%; border-radius: 9999px; background: linear-gradient(90deg, #fc466b, #ff7a96); }
+.bar-fill.warn { background: linear-gradient(90deg, #d97706, #f59e0b); }
+.bar-fill.critical { background: linear-gradient(90deg, #dc2626, #ef4444); }
 
 .empty-state { padding: 3rem 1.25rem; text-align: center; color: var(--classic-text-muted); }
 

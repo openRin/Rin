@@ -17,6 +17,17 @@ export const DASHBOARD_JS = `(() => {
     return n;
   };
   const fmtKiB = (b) => (b / 1024).toFixed(2) + " KiB";
+  const fmtBytesAuto = (b) => {
+    if (b >= 1024 * 1024 * 1024) return (b / (1024 * 1024 * 1024)).toFixed(2) + " GiB";
+    if (b >= 1024 * 1024) return (b / (1024 * 1024)).toFixed(2) + " MiB";
+    if (b >= 1024) return (b / 1024).toFixed(2) + " KiB";
+    return Math.round(b) + " B";
+  };
+  const fmtResourceVal = (v, unit) => {
+    if (unit === "bytes") return fmtBytesAuto(v);
+    if (unit === "ms") return v.toFixed(2) + " ms";
+    return Math.round(v).toLocaleString("en-US");
+  };
   const fmtMs = (ns) => (ns / 1e6).toFixed(2) + " ms";
   const fmtShortDate = (iso) => {
     try { return new Date(iso).toLocaleDateString(state.locale, { month: "short", day: "numeric" }); }
@@ -194,6 +205,7 @@ export const DASHBOARD_JS = `(() => {
   const findBundle = (e, name) => (e?.report?.bundles || []).find((b) => b.name === name) || null;
   const findD1 = (e, name) => (e?.report?.d1 || []).find((d) => d.name === name) || null;
   const findLatency = (e, name) => (e?.report?.latency || []).find((l) => l.name === name) || null;
+  const findBudget = (e, name) => (e?.report?.budget?.resources || []).find((r) => "budget/" + r.id === name || r.id === name) || null;
 
   function metricLabel(name) {
     const entry = METRICS_I18N[name];
@@ -203,6 +215,7 @@ export const DASHBOARD_JS = `(() => {
   function currentKind() {
     if (state.tab === "d1") return "d1";
     if (state.tab === "latency") return "latency";
+    if (state.tab === "budget") return "budget";
     return "bundle";
   }
 
@@ -240,6 +253,18 @@ export const DASHBOARD_JS = `(() => {
       const targetMax = Math.max(n, Math.ceil(dataMax + 1));
       const step = Math.max(1, Math.ceil(targetMax / n));
       return { min: 0, max: step * n, step, ticks: Array.from({ length: n + 1 }, (_, i) => i * step), truncated: false };
+    }
+    if (kind === "budget") {
+      const rawMax = dataMax > 0 ? dataMax * 1.15 : 10;
+      const rawMin = yMode === "smart" && dataMin > 0 && dataMax - dataMin < dataMax * 0.4 ? Math.max(0, dataMin - (dataMax - dataMin) * 0.5) : 0;
+      let step = niceStep((rawMax - rawMin) / n);
+      let minV = yMode === "zero" || rawMin <= rawMax * SCALE_CFG.snapZeroRatio ? 0 : Math.max(0, Math.floor(rawMin / step) * step);
+      let maxV = minV + step * n;
+      while (maxV < dataMax) {
+        step = niceStep(step * 1.25);
+        maxV = minV + step * n;
+      }
+      return { min: minV, max: maxV, step, ticks: Array.from({ length: n + 1 }, (_, i) => minV + i * step), truncated: minV > 0 };
     }
     const unitScale = kind === "bundle" ? 1024 : 1e6;
     const uMin = dataMin / unitScale;
@@ -284,9 +309,11 @@ export const DASHBOARD_JS = `(() => {
     const absPct = pct !== null ? Math.abs(pct) : Number.POSITIVE_INFINITY;
     const unchanged = kind === "d1"
       ? delta === 0
-      : kind === "bundle"
-        ? absDelta < SCALE_CFG.bundleDeadbandAbs || (absDelta < SCALE_CFG.bundleDeadbandSoftAbs && absPct < SCALE_CFG.bundleDeadbandSoftPct)
-        : absDelta < SCALE_CFG.latencyDeadbandAbsNs || absPct < SCALE_CFG.latencyDeadbandPct;
+      : kind === "budget"
+        ? (absDelta < 0.01 || (absPct < 1))
+        : kind === "bundle"
+          ? absDelta < SCALE_CFG.bundleDeadbandAbs || (absDelta < SCALE_CFG.bundleDeadbandSoftAbs && absPct < SCALE_CFG.bundleDeadbandSoftPct)
+          : absDelta < SCALE_CFG.latencyDeadbandAbsNs || absPct < SCALE_CFG.latencyDeadbandPct;
     if (unchanged) return { status: "unchanged", delta, pct };
     return { status: delta > 0 ? "up" : "down", delta, pct };
   }
@@ -340,14 +367,19 @@ export const DASHBOARD_JS = `(() => {
         const d = findD1(e, metricName);
         return d ? { entry: e, val: d.roundtrips, extra: d.queries } : null;
       }
+      if (state.tab === "budget") {
+        const r = findBudget(e, metricName);
+        return r ? { entry: e, val: r.dailyUsage, unit: r.unit, limit: r.dailyLimit } : null;
+      }
       const l = findLatency(e, metricName);
       return l ? { entry: e, val: l.stats.median, low: l.stats.p25, high: l.stats.p75, p95: l.stats.p95 } : null;
     }).filter(Boolean);
   }
 
-  function fmtMetricValue(val) {
+  function fmtMetricValue(val, unit) {
     if (state.tab === "core" || state.tab === "plugins") return fmtKiB(val);
     if (state.tab === "d1") return String(val) + " " + t("table.rtUnit");
+    if (state.tab === "budget") return fmtResourceVal(val, unit || "rows");
     return fmtMs(val);
   }
 
@@ -367,7 +399,7 @@ export const DASHBOARD_JS = `(() => {
     const kind = currentKind();
     if (series.length === 0) {
       hintEl.textContent = "";
-      wrap.append(el("div", "empty-state", t("emptyMetric")));
+      wrap.append(el("div", "empty-state", t(state.tab === "budget" ? "emptyBudget" : "emptyMetric")));
       return;
     }
 
@@ -377,8 +409,10 @@ export const DASHBOARD_JS = `(() => {
     const range = computeYAxisRange(allVals, kind, state.yScale);
     const minV = range.min;
     const maxV = range.max;
+    const unit = series[0]?.unit;
     const fmtTick = (val) => {
       if (kind === "d1") return String(Math.round(val));
+      if (kind === "budget") return fmtResourceVal(val, unit || "rows");
       if (kind === "bundle") {
         const k = val / 1024;
         return (k >= 100 ? k.toFixed(0) : k >= 10 ? k.toFixed(1).replace(/\\.0$/, "") : k.toFixed(2).replace(/\\.?0+$/, "")) + " KiB";
@@ -441,7 +475,7 @@ export const DASHBOARD_JS = `(() => {
       const hit = svgEl("circle", { cx, cy, r: 14, fill: "transparent", style: "cursor:pointer" });
       hit.addEventListener("mouseenter", () => {
         tooltip.replaceChildren();
-        tooltip.append(el("div", "tt-val", fmtMetricValue(p.val) + (p.p95 !== undefined ? " (" + t("chart.p95") + " " + fmtMs(p.p95) + ")" : "")));
+        tooltip.append(el("div", "tt-val", fmtMetricValue(p.val, p.unit) + (p.p95 !== undefined ? " (" + t("chart.p95") + " " + fmtMs(p.p95) + ")" : "")));
         tooltip.append(el("div", "tt-meta mono", p.entry.shortSha + " · " + fmtShortDate(p.entry.timestamp)));
         if (p.entry.message) tooltip.append(el("div", "tt-msg", p.entry.message));
         const wrapRect = wrap.getBoundingClientRect();
@@ -482,11 +516,41 @@ export const DASHBOARD_JS = `(() => {
     } else if (state.tab === "d1") {
       headRow.append(el("th", "", t("table.route")), el("th", "num", t("table.roundtrips")), el("th", "num", "Δ"), el("th", "num", t("table.queries")));
       rows = (last.report.d1 || []).map((d) => ({ name: d.name, rt: d.roundtrips, prevRt: findD1(baseline, d.name)?.roundtrips, q: d.queries }));
+    } else if (state.tab === "budget") {
+      headRow.append(
+        el("th", "", t("table.resource")),
+        el("th", "bar-cell", t("table.usagePct")),
+        el("th", "num", t("table.dailyUsage")),
+        el("th", "num", t("table.limit")),
+        el("th", "num", t("table.delta")),
+        el("th", "num", t("table.status")),
+      );
+      rows = (last.report.budget?.resources || []).map((r) => ({
+        name: "budget/" + r.id,
+        dailyUsage: r.dailyUsage,
+        dailyLimit: r.dailyLimit,
+        unit: r.unit,
+        usagePct: r.usagePct,
+        status: r.status,
+        note: r.note,
+        prevUsage: findBudget(baseline, r.id)?.dailyUsage,
+      }));
     } else {
       headRow.append(el("th", "", t("table.benchmark")), el("th", "num", t("table.median")), el("th", "num", "Δ"), el("th", "num", t("table.iqr")), el("th", "num", t("table.p95")));
       rows = (last.report.latency || []).map((l) => ({ name: l.name, s: l.stats, prevMed: findLatency(baseline, l.name)?.stats?.median }));
     }
     thead.append(headRow);
+
+    if (state.tab === "budget" && rows.length === 0) {
+      const emptyTr = el("tr");
+      const emptyTd = el("td", "empty-state", t("emptyBudget"));
+      emptyTd.setAttribute("colspan", "6");
+      emptyTr.append(emptyTd);
+      tbody.append(emptyTr);
+      state.selected = null;
+      renderChart(entries, null);
+      return;
+    }
 
     if (!rows.some((r) => r.name === state.selected)) state.selected = rows[0]?.name || null;
     for (const r of rows) {
@@ -511,6 +575,19 @@ export const DASHBOARD_JS = `(() => {
         const dt = el("td", "num");
         dt.append(makeDeltaPill(r.rt, r.prevRt, (n) => String(Math.round(n)), "d1", baseline?.shortSha));
         tr.append(el("td", "num", r.rt), dt, el("td", "num", r.q));
+      } else if (state.tab === "budget") {
+        const bc = el("td", "bar-cell");
+        const track = el("div", "bar-track");
+        const fill = el("div", "bar-fill" + (r.status === "critical" ? " critical" : r.status === "warn" ? " warn" : ""));
+        fill.style.width = Math.min(100, Math.max(r.usagePct > 0 ? 2 : 0, r.usagePct)).toFixed(1) + "%";
+        track.append(fill);
+        bc.append(track);
+        const dt = el("td", "num");
+        dt.append(makeDeltaPill(r.dailyUsage, r.prevUsage, (n) => fmtResourceVal(n, r.unit), "budget", baseline?.shortSha));
+        const stCell = el("td", "num");
+        const stText = t("status." + r.status) + " · " + r.usagePct.toFixed(1) + "%";
+        stCell.append(el("span", "status-pill " + r.status, stText));
+        tr.append(bc, el("td", "num", fmtResourceVal(r.dailyUsage, r.unit)), el("td", "num", fmtResourceVal(r.dailyLimit, r.unit)), dt, stCell);
       } else {
         const dt = el("td", "num");
         dt.append(makeDeltaPill(r.s.median, r.prevMed, fmtMs, "latency", baseline?.shortSha));

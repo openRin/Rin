@@ -259,4 +259,114 @@ describe("analytics visit hot-path optimizations", () => {
       ).status,
     ).toBe(403);
   });
+
+  test("POST /visit degrades gracefully when D1 returns write quota or readonly error", async () => {
+    const quotaError = new Error("D1_ERROR: daily row write limit exceeded");
+    const mockDb = {
+      prepare: (sql: string) => ({
+        _sql: sql,
+        bind() {
+          return this;
+        },
+        async first() {
+          if (sql.includes("FROM entries")) {
+            return {
+              status: "published",
+              slug: "hello",
+              type: "post",
+              pv: 42,
+              hll_data: null,
+            };
+          }
+          return null;
+        },
+        async run() {
+          throw quotaError;
+        },
+        async all() {
+          return { results: [] };
+        },
+      }),
+      batch: async () => {
+        throw quotaError;
+      },
+    } as unknown as D1Database;
+
+    const fakeSink = {
+      isEnabledFromSettingsJson: () => true,
+      normalizeRegionKey: () => "US",
+      prepareVisitStatement: (db: D1Database) =>
+        db.prepare("INSERT INTO analytics_events VALUES (1)"),
+      recordVisit: async () => {
+        throw quotaError;
+      },
+    };
+
+    const app = new Router<ServerEnv>();
+    app.onError(handleAppError);
+    app.use("*", serverTimingMiddleware);
+    app.use("*", async (c, next) => {
+      c.set("db" as never, mockDb as never);
+      c.set("rawDb" as never, mockDb as never);
+      c.set(
+        "pluginHost" as never,
+        {
+          getSnapshot: async () => ({
+            states: { analytics: true, "analytics-insights": true },
+          }),
+        } as never,
+      );
+      await next();
+    });
+    app.route(
+      "/api/v1/analytics",
+      createPublicAnalyticsRoutes(() => fakeSink),
+    );
+    const execCtx = { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext;
+    const env = { DB: mockDb } as never;
+
+    // Page-visit branch (no entryId)
+    const pageRes = await app.fetch(
+      new Request("https://blog.example/api/v1/analytics/visit", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "CF-Connecting-IP": "198.51.100.1",
+        },
+        body: JSON.stringify({ path: "/" }),
+      }),
+      env,
+      execCtx,
+    );
+    expect(pageRes.status).toBe(200);
+    expect(pageRes.headers.get("X-Rin-Degraded")).toBe("d1-write-quota");
+    expect((await pageRes.json()) as { ok: boolean; degraded?: boolean }).toEqual({
+      ok: true,
+      degraded: true,
+    });
+
+    // Entry-visit branch (with entryId)
+    const entryRes = await app.fetch(
+      new Request("https://blog.example/api/v1/analytics/visit", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "CF-Connecting-IP": "198.51.100.2",
+        },
+        body: JSON.stringify({ entryId: 1 }),
+      }),
+      env,
+      execCtx,
+    );
+    expect(entryRes.status).toBe(200);
+    expect(entryRes.headers.get("X-Rin-Degraded")).toBe("d1-write-quota");
+    expect(
+      (await entryRes.json()) as { entryId: number; pv: number; uv: number; degraded?: boolean },
+    ).toEqual({
+      entryId: 1,
+      pv: 42,
+      uv: 0,
+      degraded: true,
+    });
+  });
 });

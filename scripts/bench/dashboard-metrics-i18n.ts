@@ -262,4 +262,60 @@ export const DASHBOARD_METRICS_I18N: Record<string, MetricLocaleMap> = {
     "zh-TW": "API · 搜尋",
     ja: "API · 検索",
   },
+
+  // Free-Tier Daily Budget resources
+  "budget/d1_rows_written": {
+    en: "D1 Rows Written",
+    "zh-CN": "D1 写入行数",
+    "zh-TW": "D1 寫入行數",
+    ja: "D1 書き込み行数",
+  },
+  "budget/d1_rows_read": {
+    en: "D1 Rows Read",
+    "zh-CN": "D1 读取行数",
+    "zh-TW": "D1 讀取行數",
+    ja: "D1 読み込み行数",
+  },
+  "budget/d1_storage_bytes": {
+    en: "D1 Storage",
+    "zh-CN": "D1 存储容量",
+    "zh-TW": "D1 儲存容量",
+    ja: "D1 ストレージ",
+  },
+  "budget/worker_requests": {
+    en: "Worker Requests",
+    "zh-CN": "Worker 请求数",
+    "zh-TW": "Worker 請求數",
+    ja: "Worker リクエスト数",
+  },
+  "budget/worker_cpu_p95_ms": {
+    en: "Worker CPU (Hot-Path p95)",
+    "zh-CN": "Worker CPU (热路径 p95)",
+    "zh-TW": "Worker CPU (熱路徑 p95)",
+    ja: "Worker CPU (ホットパス p95)",
+  },
+  "budget/r2_storage_bytes": {
+    en: "R2 Storage",
+    "zh-CN": "R2 存储容量",
+    "zh-TW": "R2 儲存容量",
+    ja: "R2 ストレージ",
+  },
+  "budget/r2_class_a_ops": {
+    en: "R2 Class A Ops",
+    "zh-CN": "R2 Class A 操作",
+    "zh-TW": "R2 Class A 操作",
+    ja: "R2 Class A 操作",
+  },
+  "budget/r2_class_b_ops": {
+    en: "R2 Class B Ops",
+    "zh-CN": "R2 Class B 操作",
+    "zh-TW": "R2 Class B 操作",
+    ja: "R2 Class B 操作",
+  },
+  "budget/queue_ops": {
+    en: "Queue Ops (Paid Ref)",
+    "zh-CN": "Queue 操作 (付费参考)",
+    "zh-TW": "Queue 操作 (付費參考)",
+    ja: "Queue 操作 (有料参考)",
+  },
 };

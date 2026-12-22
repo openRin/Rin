@@ -28,11 +28,74 @@ export interface LatencyMetricEntry {
   readonly stats: LatencyStats;
 }
 
+export type FreeTierResourceId =
+  | "d1_rows_written"
+  | "d1_rows_read"
+  | "d1_storage_bytes"
+  | "worker_requests"
+  | "worker_cpu_p95_ms"
+  | "r2_storage_bytes"
+  | "r2_class_a_ops"
+  | "r2_class_b_ops"
+  | "queue_ops";
+
+export type FreeTierResourceStatus = "ok" | "warn" | "critical";
+
+export interface FreeTierResourceEntry {
+  readonly id: FreeTierResourceId;
+  readonly dailyUsage: number;
+  readonly dailyLimit: number;
+  readonly unit: "rows" | "bytes" | "requests" | "ms" | "ops";
+  readonly usagePct: number;
+  readonly status: FreeTierResourceStatus;
+  readonly note?: string;
+}
+
+export interface FreeTierScenarioEntry {
+  readonly id: string;
+  readonly dailyCount: number;
+  readonly d1RowsWrittenPerOp: number;
+  readonly d1RowsReadPerOp: number;
+  readonly r2ClassAPerOp: number;
+  readonly r2ClassBPerOp: number;
+  readonly queueOpsPerOp: number;
+  readonly cpuMedianMs: number;
+  readonly cpuP95Ms: number;
+  readonly dailyD1RowsWritten: number;
+  readonly dailyD1RowsRead: number;
+  readonly dailyR2ClassAOps: number;
+  readonly dailyR2ClassBOps: number;
+  readonly dailyQueueOps: number;
+}
+
+export interface FreeTierWorkloadProfile {
+  readonly publishedPosts: number;
+  readonly locales: number;
+  readonly pages: number;
+  readonly tags: number;
+  readonly comments: number;
+  readonly moments: number;
+  readonly friends: number;
+  readonly mediaAssets: number;
+  readonly mediaAssetAvgBytes: number;
+  readonly edgeHitsPerDay: number;
+  readonly edgeMissesPerDay: number;
+  readonly visitsPerDay: number;
+}
+
+export interface FreeTierBudgetReport {
+  readonly workload: FreeTierWorkloadProfile;
+  readonly resources: readonly FreeTierResourceEntry[];
+  readonly scenarios: readonly FreeTierScenarioEntry[];
+  readonly d1TableMultipliers: Readonly<Record<string, number>>;
+}
+
 export interface BenchReport {
   readonly generatedAt: string;
   readonly bundles: readonly BundleSizeEntry[];
   readonly d1: readonly D1MetricEntry[];
   readonly latency: readonly LatencyMetricEntry[];
+  readonly budget?: FreeTierBudgetReport;
 }
 
 export interface BenchSnapshot {
@@ -89,6 +152,25 @@ export function fmtMs(ns: number): string {
   return `${(ns / 1_000_000).toFixed(2)} ms`;
 }
 
+export function fmtBytesAuto(bytes: number): string {
+  if (bytes >= 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GiB`;
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MiB`;
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(2)} KiB`;
+  return `${Math.round(bytes)} B`;
+}
+
+export function fmtResourceValue(value: number, unit: FreeTierResourceEntry["unit"]): string {
+  if (unit === "bytes") return fmtBytesAuto(value);
+  if (unit === "ms") return `${value.toFixed(2)} ms`;
+  return Math.round(value).toLocaleString("en-US");
+}
+
+function fmtStatusBadge(status: FreeTierResourceStatus): string {
+  if (status === "critical") return "🔴 critical";
+  if (status === "warn") return "🟡 warn";
+  return "🟢 ok";
+}
+
 export function toMarkdownSummary(report: BenchReport): string {
   const lines: string[] = [];
   lines.push("## Rin Benchmark Summary");
@@ -137,6 +219,35 @@ export function toMarkdownSummary(report: BenchReport): string {
       );
     }
     lines.push("");
+  }
+
+  if (report.budget && report.budget.resources.length > 0) {
+    lines.push("### Cloudflare Free-Tier Daily Budget");
+    lines.push("| Resource | Daily Usage | Free-Tier Limit | Usage % | Status |");
+    lines.push("| --- | ---: | ---: | ---: | --- |");
+    for (const r of report.budget.resources) {
+      const label = r.note ? `\`${r.id}\` (${r.note})` : `\`${r.id}\``;
+      lines.push(
+        `| ${label} | ${fmtResourceValue(r.dailyUsage, r.unit)} | ${fmtResourceValue(r.dailyLimit, r.unit)} | ${r.usagePct.toFixed(2)}% | ${fmtStatusBadge(r.status)} |`,
+      );
+    }
+    lines.push("");
+    if (report.budget.scenarios.length > 0) {
+      lines.push("<details><summary>Per-scenario Daily Breakdown</summary>");
+      lines.push("");
+      lines.push(
+        "| Scenario | /day | D1 Write/op | D1 Read/op | R2 A/op | R2 B/op | Queue/op | CPU p95 | Daily D1 Writes |",
+      );
+      lines.push("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |");
+      for (const s of report.budget.scenarios) {
+        lines.push(
+          `| \`${s.id}\` | ${s.dailyCount.toLocaleString("en-US")} | ${s.d1RowsWrittenPerOp.toFixed(1)} | ${s.d1RowsReadPerOp.toFixed(1)} | ${s.r2ClassAPerOp.toFixed(1)} | ${s.r2ClassBPerOp.toFixed(1)} | ${s.queueOpsPerOp.toFixed(1)} | ${s.cpuP95Ms.toFixed(2)} ms | ${Math.round(s.dailyD1RowsWritten).toLocaleString("en-US")} |`,
+        );
+      }
+      lines.push("");
+      lines.push("</details>");
+      lines.push("");
+    }
   }
 
   return lines.join("\n");
