@@ -146,6 +146,7 @@ export const entriesAdmin = {
     translateSelectAtLeastOne: "请至少选择一个目标语言",
     translateSelectBlocksEmpty: "请至少选择一个要翻译的段落",
     embedNotFound: "嵌入内容不存在或已隐藏",
+    embedLoadFailed: "嵌入预览加载失败",
   },
   adminSettings: {
     entriesReadingSection: "展示与阅读",

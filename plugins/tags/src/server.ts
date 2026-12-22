@@ -27,7 +27,7 @@ export const tagsServerPlugin = defineServerPlugin({
   defaultEnabled: true,
   ownedTables: ["tags", "entry_tags"],
   migrations: TAGS_MIGRATIONS,
-  inject: ["db", "router"],
+  inject: { required: ["db", "router"], optional: ["cache"] },
   apply(ctx) {
     const dbSvc = ctx.require("db");
     const router = ctx.require("router");
@@ -35,6 +35,16 @@ export const tagsServerPlugin = defineServerPlugin({
     ctx.onDispose(
       router.lazy("/v1/tags", () => import("./server/routes.ts").then((m) => m.createTagsRoutes())),
     );
+
+    ctx.inject(["cache"], (cacheCtx) => {
+      const cache = cacheCtx.require("cache");
+      if (cache.registerTableProvenance) {
+        cacheCtx.onDispose(cache.registerTableProvenance({ table: "tags", structural: true }));
+        cacheCtx.onDispose(
+          cache.registerTableProvenance({ table: "entry_tags", structural: true }),
+        );
+      }
+    });
 
     ctx.on(
       "entry:write-batch",

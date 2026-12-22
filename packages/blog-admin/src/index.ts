@@ -32,6 +32,11 @@ export {
   type ServerPaginatedListOptions,
   useAdminPaginatedList,
 } from "./lib/use-admin-paginated-list.ts";
+export type {
+  EmbedPreviewFetcher,
+  EmbedPreviewRef,
+  EmbedPreviewResponse,
+} from "./lib/use-embed-preview.ts";
 export {
   type MultilingualDraftBase,
   type UseMultilingualDraftsOptions,

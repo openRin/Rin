@@ -715,4 +715,86 @@ describe("r2-mirror unified task manager integration", () => {
     expect(renderAcked).toBe(1);
     expect(renderRetried).toBe(0);
   });
+
+  test("empty-path mirror:sync acks on D1 quota error and retries on transient error during completion", async () => {
+    const { bucket } = createMemoryR2();
+    const runEmptySync = async (updateErr: Error) => {
+      let acked = 0;
+      let retried = 0;
+      const fakeDb = {
+        prepare: (sql: string) => ({
+          bind: () => ({
+            first: async () => {
+              if (/FROM\s+background_jobs/i.test(sql)) {
+                return {
+                  id: "job-empty-1",
+                  status: "queued",
+                  generation: 1,
+                  total: 0,
+                  meta_json: "{}",
+                };
+              }
+              return null;
+            },
+            all: async () => ({ success: true, results: [], meta: {} }),
+            run: async () => {
+              if (/UPDATE\s+background_jobs/i.test(sql)) {
+                throw updateErr;
+              }
+              return { success: true, results: [], meta: { changes: 1 } };
+            },
+          }),
+          first: async () => null,
+          all: async () => ({ success: true, results: [], meta: {} }),
+          run: async () => ({ success: true, results: [], meta: { changes: 1 } }),
+        }),
+        batch: async () => [],
+      } as unknown as D1Database;
+
+      const origErr = console.error;
+      console.error = () => {};
+      try {
+        await handleMirrorQueueBatch(
+          {
+            queue: "rin-demo-tasks",
+            messages: [
+              {
+                id: "m-empty",
+                timestamp: new Date(),
+                attempts: 1,
+                body: {
+                  type: "mirror:sync",
+                  data: { origin: "https://blog.example.com", paths: [] },
+                  _job: { id: "job-empty-1", generation: 1 },
+                },
+                ack: () => {
+                  acked += 1;
+                },
+                retry: () => {
+                  retried += 1;
+                },
+              },
+            ],
+            ackAll: () => {},
+            retryAll: () => {},
+          } as unknown as MessageBatch<unknown>,
+          {
+            DB: fakeDb,
+            SITE_BUCKET: bucket,
+            SITE_ORIGIN: "https://blog.example.com",
+          } as unknown as RinEnv,
+          async () => ({ invalidated: false }),
+        );
+      } finally {
+        console.error = origErr;
+      }
+      return { acked, retried };
+    };
+
+    const quotaRes = await runEmptySync(new Error("D1_ERROR: daily row write limit exceeded"));
+    expect(quotaRes).toEqual({ acked: 1, retried: 0 });
+
+    const transientRes = await runEmptySync(new Error("D1_ERROR: temporary overload"));
+    expect(transientRes).toEqual({ acked: 0, retried: 1 });
+  });
 });

@@ -13,7 +13,7 @@ export const analyticsInsightsServerPlugin = defineServerPlugin({
   defaultEnabled: true,
   ownedTables: ["analytics_buckets", "analytics_events", "analytics_dict", "analytics_rollups"],
   migrations: ANALYTICS_INSIGHTS_MIGRATIONS,
-  inject: { required: ["router", "cron"], optional: ["analytics", "queue"] },
+  inject: { required: ["router", "cron"], optional: ["analytics", "queue", "cache"] },
   apply(ctx) {
     const router = ctx.require("router");
     const cron = ctx.require("cron");
@@ -36,6 +36,19 @@ export const analyticsInsightsServerPlugin = defineServerPlugin({
       }),
     );
 
+    ctx.inject(["cache"], (cacheCtx) => {
+      const cache = cacheCtx.require("cache");
+      if (cache.registerTableProvenance) {
+        cacheCtx.onDispose(
+          cache.registerTableProvenance({
+            tablePrefix: "analytics_",
+            ignore: true,
+            privateFallback: true,
+          }),
+        );
+      }
+    });
+
     ctx.inject(["queue"], (qCtx) => {
       const queue = qCtx.require("queue");
       qCtx.onDispose(
@@ -43,7 +56,9 @@ export const analyticsInsightsServerPlugin = defineServerPlugin({
           "analytics-insights:compact",
           async (_data, jobCtx) => {
             const { maybeRunOpportunisticCompaction } = await import("./core/compactor.ts");
-            await maybeRunOpportunisticCompaction(jobCtx.db as unknown as D1Database);
+            await maybeRunOpportunisticCompaction(jobCtx.db as unknown as D1Database, undefined, {
+              bypassIsolateGate: true,
+            });
           },
           {
             pluginId: "analytics-insights",

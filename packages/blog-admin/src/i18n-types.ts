@@ -4,6 +4,7 @@ declare module "@openrin/i18n" {
     readonly "adminEditor.aiTranslate": true;
     readonly "adminEditor.bold": true;
     readonly "adminEditor.codeBlock": true;
+    readonly "adminEditor.embedLoadFailed": true;
     readonly "adminEditor.embedNotFound": true;
     readonly "adminEditor.exitFullscreen": true;
     readonly "adminEditor.fullscreen": true;

@@ -148,6 +148,7 @@ export const entriesAdmin = {
     translateSelectAtLeastOne: "Select at least one target locale",
     translateSelectBlocksEmpty: "Select at least one block to translate",
     embedNotFound: "Embed not found or hidden",
+    embedLoadFailed: "Failed to load embed preview",
   },
   adminSettings: {
     entriesReadingSection: "Display & Reading",

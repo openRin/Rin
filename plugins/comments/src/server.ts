@@ -24,7 +24,7 @@ export const commentsServerPlugin = defineServerPlugin({
   defaultEnabled: true,
   ownedTables: ["comments"],
   migrations: COMMENTS_MIGRATIONS,
-  inject: { required: ["router"], optional: ["notifier", "mcp", "turnstile"] },
+  inject: { required: ["router"], optional: ["notifier", "mcp", "turnstile", "cache"] },
   apply(ctx) {
     const router = ctx.require("router");
 
@@ -45,6 +45,22 @@ export const commentsServerPlugin = defineServerPlugin({
     );
 
     registerMcpToolList(ctx, COMMENTS_MCP_TOOLS);
+
+    ctx.inject(["cache"], (cacheCtx) => {
+      const cache = cacheCtx.require("cache");
+      if (cache.registerTableProvenance) {
+        cacheCtx.onDispose(
+          cache.registerTableProvenance({
+            table: "comments",
+            entityIdColumns: ["entry_id"],
+            entityTagPrefix: "comments:entry",
+            publicColumns: ["status", "content", "content_html", "author_name", "entry_id"],
+            insertRequireColumn: "status",
+            insertRequireValue: "approved",
+          }),
+        );
+      }
+    });
 
     ctx.inject(["notifier"], (nCtx) => {
       const notifier = nCtx.require("notifier");

@@ -150,6 +150,7 @@ export const entriesAdmin = {
     translateSelectAtLeastOne: "翻訳先言語を1つ以上選択してください",
     translateSelectBlocksEmpty: "翻訳する段落を1つ以上選択してください",
     embedNotFound: "埋め込みが見つからないか非公開です",
+    embedLoadFailed: "埋め込みプレビューの読み込みに失敗しました",
   },
   adminSettings: {
     entriesReadingSection: "表示と閲覧",

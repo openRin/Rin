@@ -8,6 +8,7 @@ export interface ClassicPalette {
   solidForeground: string;
   darkText: string;
   darkSolid: string;
+  darkThemeRgb: string;
   darkSolidForeground: string;
   darkHover: string;
   darkActive: string;
@@ -121,6 +122,7 @@ export function resolveClassicPalette(rawAccent: unknown): ClassicPalette {
   const [r, g, b] = hexToRgb(hex);
 
   if (hex === DEFAULT_HEX) {
+    const [dr, dg, db] = hexToRgb(DEFAULT_DARK_SOLID);
     return {
       theme: DEFAULT_HEX,
       themeRgb: `${r} ${g} ${b}`,
@@ -131,6 +133,7 @@ export function resolveClassicPalette(rawAccent: unknown): ClassicPalette {
       solidForeground: "#ffffff",
       darkText: DEFAULT_DARK_TEXT,
       darkSolid: DEFAULT_DARK_SOLID,
+      darkThemeRgb: `${dr} ${dg} ${db}`,
       darkSolidForeground: "#171717",
       darkHover: DEFAULT_DARK_HOVER,
       darkActive: DEFAULT_DARK_ACTIVE,
@@ -143,6 +146,7 @@ export function resolveClassicPalette(rawAccent: unknown): ClassicPalette {
   const solidForeground = pickSolidForeground(solid);
   const darkText = ensureContrastAgainstDark(hex, 5.2);
   const darkSolid = ensureContrastAgainstDark(hex, 4.6);
+  const [dr, dg, db] = hexToRgb(darkSolid);
   const darkSolidForeground = pickSolidForeground(darkSolid);
   const darkHover = rgbToHex(mixRgb(hexToRgb(darkSolid), WHITE_RGB, 0.14));
   const darkActive = rgbToHex(mixRgb(hexToRgb(darkSolid), WHITE_RGB, 0.24));
@@ -157,6 +161,7 @@ export function resolveClassicPalette(rawAccent: unknown): ClassicPalette {
     solidForeground,
     darkText,
     darkSolid,
+    darkThemeRgb: `${dr} ${dg} ${db}`,
     darkSolidForeground,
     darkHover,
     darkActive,

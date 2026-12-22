@@ -56,7 +56,10 @@ export const friendsServerPlugin = defineServerPlugin({
   defaultEnabled: true,
   ownedTables: ["friends"],
   migrations: FRIENDS_MIGRATIONS,
-  inject: { required: ["router", "cron"], optional: ["notifier", "mcp", "turnstile", "queue"] },
+  inject: {
+    required: ["router", "cron"],
+    optional: ["notifier", "mcp", "turnstile", "queue", "cache"],
+  },
   apply(ctx) {
     const router = ctx.require("router");
     const cron = ctx.require("cron");
@@ -93,6 +96,13 @@ export const friendsServerPlugin = defineServerPlugin({
     ]);
 
     registerMcpToolList(ctx, FRIENDS_MCP_TOOLS);
+
+    ctx.inject(["cache"], (cacheCtx) => {
+      const cache = cacheCtx.require("cache");
+      if (cache.registerTableProvenance) {
+        cacheCtx.onDispose(cache.registerTableProvenance({ table: "friends", structural: true }));
+      }
+    });
 
     ctx.inject(["notifier"], (nCtx) => {
       const notifier = nCtx.require("notifier");

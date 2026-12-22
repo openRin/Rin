@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { useTopbarPublicLink } from "@openrin/admin-runtime";
+import { mutateJson, useTopbarPublicLink } from "@openrin/admin-runtime";
 import { AdminSkeleton, PluginSlot } from "@openrin/admin-ui";
-import { AiTranslateDialog, MarkdownEditor } from "@openrin/blog-admin";
+import { AiTranslateDialog, type EmbedPreviewFetcher, MarkdownEditor } from "@openrin/blog-admin";
 import { LOCALE_LABELS } from "@openrin/contracts";
 import { RinButton, RinColumn, RinDropdownMenu, RinInput, RinRow } from "@openrin/ui";
 import { Languages, Save, SlidersHorizontal } from "lucide-vue-next";
@@ -12,6 +12,9 @@ import { mediaImagePicker } from "./media-service.ts";
 import { useEntryEditor } from "./use-entry-editor.ts";
 
 const EntrySettingsDialog = defineAsyncComponent(() => import("./EntrySettingsDialog.vue"));
+
+const fetchEntryEmbedPreviews: EmbedPreviewFetcher = (payload) =>
+  mutateJson("POST", "/api/v1/admin/entries/embeds/preview", payload);
 
 const {
   t,
@@ -166,6 +169,7 @@ useTopbarPublicLink(() =>
           :entry-slug="slug"
           :entry-id="entryId"
           :locale="activeLocale"
+          :embed-preview-fetcher="fetchEntryEmbedPreviews"
           @update:model-value="currentTranslation.contentMd = $event"
         />
       </template>

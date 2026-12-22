@@ -45,6 +45,7 @@ const metricOptions = computed(() => [
 ]);
 
 let searchTimer: ReturnType<typeof setTimeout> | null = null;
+let loadSeq = 0;
 
 function clearSearchTimer() {
   if (searchTimer !== null) {
@@ -72,6 +73,7 @@ async function loadEvents(mode: "reset" | "more") {
     if (items.value.length > 0) refreshing.value = true;
     else loading.value = true;
   }
+  const reqSeq = ++loadSeq;
 
   try {
     const res = await analyticsInsightsApi.getRecentEvents({
@@ -80,6 +82,7 @@ async function loadEvents(mode: "reset" | "more") {
       metric: metricFilter.value,
       search: activeSearch.value || undefined,
     });
+    if (reqSeq !== loadSeq) return;
     if (mode === "more") {
       items.value = [...items.value, ...res.items];
     } else {
@@ -89,6 +92,7 @@ async function loadEvents(mode: "reset" | "more") {
     nextCursor.value = res.nextCursor;
     totalBuffered.value = res.totalBuffered;
   } catch {
+    if (reqSeq !== loadSeq) return;
     if (mode === "reset") {
       loadError.value = true;
       items.value = [];
@@ -97,9 +101,11 @@ async function loadEvents(mode: "reset" | "more") {
     }
     toast.error(t("adminInsights.recentLoadFailed"));
   } finally {
-    loading.value = false;
-    refreshing.value = false;
-    loadingMore.value = false;
+    if (reqSeq === loadSeq) {
+      loading.value = false;
+      refreshing.value = false;
+      loadingMore.value = false;
+    }
   }
 }
 
@@ -131,6 +137,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   clearSearchTimer();
+  loadSeq += 1;
 });
 </script>
 

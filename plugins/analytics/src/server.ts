@@ -19,7 +19,7 @@ export default defineServerPlugin({
   defaultEnabled: true,
   ownedTables: ["entry_stats"],
   migrations: ANALYTICS_MIGRATIONS,
-  inject: { required: ["router"], optional: ["mcp"] },
+  inject: { required: ["router"], optional: ["mcp", "cache"] },
   apply(ctx) {
     const router = ctx.require("router");
 
@@ -41,5 +41,18 @@ export default defineServerPlugin({
     );
 
     registerMcpToolList(ctx, ANALYTICS_MCP_TOOLS);
+
+    ctx.inject(["cache"], (cacheCtx) => {
+      const cache = cacheCtx.require("cache");
+      if (cache.registerTableProvenance) {
+        cacheCtx.onDispose(
+          cache.registerTableProvenance({
+            table: "entry_stats",
+            ignore: true,
+            privateFallback: true,
+          }),
+        );
+      }
+    });
   },
 });
