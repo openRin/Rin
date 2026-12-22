@@ -7,7 +7,11 @@ import {
   scheduleDebouncedBackgroundJob,
 } from "@openrin/server/task-manager";
 import { finishMirrorTaskIfLive } from "../mirror/task-job-sync.ts";
-import { MIRROR_DEBOUNCE_FULL_SECONDS, MIRROR_DEBOUNCE_PLUGIN_SECONDS } from "../mirror/types.ts";
+import {
+  MIRROR_DEBOUNCE_DEPS_SECONDS,
+  MIRROR_DEBOUNCE_FULL_SECONDS,
+  MIRROR_DEBOUNCE_PLUGIN_SECONDS,
+} from "../mirror/types.ts";
 import { markMirrorDirty } from "./mirror.ts";
 import type { MirrorSyncTaskData } from "./mirror-queue.ts";
 
@@ -17,11 +21,11 @@ export const LEGACY_MIRROR_TASK_TITLE_KEYS = [
   "adminSettings.mirrorTaskPlugin",
 ] as const;
 
-async function cancelPendingQueueDepsMirror(db: D1Database): Promise<void> {
+async function cancelPendingDepsMirrors(db: D1Database): Promise<void> {
   const nowIso = new Date().toISOString();
   await db
     .prepare(
-      "UPDATE background_jobs SET status = 'cancelled', retryable = 0, last_error = 'adminTasks.errSuperseded', finished_at = ?, updated_at = ? WHERE dedupe_key = 'mirror:queue:deps' AND status = 'scheduled'",
+      "UPDATE background_jobs SET status = 'cancelled', retryable = 0, last_error = 'adminTasks.errSuperseded', finished_at = ?, updated_at = ? WHERE dedupe_key IN ('mirror:queue:deps', 'mirror:deps') AND status = 'scheduled'",
     )
     .bind(nowIso, nowIso)
     .run();
@@ -68,7 +72,7 @@ export async function enqueueMirrorFullDebounced(
     ...(options?.d1Bookmark ? { d1Bookmark: options.d1Bookmark } : {}),
   };
   if (options?.immediate) {
-    if (env.DB) await cancelPendingQueueDepsMirror(env.DB);
+    if (env.DB) await cancelPendingDepsMirrors(env.DB);
     const supersede = options.supersedeActive ?? true;
     const requestedId = crypto.randomUUID();
     const job = env.DB
@@ -105,7 +109,7 @@ export async function enqueueMirrorFullDebounced(
     return true;
   }
   if (env.DB) {
-    await cancelPendingQueueDepsMirror(env.DB);
+    await cancelPendingDepsMirrors(env.DB);
     await scheduleDebouncedBackgroundJob(env.DB, env, {
       type: "mirror:sync",
       data: data as Record<string, unknown>,
@@ -141,33 +145,38 @@ export async function dispatchAffectedPathsSync(
     tier: "hot",
     ...(options?.d1Bookmark ? { d1Bookmark: options.d1Bookmark } : {}),
   };
-  const job = env.DB
-    ? await createBackgroundJob(env.DB, {
-        type: "mirror:sync",
-        pluginId: "r2-mirror",
-        title: "adminSettings.mirrorTaskEntryHot",
-        permission: "site:manage",
-        total: uniquePaths.length,
-        status: "queued",
-        retryable: true,
-        retryPayload: data as Record<string, unknown>,
-        meta: { scope: "deps", paths: uniquePaths },
-      })
-    : null;
-  try {
-    await queue.binding.send({
-      type: "mirror:sync",
-      data,
-      ...(job ? { _job: { id: job.id, generation: job.generation, managed: true } } : {}),
-    });
-  } catch (err) {
-    if (job && env.DB) {
-      await finishMirrorTaskIfLive(env.DB, job.id, job.generation, "failed", {
-        error: err instanceof Error ? err.message : String(err),
-      });
+  if (env.DB) {
+    const activeFull = await findActiveJobByDedupeKey(env.DB, "mirror:full");
+    if (activeFull && (activeFull.status === "scheduled" || activeFull.status === "queued")) {
+      return true;
     }
-    throw err;
+    const existingDeps = await findActiveJobByDedupeKey(env.DB, "mirror:deps");
+    const mergedPaths =
+      existingDeps?.status === "scheduled"
+        ? mergeStringPaths(existingDeps.meta?.paths, uniquePaths)
+        : uniquePaths;
+    await scheduleDebouncedBackgroundJob(env.DB, env, {
+      type: "mirror:sync",
+      data: { ...data, paths: mergedPaths } as Record<string, unknown>,
+      dedupeKey: "mirror:deps",
+      delaySeconds: MIRROR_DEBOUNCE_DEPS_SECONDS,
+      pluginId: "r2-mirror",
+      title: "adminSettings.mirrorTaskEntryHot",
+      permission: "site:manage",
+      retryable: true,
+      meta: { scope: "deps", paths: mergedPaths },
+      mergeMeta: (prev, next) => ({
+        ...prev,
+        ...next,
+        paths: mergeStringPaths(
+          prev.paths,
+          Array.isArray(next.paths) ? (next.paths as string[]) : [],
+        ),
+      }),
+    });
+    return true;
   }
+  await queue.binding.send({ type: "mirror:sync", data });
   return true;
 }
 
