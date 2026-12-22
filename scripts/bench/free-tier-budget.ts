@@ -40,7 +40,7 @@ export const FREE_TIER_LIMITS = {
   r2_storage_bytes: 10 * 1024 * 1024 * 1024,
   r2_class_a_ops: 33_333, // ~1M / 30 days
   r2_class_b_ops: 333_333, // ~10M / 30 days
-  queue_ops: 33_333, // Paid reference (~1M / 30 days; Queues require Paid plan)
+  queue_ops: 10_000, // 10,000 ops/day on Cloudflare Queues Free plan
 } as const satisfies Record<FreeTierResourceId, number>;
 
 export const DEFAULT_WORKLOAD_PROFILE: FreeTierWorkloadProfile = {
@@ -1186,7 +1186,7 @@ export async function measureFreeTierBudget(
     makeEntry("r2_storage_bytes", r2StorageBytes, "bytes"),
     makeEntry("r2_class_a_ops", totalR2ClassA, "ops", "1M/mo ÷ 30"),
     makeEntry("r2_class_b_ops", totalR2ClassB, "ops", "10M/mo ÷ 30"),
-    makeEntry("queue_ops", totalQueueOps, "ops", "Paid ref 1M/mo ÷ 30"),
+    makeEntry("queue_ops", totalQueueOps, "ops"),
   ];
 
   sqlite.close();

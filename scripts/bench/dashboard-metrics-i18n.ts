@@ -313,9 +313,9 @@ export const DASHBOARD_METRICS_I18N: Record<string, MetricLocaleMap> = {
     ja: "R2 Class B 操作",
   },
   "budget/queue_ops": {
-    en: "Queue Ops (Paid Ref)",
-    "zh-CN": "Queue 操作 (付费参考)",
-    "zh-TW": "Queue 操作 (付費參考)",
-    ja: "Queue 操作 (有料参考)",
+    en: "Queue Ops",
+    "zh-CN": "Queue 操作",
+    "zh-TW": "Queue 操作",
+    ja: "Queue 操作",
   },
 };
