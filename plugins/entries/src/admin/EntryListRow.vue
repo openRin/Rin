@@ -56,6 +56,9 @@ const { t } = useAdminI18n();
           <RouterLink :to="`/entries/${item.id}`" class="rin-text" data-size="sm" data-weight="semibold">
             {{ item.translations[0]?.title || item.slug }}
           </RouterLink>
+          <RinBadge v-if="item.type === 'page'" tone="default" :dot="false">
+            {{ t("adminEditor.typePage") }}
+          </RinBadge>
           <RinBadge variant="dot" :tone="getStatusBadgeTone(item.status)">
             {{ t(getStatusLabelKey(item.status)) }}
           </RinBadge>

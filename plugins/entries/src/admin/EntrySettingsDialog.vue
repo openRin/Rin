@@ -1,7 +1,12 @@
 <script setup lang="ts">
 import { isModuleEnabled, useAdminI18n, useAvatarUpload } from "@openrin/admin-runtime";
 import { PluginSlot } from "@openrin/admin-ui";
-import type { CategoryDTO, EntryStatus } from "@openrin/blog-core/contracts";
+import {
+  type CategoryDTO,
+  type EntryStatus,
+  type EntryType,
+  isReservedPageSlug,
+} from "@openrin/blog-core/contracts";
 import { LOCALE_LABELS, type SupportedLocale } from "@openrin/contracts";
 import {
   RinBadge,
@@ -13,6 +18,7 @@ import {
   RinImageUpload,
   RinInput,
   RinRow,
+  RinSegmented,
   RinSelect,
   type RinSelectOption,
   RinTextarea,
@@ -24,6 +30,7 @@ import EntryTagPicker from "./EntryTagPicker.vue";
 
 const open = defineModel<boolean>("open", { default: false });
 const slug = defineModel<string>("slug", { default: "" });
+const type = defineModel<EntryType>("type", { default: "post" });
 const tagsText = defineModel<string>("tagsText", { default: "" });
 const categoryId = defineModel<number | null>("categoryId", { default: null });
 const status = defineModel<EntryStatus>("status", { default: "draft" });
@@ -36,7 +43,9 @@ const passwordHint = defineModel<string>("passwordHint", { default: "" });
 
 const props = defineProps<{
   hasPassword: boolean;
+  typeOptions: readonly RinSelectOption[];
   statusOptions: readonly RinSelectOption[];
+  pathPreview?: string;
   currentTranslation: {
     locale: SupportedLocale;
     summary: string;
@@ -50,6 +59,10 @@ const emit = defineEmits<{
 
 const { t } = useAdminI18n();
 const { uploadAvatar, avatarLabels } = useAvatarUpload();
+
+const reservedPageConflict = computed(
+  () => type.value === "page" && isReservedPageSlug(slug.value),
+);
 
 const categoryTree = ref<CategoryDTO[]>([]);
 
@@ -103,24 +116,56 @@ function handleCategoryChange(val: string | number | null) {
 <template>
   <RinDialog v-model:open="open" :title="t('adminEditor.entrySettings')" size="lg">
     <RinColumn :gap="4">
-      <RinGrid :cols="2" :gap="4">
-        <RinInput
-          id="e-slug"
-          v-model="slug"
-          :label="t('adminEditor.slug')"
-          :placeholder="t('adminEditor.slugPlaceholder')"
+      <RinRow align="center" justify="between" :gap="3" wrap>
+        <span class="rin-field-label">{{ t("adminEditor.typeLabel") }}</span>
+        <RinSegmented
+          role="group"
+          :aria-label="t('adminEditor.typeLabel')"
+          :model-value="type"
+          :options="props.typeOptions"
+          @update:model-value="type = $event as EntryType"
         />
-        <RinSelect
-          id="e-status"
-          :model-value="status"
-          :label="t('common.status')"
-          :options="props.statusOptions"
-          @update:model-value="status = $event as EntryStatus"
-        />
-      </RinGrid>
+      </RinRow>
+
+      <RinColumn :gap="2">
+        <RinGrid :cols="2" :gap="4">
+          <RinInput
+            id="e-slug"
+            v-model="slug"
+            :label="type === 'page' ? t('adminEditor.pageAlias') : t('adminEditor.slug')"
+            :placeholder="
+              type === 'page'
+                ? t('adminEditor.pageAliasPlaceholder')
+                : t('adminEditor.slugPlaceholder')
+            "
+          />
+          <RinSelect
+            id="e-status"
+            :model-value="status"
+            :label="t('common.status')"
+            :options="props.statusOptions"
+            @update:model-value="status = $event as EntryStatus"
+          />
+        </RinGrid>
+
+        <p v-if="props.pathPreview" class="rin-text entry-path-preview" data-size="xs" data-tone="muted">
+          {{ t("adminEditor.entryPathPreview", { path: props.pathPreview }) }}
+        </p>
+        <p
+          v-if="reservedPageConflict"
+          class="rin-text entry-path-preview entry-path-warning"
+          data-size="xs"
+        >
+          {{
+            t("adminEditor.pageReservedSlugWarning", {
+              path: `/${slug.trim().toLowerCase()}`,
+            })
+          }}
+        </p>
+      </RinColumn>
 
       <RinSelect
-        v-if="isModuleEnabled('categories')"
+        v-if="type === 'post' && isModuleEnabled('categories')"
         id="e-category"
         :model-value="categoryId !== null ? String(categoryId) : ''"
         :label="t('adminEditor.category')"
@@ -129,7 +174,7 @@ function handleCategoryChange(val: string | number | null) {
       />
 
       <EntryTagPicker
-        v-if="isModuleEnabled('tags')"
+        v-if="type === 'post' && isModuleEnabled('tags')"
         id="e-tags"
         v-model="tagsText"
         :label="t('adminEditor.tags')"
@@ -194,7 +239,12 @@ function handleCategoryChange(val: string | number | null) {
       </template>
 
       <RinRow :gap="5" align="center" wrap>
-        <RinCheckbox id="e-pinned" v-model="pinned" :label="t('adminEditor.pinned')" />
+        <RinCheckbox
+          v-if="type === 'post'"
+          id="e-pinned"
+          v-model="pinned"
+          :label="t('adminEditor.pinned')"
+        />
         <RinCheckbox id="e-listed" v-model="listed" :label="t('adminEditor.listed')" />
       </RinRow>
 
@@ -280,5 +330,14 @@ function handleCategoryChange(val: string | number | null) {
 
 .entry-password-clear-note {
   margin: 0;
+}
+
+.entry-path-preview {
+  margin: 0;
+  font-family: var(--rin-font-mono);
+}
+
+.entry-path-warning {
+  color: color-mix(in srgb, var(--rin-warning) 72%, var(--rin-text));
 }
 </style>
