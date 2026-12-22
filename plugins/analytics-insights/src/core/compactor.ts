@@ -41,7 +41,17 @@ import {
   RETENTION_RAW_SEC,
   TIER,
 } from "./constants.ts";
-import { appendRecentRingBuffer, drainSpooledAnalyticsEvents } from "./spool.ts";
+import {
+  decodeRecentRingJson,
+  mergeRecentRingEvents,
+  prepareReadRecentRingStatement,
+  prepareWriteRecentRingStatement,
+} from "./recent-ring.ts";
+import {
+  ANALYTICS_RECENT_KEY,
+  drainSpooledAnalyticsEvents,
+  readLegacyR2RecentRing,
+} from "./spool.ts";
 
 export { parseCompactionStateJson, readBucketStorageStats, readCompactionState };
 
@@ -95,6 +105,10 @@ async function runCompactionInner(
   const mirrorBucket = env ? resolveMirrorBucket(env)?.bucket : undefined;
   let spooledKeys: string[] = [];
   let spooledEvents: Awaited<ReturnType<typeof drainSpooledAnalyticsEvents>>["events"] = [];
+  let recentRingMigrated = Boolean(state.recentRingMigrated);
+  let legacyRingExisted = false;
+  let legacyRingReadFailed = false;
+  let legacyRingEvents: typeof spooledEvents = [];
   if (mirrorBucket) {
     try {
       const drained = await drainSpooledAnalyticsEvents(mirrorBucket);
@@ -102,6 +116,16 @@ async function runCompactionInner(
       spooledEvents = drained.events;
     } catch (err) {
       console.warn("[analytics-insights] Failed draining R2 analytics spool:", err);
+    }
+    if (!recentRingMigrated) {
+      try {
+        const legacyRing = await readLegacyR2RecentRing(mirrorBucket);
+        legacyRingExisted = legacyRing.existed;
+        legacyRingEvents = legacyRing.events;
+      } catch (err) {
+        legacyRingReadFailed = true;
+        console.warn("[analytics-insights] Failed reading legacy R2 recent ring buffer:", err);
+      }
     }
   }
 
@@ -134,7 +158,11 @@ async function runCompactionInner(
     );
   }
 
-  const [old5mRes, old1hRes, exp1dRes] = await db.batch([
+  const incomingRingEvents =
+    legacyRingEvents.length > 0 ? [...spooledEvents, ...legacyRingEvents] : spooledEvents;
+  const needRingWrite = incomingRingEvents.length > 0;
+
+  const readBatchResults = await db.batch([
     db
       .prepare(
         "SELECT tier, bucket_ts, visits, comments, payload FROM analytics_rollups WHERE tier = ? AND bucket_ts < ?",
@@ -148,7 +176,14 @@ async function runCompactionInner(
     db
       .prepare("SELECT COUNT(*) AS cnt FROM analytics_rollups WHERE tier = ? AND bucket_ts < ?")
       .bind(TIER.DAILY_1D, cutoff1d),
+    ...(needRingWrite ? [prepareReadRecentRingStatement(db)] : []),
   ]);
+  const [old5mRes, old1hRes, exp1dRes, ringRes] = readBatchResults;
+  const existingRingEvents = needRingWrite
+    ? decodeRecentRingJson(
+        (ringRes?.results?.[0] as { value_json?: string } | undefined)?.value_json,
+      )
+    : [];
   const old5mRows = (old5mRes?.results ?? []) as RollupRow[];
   const old1hRows = (old1hRes?.results ?? []) as RollupRow[];
   const prunedExpired =
@@ -197,12 +232,22 @@ async function runCompactionInner(
   const rolled1hTo1d = old1hRows.length;
   const totalPruned = prunedExpired + foldedTailRows;
   const nowIso = new Date(nowMs).toISOString();
+  const ringWriteStmt = needRingWrite
+    ? prepareWriteRecentRingStatement(
+        db,
+        mergeRecentRingEvents(incomingRingEvents, existingRingEvents, {
+          dedupe: legacyRingEvents.length > 0,
+        }),
+        nowIso,
+      )
+    : null;
   const interimState: AnalyticsCompactionState = {
     ...state,
     lastCompactedAt: nowIso,
     lastPrunedRows: totalPruned,
     compactedUpToId: nextCompactedUpToId,
     legacyMigrated,
+    recentRingMigrated,
   };
 
   await db.batch([
@@ -217,6 +262,7 @@ async function runCompactionInner(
       .prepare("DELETE FROM analytics_rollups WHERE tier = ? AND bucket_ts < ?")
       .bind(TIER.DAILY_1D, cutoff1d),
     ...deleteStmts,
+    ...(ringWriteStmt ? [ringWriteStmt] : []),
     prepareWriteCompactionStateStatement(db, interimState, nowIso),
   ]);
 
@@ -241,14 +287,21 @@ async function runCompactionInner(
   }
 
   if (mirrorBucket && spooledKeys.length > 0) {
-    if (spooledEvents.length > 0) {
-      await appendRecentRingBuffer(mirrorBucket, spooledEvents).catch((err) => {
-        console.warn("[analytics-insights] Failed updating R2 recent ring buffer:", err);
-      });
-    }
     await mirrorBucket.delete(spooledKeys).catch((err) => {
       console.warn("[analytics-insights] Failed deleting drained R2 spool objects:", err);
     });
+  }
+  if (mirrorBucket && !recentRingMigrated && !legacyRingReadFailed) {
+    if (legacyRingExisted) {
+      try {
+        await mirrorBucket.delete(ANALYTICS_RECENT_KEY);
+        recentRingMigrated = true;
+      } catch (err) {
+        console.warn("[analytics-insights] Failed deleting legacy R2 recent ring buffer:", err);
+      }
+    } else {
+      recentRingMigrated = true;
+    }
   }
 
   const storage = await readBucketStorageStats(db);
@@ -257,6 +310,7 @@ async function runCompactionInner(
     lastPrunedRows: totalPruned + prunedOverflowRows,
     compactedUpToId: nextCompactedUpToId,
     legacyMigrated,
+    recentRingMigrated,
     tierCounts: storage.tiers,
     storageBytes: storage.estimatedBytes,
     dictEntries: storage.dictEntries,

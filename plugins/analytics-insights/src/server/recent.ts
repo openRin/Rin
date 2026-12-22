@@ -6,8 +6,9 @@ import type { RinEnv } from "@openrin/server";
 import { resolveMirrorBucket } from "@openrin/server/bindings";
 import { isMissingTableError } from "../core/compactor-stats.ts";
 import { METRIC } from "../core/constants.ts";
+import { decodeRecentRingJson, prepareReadRecentRingStatement } from "../core/recent-ring.ts";
 import { normalizeRefererKey, sanitizeRefererUrl } from "../core/referer.ts";
-import { readRecentSpooledAndRingEvents } from "../core/spool.ts";
+import { readUncompactedSpooledEvents, type SpooledAnalyticsEvent } from "../core/spool.ts";
 import { extractSlugFromPath, resolvePageTitles } from "./query-chart.ts";
 
 interface RecentEventRow {
@@ -64,56 +65,76 @@ export async function queryRecentAnalyticsEvents(
     `SELECT id, ts, metric, path, region, ip, referer FROM analytics_events ${whereSql} ` +
     "ORDER BY id DESC LIMIT ?";
 
+  const includeRing = !(params.beforeId !== undefined && params.beforeId > 0);
   let rawRows: RecentEventRow[] = [];
   let totalBuffered = 0;
+  let d1RingEvents: SpooledAnalyticsEvent[] = [];
 
   try {
-    const [listRes, countRes] = await db.batch([
+    const batchResults = await db.batch([
       db.prepare(listSql).bind(...binds, limit + 1),
       db.prepare("SELECT COUNT(*) AS total FROM analytics_events"),
+      ...(includeRing ? [prepareReadRecentRingStatement(db)] : []),
     ]);
-    rawRows = (listRes?.results ?? []) as RecentEventRow[];
-    totalBuffered = Number((countRes?.results?.[0] as { total?: number } | undefined)?.total ?? 0);
+    rawRows = (batchResults[0]?.results ?? []) as RecentEventRow[];
+    totalBuffered = Number(
+      (batchResults[1]?.results?.[0] as { total?: number } | undefined)?.total ?? 0,
+    );
+    if (includeRing) {
+      d1RingEvents = decodeRecentRingJson(
+        (batchResults[2]?.results?.[0] as { value_json?: string } | undefined)?.value_json,
+      );
+    }
   } catch (error) {
     if (!isMissingTableError(error)) {
       throw error;
     }
   }
 
-  // Merge uncompacted R2 spool + recent ring buffer events on initial page load (beforeId unset).
-  let r2Rows: RecentEventRow[] = [];
+  // Merge uncompacted R2 spool + compact D1 ring buffer events on initial page load (beforeId unset).
+  let spooledEvents: SpooledAnalyticsEvent[] = [];
   const mirrorBucket = params.env ? resolveMirrorBucket(params.env)?.bucket : undefined;
-  if (mirrorBucket && !(params.beforeId !== undefined && params.beforeId > 0)) {
+  if (mirrorBucket && includeRing) {
     try {
-      const r2Events = await readRecentSpooledAndRingEvents(mirrorBucket);
-      const searchLower = trimmedSearch.toLowerCase();
-      const filtered = r2Events.filter((ev) => {
-        if (params.metric === "visit" && ev.metric !== METRIC.VISIT) return false;
-        if (params.metric === "comment" && ev.metric !== METRIC.COMMENT) return false;
-        if (searchLower) {
-          const hay = `${ev.path}\n${ev.referer}\n${ev.ip}\n${ev.region}`.toLowerCase();
-          if (!hay.includes(searchLower)) return false;
-        }
-        return true;
-      });
-      totalBuffered += r2Events.length;
-      r2Rows = filtered.map((ev, idx) => ({
-        id: -(idx + 1),
-        ts: ev.ts,
-        metric: ev.metric,
-        path: ev.path,
-        region: ev.region,
-        ip: ev.ip,
-        referer: ev.referer,
-      }));
+      spooledEvents = await readUncompactedSpooledEvents(mirrorBucket, 20);
     } catch (err) {
-      console.warn("[analytics-insights] Failed reading R2 recent analytics events:", err);
+      console.warn("[analytics-insights] Failed reading R2 uncompacted spool events:", err);
     }
   }
 
+  let ringRows: RecentEventRow[] = [];
+  if (includeRing && (spooledEvents.length > 0 || d1RingEvents.length > 0)) {
+    const mergedEvents =
+      spooledEvents.length > 0 && d1RingEvents.length > 0
+        ? [...spooledEvents, ...d1RingEvents].sort((a, b) => b.ts - a.ts)
+        : spooledEvents.length > 0
+          ? [...spooledEvents].sort((a, b) => b.ts - a.ts)
+          : d1RingEvents;
+    const searchLower = trimmedSearch.toLowerCase();
+    const filtered = mergedEvents.filter((ev) => {
+      if (params.metric === "visit" && ev.metric !== METRIC.VISIT) return false;
+      if (params.metric === "comment" && ev.metric !== METRIC.COMMENT) return false;
+      if (searchLower) {
+        const hay = `${ev.path}\n${ev.referer}\n${ev.ip}\n${ev.region}`.toLowerCase();
+        if (!hay.includes(searchLower)) return false;
+      }
+      return true;
+    });
+    totalBuffered += mergedEvents.length;
+    ringRows = filtered.map((ev, idx) => ({
+      id: -(idx + 1),
+      ts: ev.ts,
+      metric: ev.metric,
+      path: ev.path,
+      region: ev.region,
+      ip: ev.ip,
+      referer: ev.referer,
+    }));
+  }
+
   const combinedRows =
-    r2Rows.length > 0
-      ? [...r2Rows, ...rawRows].sort((a, b) => b.ts - a.ts || b.id - a.id)
+    ringRows.length > 0
+      ? [...ringRows, ...rawRows].sort((a, b) => b.ts - a.ts || b.id - a.id)
       : rawRows;
   const hasMore = combinedRows.length > limit;
   const pageRows = hasMore ? combinedRows.slice(0, limit) : combinedRows;
