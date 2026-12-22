@@ -44,7 +44,8 @@
     "@openrin/admin-ui": "1.2.2",
     "@openrin/blog-core": "workspace:*",
     "@openrin/core": "1.2.2",
-    "@openrin/db": "1.2.2"
+    "@openrin/db": "1.2.2",
+    "@openrin/markdown": "1.2.2"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "latest",

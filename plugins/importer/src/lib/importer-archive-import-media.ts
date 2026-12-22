@@ -1,5 +1,6 @@
 import type { ImportResultDTO } from "@openrin/blog-core/contracts";
 import { prepInsert, type RinDatabase } from "@openrin/db";
+import { sanitizeSvg } from "@openrin/markdown/edge";
 import type { ServerEnv } from "@openrin/server";
 import { resolveImageMimeAndExt } from "@openrin/server/image-mime";
 import { DEFAULT_STORAGE_S3, type StoredStorageConfig } from "@openrin/server/settings-store";
@@ -102,17 +103,32 @@ export async function uploadArchiveImages(params: {
             sampleImg.mimeType,
             sampleImg.path,
           );
+          let uploadBytes = bytes;
+          if (mimeType === "image/svg+xml" || ext === "svg") {
+            const rawSvg = new TextDecoder().decode(bytes);
+            const sanitizedSvg = sanitizeSvg(rawSvg).trim();
+            if (!sanitizedSvg || !/<svg\b/i.test(sanitizedSvg)) {
+              throw new Error("Invalid SVG content");
+            }
+            uploadBytes = new TextEncoder().encode(sanitizedSvg);
+          }
           const key = joinStorageKey(
             s3Cfg?.s3Folder ?? "",
             `uploads/${yyyy}/${mm}/${crypto.randomUUID()}.${ext}`,
           );
-          const { url: newUrl, backend } = await putStorageObject(env, s3Cfg, key, bytes, mimeType);
+          const { url: newUrl, backend } = await putStorageObject(
+            env,
+            s3Cfg,
+            key,
+            uploadBytes,
+            mimeType,
+          );
           mediaInsertStmts.push(
             prepInsert(db, "media_assets", {
               key,
               url: newUrl,
               mime_type: mimeType,
-              size_bytes: bytes.byteLength,
+              size_bytes: uploadBytes.byteLength,
               storage_backend: backend,
               uploader_id: userId,
               created_at: new Date().toISOString(),
