@@ -13,6 +13,7 @@ export const CONCURRENCY = 4;
 export const MIRROR_DEBOUNCE_FULL_SECONDS = 20;
 export const MIRROR_DEBOUNCE_TAIL_SECONDS = 20;
 export const MIRROR_DEBOUNCE_PLUGIN_SECONDS = 15;
+export const MIRROR_DEBOUNCE_DEPS_SECONDS = 5;
 export const PUBLISHED_SQL =
   "status = 'published' AND (published_at IS NULL OR published_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))";
 

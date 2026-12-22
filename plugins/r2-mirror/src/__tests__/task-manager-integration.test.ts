@@ -153,6 +153,56 @@ describe("r2-mirror unified task manager integration", () => {
     });
 
     expect(sent.length).toBeGreaterThanOrEqual(2);
+    const depsJob = await findActiveJobByDedupeKey(db, "mirror:deps");
+    expect(depsJob).not.toBeNull();
+    expect(depsJob!.status).toBe("scheduled");
+    expect(depsJob!.generation).toBe(2);
+    expect(depsJob!.meta?.paths).toEqual([
+      "/post/alpha",
+      "/zh-cn/post/alpha",
+      "/post/beta",
+      "/zh-cn/post/beta",
+    ]);
+    const depsRows = sqlite
+      .prepare("SELECT COUNT(*) AS cnt FROM background_jobs WHERE dedupe_key = 'mirror:deps'")
+      .get() as { cnt: number };
+    expect(depsRows.cnt).toBe(1);
+
+    // Enqueueing mirror:full cancels pending scheduled mirror:deps
+    await handleMirrorAfterApiMutation({
+      request: new Request("https://blog.example.com/api/v1/admin/theme", { method: "PATCH" }),
+      env,
+      pathname: "/api/v1/admin/theme",
+      method: "PATCH",
+      origin: "https://blog.example.com",
+      mutatedTags: ["site:theme"],
+      affectedPaths: [],
+      overflow: true,
+      structuralTables: [],
+      parsedBody: null,
+      response: new Response("{}", { status: 200 }),
+    });
+    const cancelledDeps = await getJobById(db, depsJob!.id);
+    expect(cancelledDeps?.status).toBe("cancelled");
+
+    // While mirror:full is scheduled, rapid API deps mutations do not spawn a redundant mirror:deps job
+    const sentBeforeSuppressed = sent.length;
+    await handleMirrorAfterApiMutation({
+      request: new Request("https://blog.example.com/api/v1/admin/entries/1", { method: "PUT" }),
+      env,
+      pathname: "/api/v1/admin/entries/1",
+      method: "PUT",
+      origin: "https://blog.example.com",
+      mutatedTags: ["entry:1"],
+      affectedPaths: ["/post/alpha"],
+      overflow: false,
+      structuralTables: [],
+      parsedBody: null,
+      response: new Response("{}", { status: 200 }),
+    });
+    expect(sent.length).toBe(sentBeforeSuppressed);
+    expect(await findActiveJobByDedupeKey(db, "mirror:deps")).toBeNull();
+
     const hotPlan = await prepareMirrorPlan(env, {
       scope: "deps",
       paths: ["/post/alpha", "/zh-cn/post/alpha"],
