@@ -5,6 +5,7 @@ import {
   buildEntryPath,
   DEFAULT_POST_PERMALINK_FORMAT,
   getPostPermalinkFormatFromSite,
+  isReservedPageSlug,
   matchEntryPermalinkPath,
   normalizePostPermalinkFormat,
   POST_PERMALINK_FORMATS,
@@ -118,5 +119,14 @@ describe("post permalink presets (#649)", () => {
     expect(matchEntryPermalinkPath("/1899/04/hello")).toBeNull();
     expect(matchEntryPermalinkPath("/post/%E0%A4%A")).toBeNull();
     expect(matchEntryPermalinkPath("/a/b")).toBeNull();
+  });
+
+  test("isReservedPageSlug flags reserved root segments case-insensitively", () => {
+    expect(isReservedPageSlug("admin")).toBe(true);
+    expect(isReservedPageSlug(" API ")).toBe(true);
+    expect(isReservedPageSlug("sitemap.xml")).toBe(true);
+    expect(isReservedPageSlug("about")).toBe(false);
+    expect(isReservedPageSlug("wordpress-js-zhuanyi")).toBe(false);
+    expect(isReservedPageSlug("")).toBe(false);
   });
 });

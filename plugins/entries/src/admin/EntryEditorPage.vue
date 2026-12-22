@@ -2,8 +2,9 @@
 import { mutateJson, useTopbarPublicLink } from "@openrin/admin-runtime";
 import { AdminSkeleton, PluginSlot } from "@openrin/admin-ui";
 import { AiTranslateDialog, type EmbedPreviewFetcher, MarkdownEditor } from "@openrin/blog-admin";
+import type { EntryType } from "@openrin/blog-core/contracts";
 import { LOCALE_LABELS } from "@openrin/contracts";
-import { RinButton, RinColumn, RinDropdownMenu, RinInput, RinRow } from "@openrin/ui";
+import { RinButton, RinColumn, RinDropdownMenu, RinInput, RinRow, RinSegmented } from "@openrin/ui";
 import { Languages, Save, SlidersHorizontal } from "lucide-vue-next";
 import { defineAsyncComponent } from "vue";
 import EntryLocaleTabs from "./EntryLocaleTabs.vue";
@@ -22,6 +23,7 @@ const {
   enabledLocales,
   activeLocale,
   slug,
+  type,
   status,
   pinned,
   listed,
@@ -44,7 +46,9 @@ const {
   canTranslate,
   existingTranslateTargets,
   articleImages,
+  typeOptions,
   statusOptions,
+  entryPathPreview,
   statusBadgeLabel,
   visibilityBadgeLabel,
   publicEntryHref,
@@ -77,14 +81,23 @@ useTopbarPublicLink(() =>
     <AdminSkeleton v-if="loading" variant="editor" />
     <RinColumn v-else :gap="5">
       <RinRow :gap="3" align="center" justify="between" wrap>
-        <EntryLocaleTabs
-          :translations="translations"
-          :unused-locales="unusedLocales"
-          :active-locale="activeLocale"
-          @select="activeLocale = $event"
-          @add="addTranslation($event)"
-          @reorder="reorderTranslations"
-        />
+        <RinRow :gap="2" align="center" wrap>
+          <EntryLocaleTabs
+            :translations="translations"
+            :unused-locales="unusedLocales"
+            :active-locale="activeLocale"
+            @select="activeLocale = $event"
+            @add="addTranslation($event)"
+            @reorder="reorderTranslations"
+          />
+          <RinSegmented
+            role="group"
+            :aria-label="t('adminEditor.typeLabel')"
+            :model-value="type"
+            :options="typeOptions"
+            @update:model-value="type = $event as EntryType"
+          />
+        </RinRow>
 
         <RinRow :gap="2" align="center" wrap>
           <EntryStatusChips
@@ -178,6 +191,7 @@ useTopbarPublicLink(() =>
         v-if="settingsDialogOpen"
         v-model:open="settingsDialogOpen"
         v-model:slug="slug"
+        v-model:type="type"
         v-model:tags-text="tagsText"
         v-model:category-id="categoryId"
         v-model:status="status"
@@ -188,7 +202,9 @@ useTopbarPublicLink(() =>
         v-model:clear-password="clearPassword"
         v-model:password-hint="passwordHint"
         :has-password="hasPassword"
+        :type-options="typeOptions"
         :status-options="statusOptions"
+        :path-preview="entryPathPreview"
         :current-translation="currentTranslation ?? null"
         @extract-cover="openArticleImagePicker"
       />

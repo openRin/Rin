@@ -1,6 +1,7 @@
 import { coreApi, isModuleEnabled, toastApiError, useAdminI18n } from "@openrin/admin-runtime";
 import { useMultilingualDrafts } from "@openrin/blog-admin";
 import {
+  buildEntryPath,
   DEFAULT_POST_PERMALINK_FORMAT,
   type EntryStatus,
   type EntryType,
@@ -77,11 +78,31 @@ export function useEntryEditor() {
   const existingTranslateTargets = computed(() => buildExistingTranslateTargets(translations));
   const articleImages = computed(() => extractAllArticleImages(translations, activeLocale.value));
 
+  const typeOptions = computed<RinSelectOption[]>(() => [
+    { value: "post", label: t("adminEditor.typePost") },
+    { value: "page", label: t("adminEditor.typePage") },
+  ]);
   const statusOptions = computed<RinSelectOption[]>(() => [
     { value: "draft", label: t("adminEntries.statusDraft") },
     { value: "published", label: t("adminEntries.statusPublished") },
     { value: "archived", label: t("adminEntries.statusArchived") },
   ]);
+  const entryPathPreview = computed(() => {
+    const cleanSlug = slug.value.trim();
+    if (type.value === "page") {
+      return `/${cleanSlug || String(entryId.value ?? "about")}`;
+    }
+    return buildEntryPath(
+      {
+        id: entryId.value ?? undefined,
+        slug: cleanSlug || String(entryId.value ?? "slug"),
+        type: "post",
+        publishedAt: publishedAt.value,
+        updatedAt: updatedAt.value,
+      },
+      permalinkFormat.value,
+    );
+  });
   const statusBadgeLabel = computed(() => t(getStatusLabelKey(status.value)));
   const visibilityBadgeLabel = computed(() => t(getVisibilityLabelKey(status.value, listed.value)));
   const publicEntryHref = computed(() =>
@@ -136,7 +157,7 @@ export function useEntryEditor() {
         );
       } else {
         slug.value = "";
-        type.value = "post";
+        type.value = route.query.type === "page" ? "page" : "post";
         status.value = "draft";
         pinned.value = false;
         listed.value = true;
@@ -246,6 +267,7 @@ export function useEntryEditor() {
     enabledLocales,
     activeLocale,
     slug,
+    type,
     status,
     pinned,
     listed,
@@ -268,7 +290,9 @@ export function useEntryEditor() {
     canTranslate,
     existingTranslateTargets,
     articleImages,
+    typeOptions,
     statusOptions,
+    entryPathPreview,
     statusBadgeLabel,
     visibilityBadgeLabel,
     publicEntryHref,

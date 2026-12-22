@@ -6,10 +6,10 @@ import {
   AdminPagination,
 } from "@openrin/admin-ui";
 import { useAdminPaginatedList } from "@openrin/blog-admin";
-import type { AdminEntryListItemDTO } from "@openrin/blog-core/contracts";
-import { RinButton, RinColumn, RinRow } from "@openrin/ui";
+import type { AdminEntryListItemDTO, EntryType } from "@openrin/blog-core/contracts";
+import { RinButton, RinColumn, RinRow, RinSegmented } from "@openrin/ui";
 import { Archive, FilePlus2, Languages, Send, Trash2 } from "lucide-vue-next";
-import { defineAsyncComponent, onMounted } from "vue";
+import { computed, defineAsyncComponent, onMounted, ref, watch } from "vue";
 import { entriesApi } from "./api.ts";
 import BatchTranslateBanner from "./BatchTranslateBanner.vue";
 import EntryListRow from "./EntryListRow.vue";
@@ -19,6 +19,16 @@ import { useEntriesBatchActions } from "./use-entries-batch-actions.ts";
 const BatchTranslateDialog = defineAsyncComponent(() => import("./BatchTranslateDialog.vue"));
 
 const ENTRIES_PAGE_SIZE = 20;
+
+const typeFilter = ref<"all" | EntryType>("all");
+const activeType = computed<EntryType | undefined>(() =>
+  typeFilter.value === "all" ? undefined : typeFilter.value,
+);
+const typeFilterOptions = computed(() => [
+  { value: "all", label: t("adminEntries.filterAll") },
+  { value: "post", label: t("adminEntries.filterPosts") },
+  { value: "page", label: t("adminEntries.filterPages") },
+]);
 
 let clearSelection: () => void = () => {};
 const {
@@ -33,8 +43,9 @@ const {
   handleAfterShrink: handleAfterDelete,
 } = useAdminPaginatedList<AdminEntryListItemDTO>({
   pageSize: ENTRIES_PAGE_SIZE,
-  peek: (limit, offset) => entriesApi.peekAdminEntries(undefined, limit, offset),
-  fetch: (limit, offset, force) => entriesApi.listAdminEntries(undefined, force, limit, offset),
+  peek: (limit, offset) => entriesApi.peekAdminEntries(activeType.value, limit, offset),
+  fetch: (limit, offset, force) =>
+    entriesApi.listAdminEntries(activeType.value, force, limit, offset),
   errorMessage: () => t("adminEntries.loadFailed"),
   onPageChange: () => clearSelection(),
   hydrateOnPageChange: true,
@@ -71,6 +82,12 @@ const {
 });
 clearSelection = batch.clearSelection;
 
+watch(typeFilter, () => {
+  clearSelection();
+  if (page.value !== 1) void goToPage(1);
+  else void loadEntries(true);
+});
+
 onMounted(() => {
   void loadEntries();
   void loadTranslateMeta();
@@ -81,6 +98,13 @@ onMounted(() => {
   <RinColumn :gap="5" :class="{ 'admin-has-batch-bar': batch.hasSelection.value }">
     <RinRow :gap="3" align="center" justify="between" wrap>
       <RinRow :gap="2" align="center" wrap>
+        <RinSegmented
+          role="group"
+          :aria-label="t('adminEditor.typeLabel')"
+          :model-value="typeFilter"
+          :options="typeFilterOptions"
+          @update:model-value="typeFilter = $event as 'all' | EntryType"
+        />
         <AdminBatchControls
           :selecting="batch.selecting.value"
           :total="items.length"
@@ -113,13 +137,15 @@ onMounted(() => {
       </RinRow>
 
       <RouterLink
-        to="/entries/new"
+        :to="typeFilter === 'page' ? '/entries/new?type=page' : '/entries/new'"
         class="rin-button"
         data-variant="primary"
         data-size="sm"
       >
         <FilePlus2 :size="14" />
-        <span>{{ t("adminEntries.newPost") }}</span>
+        <span>{{
+          typeFilter === "page" ? t("adminEntries.newPage") : t("adminEntries.newPost")
+        }}</span>
       </RouterLink>
     </RinRow>
 
@@ -138,7 +164,9 @@ onMounted(() => {
       :loading="loading"
       :has-loaded="hasLoaded"
       :empty="items.length === 0"
-      :empty-title="t('adminEntries.emptyPosts')"
+      :empty-title="
+        typeFilter === 'page' ? t('adminEntries.emptyPages') : t('adminEntries.emptyPosts')
+      "
       layout="list-card"
     >
       <EntryListRow

@@ -37,6 +37,11 @@ const RESERVED_ROOT_SEGMENTS = new Set([
 const VALID_YEAR_RE = /^(?:19[7-9]\d|2\d{3})$/;
 const VALID_MONTH_RE = /^(?:0[1-9]|1[0-2])$/;
 
+export function isReservedPageSlug(slug: string): boolean {
+  const clean = slug.trim().toLowerCase();
+  return Boolean(clean) && RESERVED_ROOT_SEGMENTS.has(clean);
+}
+
 export function normalizePostPermalinkFormat(raw: unknown): PostPermalinkFormat {
   if (typeof raw === "string") {
     const trimmed = raw.trim();
