@@ -1,5 +1,3 @@
-import { mutateJson } from "@openrin/admin-runtime";
-
 export interface EmbedPreviewRef {
   readonly type: string;
   readonly key: string;
@@ -19,6 +17,7 @@ export type EmbedPreviewFetcher = (payload: {
 export interface UseEmbedPreviewOptions {
   fetcher?: EmbedPreviewFetcher;
   missingLabel?: () => string;
+  errorLabel?: () => string;
   debounceMs?: number;
   loadStylesheets?: (urls: readonly string[]) => Promise<void>;
 }
@@ -116,6 +115,206 @@ export async function ensureEmbedStylesheets(urls: readonly string[]): Promise<v
   }
 }
 
+const DROP_CONTENT_TAGS = new Set([
+  "script",
+  "style",
+  "iframe",
+  "object",
+  "embed",
+  "svg",
+  "math",
+  "template",
+  "noscript",
+  "form",
+  "input",
+  "button",
+  "textarea",
+  "select",
+  "option",
+  "link",
+  "meta",
+  "base",
+]);
+
+const ALLOWED_EMBED_TAGS = new Set([
+  "div",
+  "span",
+  "p",
+  "a",
+  "img",
+  "picture",
+  "source",
+  "figure",
+  "figcaption",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "ul",
+  "ol",
+  "li",
+  "dl",
+  "dt",
+  "dd",
+  "table",
+  "thead",
+  "tbody",
+  "tfoot",
+  "tr",
+  "th",
+  "td",
+  "blockquote",
+  "pre",
+  "code",
+  "strong",
+  "em",
+  "b",
+  "i",
+  "u",
+  "s",
+  "small",
+  "sub",
+  "sup",
+  "mark",
+  "time",
+  "br",
+  "hr",
+  "article",
+  "section",
+  "header",
+  "footer",
+  "nav",
+  "aside",
+  "main",
+  "details",
+  "summary",
+]);
+
+const ALLOWED_EMBED_ATTRS = new Set([
+  "class",
+  "id",
+  "title",
+  "alt",
+  "lang",
+  "dir",
+  "role",
+  "href",
+  "src",
+  "srcset",
+  "sizes",
+  "width",
+  "height",
+  "loading",
+  "decoding",
+  "target",
+  "rel",
+  "datetime",
+  "colspan",
+  "rowspan",
+  "scope",
+  "open",
+]);
+
+const URL_ATTRS = new Set(["href", "src"]);
+
+function isSafeEmbedUrl(rawUrl: string): boolean {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith("//")) return false;
+  if (trimmed.startsWith("/") || trimmed.startsWith("#")) return true;
+  const lower = trimmed.toLowerCase();
+  if (lower.startsWith("http://") || lower.startsWith("https://")) {
+    return true;
+  }
+  return false;
+}
+
+function isSafeSrcset(rawSrcset: string): boolean {
+  const candidates = rawSrcset.split(",");
+  if (candidates.length === 0) return false;
+  for (const part of candidates) {
+    const trimmed = part.trim();
+    if (!trimmed) return false;
+    const urlToken = trimmed.split(/\s+/)[0] ?? "";
+    if (!isSafeEmbedUrl(urlToken)) return false;
+  }
+  return true;
+}
+
+function isAllowedEmbedAttr(name: string): boolean {
+  if (name === "style" || name === "srcdoc" || name === "formaction" || name === "xlink:href") {
+    return false;
+  }
+  if (name.startsWith("on")) return false;
+  if (name.startsWith("aria-")) return true;
+  if (name.startsWith("data-")) return !name.startsWith("data-on");
+  return ALLOWED_EMBED_ATTRS.has(name);
+}
+
+interface SanitizableNodeLike {
+  readonly nodeType: number;
+  readonly tagName?: string;
+  readonly attributes?: ArrayLike<{ readonly name: string; readonly value: string }>;
+  readonly childNodes?: ArrayLike<SanitizableNodeLike>;
+  readonly firstChild?: SanitizableNodeLike | null;
+  readonly parentNode?: {
+    insertBefore(newNode: unknown, refNode: unknown): unknown;
+  } | null;
+  removeAttribute?(name: string): void;
+  remove?(): void;
+}
+
+function unwrapElement(el: SanitizableNodeLike): void {
+  const parent = el.parentNode;
+  if (!parent) {
+    el.remove?.();
+    return;
+  }
+  while (el.firstChild) {
+    parent.insertBefore(el.firstChild, el);
+  }
+  el.remove?.();
+}
+
+export function sanitizeEmbedFragment(root: SanitizableNodeLike | ParentNode): void {
+  const childNodes = Array.from(
+    (root as SanitizableNodeLike).childNodes ?? [],
+  ) as SanitizableNodeLike[];
+  for (const node of childNodes) {
+    if (node.nodeType !== 1 || !node.tagName) continue;
+    const tag = node.tagName.toLowerCase();
+
+    if (DROP_CONTENT_TAGS.has(tag)) {
+      node.remove?.();
+      continue;
+    }
+
+    sanitizeEmbedFragment(node);
+
+    if (!ALLOWED_EMBED_TAGS.has(tag)) {
+      unwrapElement(node);
+      continue;
+    }
+
+    for (const attr of Array.from(node.attributes ?? [])) {
+      const name = attr.name.toLowerCase();
+      if (!isAllowedEmbedAttr(name)) {
+        node.removeAttribute?.(attr.name);
+        continue;
+      }
+      if (URL_ATTRS.has(name) && !isSafeEmbedUrl(attr.value)) {
+        node.removeAttribute?.(attr.name);
+        continue;
+      }
+      if (name === "srcset" && !isSafeSrcset(attr.value)) {
+        node.removeAttribute?.(attr.name);
+      }
+    }
+  }
+}
+
 export function mountReadOnlyEmbed(
   el: HTMLElement,
   cacheKey: string,
@@ -123,6 +322,7 @@ export function mountReadOnlyEmbed(
   missingText: string,
 ): void {
   el.dataset.rinEmbedResolved = cacheKey;
+  delete el.dataset.rinEmbedError;
   if (html === null) {
     el.dataset.rinEmbedState = "missing";
     el.dataset.rinEmbedMissing = missingText;
@@ -132,9 +332,7 @@ export function mountReadOnlyEmbed(
 
   const tpl = document.createElement("template");
   tpl.innerHTML = html;
-  for (const script of Array.from(tpl.content.querySelectorAll("script"))) {
-    script.remove();
-  }
+  sanitizeEmbedFragment(tpl.content);
 
   const shell = document.createElement("div");
   shell.className = "rin-embed-preview-shell";
@@ -147,17 +345,10 @@ export function mountReadOnlyEmbed(
   el.replaceChildren(shell);
 }
 
-function defaultFetcher(payload: {
-  embeds: EmbedPreviewRef[];
-  locale: string;
-  entrySlug?: string;
-}): Promise<EmbedPreviewResponse> {
-  return mutateJson<EmbedPreviewResponse>("POST", "/api/v1/admin/entries/embeds/preview", payload);
-}
-
 export function useEmbedPreview(options: UseEmbedPreviewOptions = {}) {
-  const fetcher = options.fetcher ?? defaultFetcher;
+  const fetcher = options.fetcher;
   const getMissingLabel = options.missingLabel ?? (() => "Not found");
+  const getErrorLabel = options.errorLabel ?? (() => "Failed to load embed preview");
   const debounceMs = options.debounceMs ?? DEFAULT_DEBOUNCE_MS;
   const loadCss = options.loadStylesheets ?? ensureEmbedStylesheets;
 
@@ -179,7 +370,7 @@ export function useEmbedPreview(options: UseEmbedPreviewOptions = {}) {
       onLayoutChange?: () => void;
     },
   ): void {
-    if (!root) return;
+    if (!root || !fetcher) return;
     const nodes = Array.from(root.querySelectorAll<HTMLElement>(EMBED_SELECTOR));
     if (nodes.length === 0) {
       clearTimer();
@@ -268,8 +459,27 @@ export function useEmbedPreview(options: UseEmbedPreviewOptions = {}) {
             context.onLayoutChange?.();
           }
         })
-        .catch(() => {
-          // Leave placeholder visible on transient preview fetch failure so typing stays uninterrupted.
+        .catch((err) => {
+          if (requestSeq !== seq || isDetached(root)) return;
+          console.warn("[embed-preview] Failed to fetch embed previews:", err);
+          const errorText = getErrorLabel();
+          const requestedIds = new Set(refs.map((ref) => `${ref.type}:${ref.key}`));
+          let updatedAny = false;
+          for (const el of Array.from(root.querySelectorAll<HTMLElement>(EMBED_SELECTOR))) {
+            const type = el.dataset.rinEmbed?.trim() ?? "";
+            const key = el.dataset.rinEmbedKey?.trim() ?? "";
+            if (!type || !key) continue;
+            if (!requestedIds.has(`${type}:${key}`)) continue;
+            if (el.dataset.rinEmbedState !== "loading") continue;
+            delete el.dataset.rinEmbedResolved;
+            delete el.dataset.rinEmbedMissing;
+            el.dataset.rinEmbedState = "error";
+            el.dataset.rinEmbedError = errorText;
+            updatedAny = true;
+          }
+          if (updatedAny) {
+            context.onLayoutChange?.();
+          }
         });
     }, debounceMs);
   }

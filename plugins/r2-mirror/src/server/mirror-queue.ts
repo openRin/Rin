@@ -155,7 +155,21 @@ export async function processMirrorSyncMessages(
 
     if (!isFull && paths.length === 0) {
       if (liveTask.jobId) {
-        await finishMirrorTaskIfLive(env.DB, liveTask.jobId, liveTask.generation, "completed");
+        try {
+          await finishMirrorTaskIfLive(env.DB, liveTask.jobId, liveTask.generation, "completed");
+        } catch (err) {
+          if (isD1QuotaError(err)) {
+            console.error(
+              "[queue] Dropping empty-path mirror:sync completion due to D1 quota limit:",
+              err,
+            );
+            msg.ack();
+            continue;
+          }
+          console.error("[queue] Failed finishing empty-path mirror:sync task:", err);
+          msg.retry();
+          continue;
+        }
       }
       msg.ack();
       continue;

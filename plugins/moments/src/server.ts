@@ -23,7 +23,7 @@ export const momentsServerPlugin = defineServerPlugin({
   defaultEnabled: true,
   ownedTables: ["moments"],
   migrations: MOMENTS_MIGRATIONS,
-  inject: { required: ["router"], optional: ["queue", "mcp", "markdown"] },
+  inject: { required: ["router"], optional: ["queue", "mcp", "markdown", "cache"] },
   apply(ctx) {
     const router = ctx.require("router");
     let markdownService: MarkdownService | null = null;
@@ -116,6 +116,13 @@ export const momentsServerPlugin = defineServerPlugin({
     });
 
     registerMcpToolList(ctx, MOMENTS_MCP_TOOLS);
+
+    ctx.inject(["cache"], (cacheCtx) => {
+      const cache = cacheCtx.require("cache");
+      if (cache.registerTableProvenance) {
+        cacheCtx.onDispose(cache.registerTableProvenance({ table: "moments", structural: true }));
+      }
+    });
   },
 });
 

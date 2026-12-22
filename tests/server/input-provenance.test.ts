@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
@@ -9,7 +9,10 @@ import {
   recordReadForStatement,
   recordSettingDiffTags,
   recordWriteForStatement,
+  registerSettingProvenance,
+  registerTableProvenance,
   replacePageInputDeps,
+  resetProvenanceRegistry,
   traceJsonSettingRead,
   wrapD1ForReadTrace,
   wrapD1ForWriteTrace,
@@ -42,7 +45,73 @@ function setupDb() {
   return { sqlite, db: createSqliteD1Mock(sqlite) };
 }
 
+function registerBlogProvenanceRules() {
+  registerTableProvenance({
+    table: "entries",
+    entityIdColumns: ["entry_id", "id"],
+    entityTagPrefix: "entry",
+    slugLookupRowIdColumns: ["entry_id", "id"],
+    listTag: "entries:list",
+    structuralColumns: ["slug", "status", "type", "listed", "published_at", "locale"],
+    listVisibleColumns: [
+      "slug",
+      "status",
+      "type",
+      "listed",
+      "published_at",
+      "locale",
+      "title",
+      "summary",
+      "pinned",
+      "pinned_at",
+      "cover_image",
+      "cover_image_variants",
+      "category_id",
+      "password_hash",
+      "sort_order",
+    ],
+    structural: true,
+    structuralTag: "entries",
+  });
+  registerTableProvenance({
+    table: "entry_translations",
+    entityIdColumns: ["entry_id", "id"],
+    entityTagPrefix: "entry",
+    slugLookupRowIdColumns: ["entry_id", "id"],
+    listTag: "entries:list",
+    structuralColumns: ["slug", "status", "type", "listed", "published_at", "locale"],
+    listVisibleColumns: ["title", "summary"],
+    structural: true,
+    structuralTag: "entries",
+  });
+  registerTableProvenance({
+    table: "entry_embeds",
+    entityIdColumns: ["entry_id"],
+    entityTagPrefix: "entry",
+  });
+  registerTableProvenance({
+    table: "comments",
+    entityIdColumns: ["entry_id"],
+    entityTagPrefix: "comments:entry",
+    publicColumns: ["status", "content", "content_html", "author_name", "entry_id"],
+    insertRequireColumn: "status",
+    insertRequireValue: "approved",
+  });
+  registerTableProvenance({ table: "tags", structural: true });
+  registerTableProvenance({ table: "entry_tags", structural: true });
+  registerTableProvenance({ table: "categories", structural: true });
+  registerTableProvenance({ table: "moments", structural: true });
+  registerTableProvenance({ table: "friends", structural: true });
+  registerTableProvenance({ table: "entry_stats", ignore: true, privateFallback: true });
+  registerTableProvenance({ tablePrefix: "analytics_", ignore: true, privateFallback: true });
+  registerSettingProvenance({ key: "entries.config", structural: true });
+}
+
 describe("end-to-end static page input provenance & reverse index", () => {
+  beforeEach(() => {
+    resetProvenanceRegistry();
+    registerBlogProvenanceRules();
+  });
   test("notification channel edit matches zero rendered pages", async () => {
     const { db } = setupDb();
     await replacePageInputDeps(db, [

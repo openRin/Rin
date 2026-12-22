@@ -23,7 +23,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useEditorScrollSync } from "../lib/editor-scroll-sync.ts";
 import { adminMediaApi } from "../lib/media-api.ts";
 import { createPreviewDomPatcher } from "../lib/preview-dom-patcher.ts";
-import { useEmbedPreview } from "../lib/use-embed-preview.ts";
+import { type EmbedPreviewFetcher, useEmbedPreview } from "../lib/use-embed-preview.ts";
 import { useProsePreview } from "../lib/use-prose-preview.ts";
 import {
   handlePreviewImageError,
@@ -36,6 +36,7 @@ const props = defineProps<{
   entrySlug?: string;
   entryId?: number | null;
   locale?: string;
+  embedPreviewFetcher?: EmbedPreviewFetcher;
 }>();
 
 const emit = defineEmits<{
@@ -58,7 +59,9 @@ const { ensureMediaVariantsLoaded, mergeUploadedAsset, rewriteHtml } =
 const renderedPreviewHtml = computed(() => rewriteHtml(previewHtml.value));
 const patcher = createPreviewDomPatcher();
 const embedPreview = useEmbedPreview({
+  fetcher: props.embedPreviewFetcher,
   missingLabel: () => t("adminEditor.embedNotFound"),
+  errorLabel: () => t("adminEditor.embedLoadFailed"),
 });
 const scrollSync = useEditorScrollSync({
   textareaRef,

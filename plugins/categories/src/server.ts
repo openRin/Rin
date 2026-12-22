@@ -22,7 +22,7 @@ export const categoriesServerPlugin = defineServerPlugin({
   defaultEnabled: false,
   ownedTables: ["categories"],
   migrations: CATEGORIES_MIGRATIONS,
-  inject: ["db", "router"],
+  inject: { required: ["db", "router"], optional: ["cache"] },
   apply(ctx) {
     const dbSvc = ctx.require("db");
     const router = ctx.require("router");
@@ -37,6 +37,15 @@ export const categoriesServerPlugin = defineServerPlugin({
         import("./server/routes-admin.ts").then((m) => m.createAdminCategoriesRoutes()),
       ),
     );
+
+    ctx.inject(["cache"], (cacheCtx) => {
+      const cache = cacheCtx.require("cache");
+      if (cache.registerTableProvenance) {
+        cacheCtx.onDispose(
+          cache.registerTableProvenance({ table: "categories", structural: true }),
+        );
+      }
+    });
 
     ctx.on(
       "entry:write-batch",

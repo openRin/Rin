@@ -88,7 +88,7 @@ export function BaseLayout({
 
   const paletteCss =
     palette.theme !== "#fc466b"
-      ? `html.theme-classic { --classic-theme: ${palette.theme}; --classic-theme-rgb: ${palette.themeRgb}; --classic-theme-hover: ${palette.hover}; --classic-theme-active: ${palette.active}; --rin-accent-text: ${palette.text}; --rin-accent-solid: ${palette.solid}; --rin-accent: ${palette.solid}; --rin-accent-foreground: ${palette.solidForeground}; } html.theme-classic.dark, html.theme-classic[data-color-mode="dark"] { --classic-theme-hover: ${palette.darkHover}; --classic-theme-active: ${palette.darkActive}; --rin-accent-text: ${palette.darkText}; --rin-accent-solid: ${palette.darkSolid}; --rin-accent: ${palette.darkSolid}; --rin-accent-foreground: ${palette.darkSolidForeground}; }`
+      ? `html.theme-classic { --classic-theme: ${palette.theme}; --classic-theme-rgb: ${palette.themeRgb}; --classic-theme-hover: ${palette.hover}; --classic-theme-active: ${palette.active}; --rin-accent-text: ${palette.text}; --rin-accent-solid: ${palette.solid}; --rin-accent: ${palette.solid}; --rin-accent-foreground: ${palette.solidForeground}; } html.theme-classic.dark, html.theme-classic[data-color-mode="dark"] { --classic-theme: ${palette.darkSolid}; --classic-theme-rgb: ${palette.darkThemeRgb}; --classic-theme-hover: ${palette.darkHover}; --classic-theme-active: ${palette.darkActive}; --rin-accent-text: ${palette.darkText}; --rin-accent-solid: ${palette.darkSolid}; --rin-accent: ${palette.darkSolid}; --rin-accent-foreground: ${palette.darkSolidForeground}; }`
       : "";
 
   const hasSidebarLeft = Boolean(render.pageSidebarLeft);

@@ -278,9 +278,10 @@ export function enqueueOpportunisticCompaction(env: RinEnv | undefined): boolean
 export async function maybeRunOpportunisticCompaction(
   db: D1Database,
   nowSec = Math.floor(Date.now() / 1000),
+  options?: { bypassIsolateGate?: boolean },
 ): Promise<boolean> {
   const nowMs = nowSec * 1000;
-  if (!shouldCheckOpportunisticCompaction(nowMs)) return false;
+  if (!options?.bypassIsolateGate && !shouldCheckOpportunisticCompaction(nowMs)) return false;
   lastOpportunisticCheckMs = nowMs;
   try {
     const state = await readCompactionState(db);

@@ -88,7 +88,7 @@ export const entriesServerPlugin = defineServerPlugin({
   description: "Multilingual posts, pages, and AI entry translation",
   defaultEnabled: true,
   ownedTables: ["entries", "entry_translations", "entry_embeds"],
-  inject: { required: ["router"], optional: ["queue", "mcp", "markdown", "notifier"] },
+  inject: { required: ["router"], optional: ["queue", "mcp", "markdown", "notifier", "cache"] },
   apply(ctx) {
     const router = ctx.require("router");
     let markdownService: MarkdownService | null = null;
@@ -249,6 +249,66 @@ export const entriesServerPlugin = defineServerPlugin({
     });
 
     registerMcpToolList(ctx, ENTRIES_MCP_TOOLS);
+
+    ctx.inject(["cache"], (cacheCtx) => {
+      const cache = cacheCtx.require("cache");
+      const registerTable = cache.registerTableProvenance?.bind(cache);
+      const registerSetting = cache.registerSettingProvenance?.bind(cache);
+      if (registerTable) {
+        cacheCtx.onDispose(
+          registerTable({
+            table: "entries",
+            entityIdColumns: ["entry_id", "id"],
+            entityTagPrefix: "entry",
+            slugLookupRowIdColumns: ["entry_id", "id"],
+            listTag: "entries:list",
+            structuralColumns: ["slug", "status", "type", "listed", "published_at", "locale"],
+            listVisibleColumns: [
+              "slug",
+              "status",
+              "type",
+              "listed",
+              "published_at",
+              "locale",
+              "title",
+              "summary",
+              "pinned",
+              "pinned_at",
+              "cover_image",
+              "cover_image_variants",
+              "category_id",
+              "password_hash",
+              "sort_order",
+            ],
+            structural: true,
+            structuralTag: "entries",
+          }),
+        );
+        cacheCtx.onDispose(
+          registerTable({
+            table: "entry_translations",
+            entityIdColumns: ["entry_id", "id"],
+            entityTagPrefix: "entry",
+            slugLookupRowIdColumns: ["entry_id", "id"],
+            listTag: "entries:list",
+            structuralColumns: ["slug", "status", "type", "listed", "published_at", "locale"],
+            listVisibleColumns: ["title", "summary"],
+            structural: true,
+            structuralTag: "entries",
+          }),
+        );
+        cacheCtx.onDispose(
+          registerTable({
+            table: "entry_embeds",
+            entityIdColumns: ["entry_id"],
+            entityTagPrefix: "entry",
+          }),
+        );
+      }
+      if (registerSetting) {
+        cacheCtx.onDispose(registerSetting({ key: "entries.config", structural: true }));
+      }
+    });
 
     ctx.inject(["notifier"], (nCtx) => {
       const notifier = nCtx.require("notifier");

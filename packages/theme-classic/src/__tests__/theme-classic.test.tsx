@@ -105,6 +105,7 @@ describe("@openrin/theme-classic settings and palette", () => {
       solidForeground: "#ffffff",
       darkText: "#ff8aa3",
       darkSolid: "#ff7491",
+      darkThemeRgb: "255 116 145",
       darkSolidForeground: "#171717",
       darkHover: "#ff8aa3",
       darkActive: "#ffa1b5",
@@ -1845,6 +1846,7 @@ describe("@openrin/theme-classic settings and palette", () => {
     expect(darkBlock?.[1]).not.toContain("--classic-theme-rgb:");
     expect(darkBlock?.[1]).toContain("--rin-accent-foreground: #171717;");
 
+    const customPalette = resolveClassicPalette("#336699");
     const customSite = createTestSite({ accentColor: "#336699" });
     const html = await renderHtmlDocument(
       themeClassic.Layout({
@@ -1856,6 +1858,9 @@ describe("@openrin/theme-classic settings and palette", () => {
     expect(html).toContain("html.theme-classic { --classic-theme: #336699;");
     expect(html).toContain("--rin-accent-text:");
     expect(html).toContain('html.theme-classic.dark, html.theme-classic[data-color-mode="dark"]');
+    expect(html).toContain(
+      `--classic-theme: ${customPalette.darkSolid}; --classic-theme-rgb: ${customPalette.darkThemeRgb};`,
+    );
   });
 
   test("renders multi-level groups, fold divider items, active propagation, and mobile collapsible groups", async () => {

@@ -11,7 +11,7 @@ import type {
 } from "@openrin/blog-core/contracts";
 import { RinButton, RinColumn, RinGrid, RinRow, RinSegmented, toast } from "@openrin/ui";
 import { RefreshCw } from "lucide-vue-next";
-import { computed, defineAsyncComponent, onMounted, ref, watch } from "vue";
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { analyticsInsightsApi } from "./api.ts";
 import DashboardChartCard from "./DashboardChartCard.vue";
 import {
@@ -123,7 +123,10 @@ const useFullWidthCards = computed(
   () => visitsChart.value.series.length > 4 || commentsChart.value.series.length > 4,
 );
 
+let fetchSeq = 0;
+
 async function fetchTimeseries() {
+  const reqSeq = ++fetchSeq;
   if (data.value) refreshing.value = true;
   else loading.value = true;
   const win = resolveTimeWindow(time.value);
@@ -132,18 +135,23 @@ async function fetchTimeseries() {
     granularity.value = effectiveGranularity;
   }
   try {
-    data.value = await analyticsInsightsApi.getTimeseries({
+    const res = await analyticsInsightsApi.getTimeseries({
       startAt: win.startAt,
       endAt: win.endAt,
       granularity: effectiveGranularity,
       groupBy: groupBy.value,
     });
+    if (reqSeq !== fetchSeq) return;
+    data.value = res;
     refreshSeq.value += 1;
   } catch {
+    if (reqSeq !== fetchSeq) return;
     toast.error(t("adminInsights.loadFailed"));
   } finally {
-    loading.value = false;
-    refreshing.value = false;
+    if (reqSeq === fetchSeq) {
+      loading.value = false;
+      refreshing.value = false;
+    }
   }
 }
 
@@ -155,9 +163,10 @@ function handleCompacted(storage: AnalyticsStorageStatsDTO) {
 }
 
 function handleRefresh() {
-  refreshSeq.value += 1;
   if (activeTab.value === "charts") {
     void fetchTimeseries();
+  } else {
+    refreshSeq.value += 1;
   }
 }
 
@@ -167,6 +176,10 @@ watch([time, groupBy, granularity], () => {
 
 onMounted(() => {
   void fetchTimeseries();
+});
+
+onBeforeUnmount(() => {
+  fetchSeq += 1;
 });
 </script>
 
