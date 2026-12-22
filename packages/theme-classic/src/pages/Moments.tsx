@@ -42,7 +42,8 @@ export function Moments({ model, slots, render }: ThemePageProps<MomentsPageView
   );
   const hasMermaid = moments.some((m) => m.renderedHtml.includes('data-language="mermaid"'));
   const hasImages = moments.some((m) => m.media.length > 0 || m.renderedHtml.includes("<img"));
-  const needsProseEnhance = hasCode || hasMath || hasMermaid || hasImages;
+  const hasLive = moments.some((m) => m.renderedHtml.includes('data-rin-live="1"'));
+  const needsProseEnhance = hasCode || hasMath || hasMermaid || hasImages || hasLive;
 
   return (
     <BaseLayout
@@ -160,6 +161,7 @@ export function Moments({ model, slots, render }: ThemePageProps<MomentsPageView
           data-has-math={hasMath}
           data-has-mermaid={hasMermaid}
           data-has-images={hasImages}
+          data-has-live={hasLive}
         />
       ) : null}
     </BaseLayout>

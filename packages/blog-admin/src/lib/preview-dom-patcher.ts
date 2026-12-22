@@ -21,11 +21,11 @@ interface ParsedBlock {
 }
 
 const ENHANCE_SELECTOR =
-  "img, pre[data-language], table, [data-rin-math], .rin-math-inline, .rin-math-block, .katex";
+  'img, pre[data-language], table, [data-rin-math], .rin-math-inline, .rin-math-block, .katex, [data-rin-live="1"]';
 const PROTECTED_IN_PLACE_SELECTOR =
-  "img, pre, table, svg, .katex, [data-rin-math], .rin-mermaid, .rin-blurhash-wrap, .rin-embed";
+  "img, pre, table, svg, .katex, [data-rin-math], .rin-mermaid, .rin-blurhash-wrap, .rin-embed, .rin-live";
 const HEIGHT_LOCK_SELECTOR =
-  "pre, .rin-mermaid, .rin-table-block, [data-rin-math], .rin-math-block, .rin-embed";
+  "pre, .rin-mermaid, .rin-table-block, [data-rin-math], .rin-math-block, .rin-embed, .rin-live";
 
 export function computeBlockPatchPlan(
   oldKeys: readonly string[],

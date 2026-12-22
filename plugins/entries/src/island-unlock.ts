@@ -13,7 +13,7 @@ const MSG: Record<SupportedLocale, readonly [string, string]> = {
   ja: ["解除中…", "パスワードが正しくありません。"],
 };
 
-const FEAT_KEYS = ["hasCode", "hasMath", "hasMermaid", "hasImages"] as const;
+const FEAT_KEYS = ["hasCode", "hasMath", "hasMermaid", "hasImages", "hasLive"] as const;
 
 const mk = (tag: string, cls = ""): HTMLElement => {
   const n = document.createElement(tag);
@@ -49,11 +49,13 @@ function fillToc(listEl: HTMLElement, toc: readonly TocItem[]): void {
 }
 
 function resolveFeatures(f: EntryFeatures, html: string): EntryFeatures {
+  const hasLive = Boolean(f.hasLive) || html.includes('data-rin-live="1"');
   return {
     hasCode: f.hasCode || html.includes("<pre"),
     hasMath: f.hasMath || html.includes("data-rin-math=") || html.includes('class="katex'),
     hasMermaid: f.hasMermaid || html.includes('data-language="mermaid"'),
     hasImages: f.hasImages || html.includes("<img"),
+    ...(hasLive ? { hasLive: true } : {}),
   };
 }
 

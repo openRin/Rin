@@ -26,8 +26,13 @@ flowchart LR
 - **Unified Post List**: View, batch-manage, or create posts under **Admin → Posts** (legacy standalone pages stay editable here while keeping their original URLs).
 - **About & Featured Links**: Create a regular post (optionally unchecking public feed listing) and pin it in **Site Settings → Navigation Menu**.
 - **Markdown Writing**:
-  - Supports syntax highlighting, five callout styles, math formulas, Mermaid diagrams, fullscreen tables, and safe inline HTML/CSS blocks—scripts load lazily only when needed.
+  - Supports syntax highlighting, five callout styles, math formulas, Mermaid diagrams, fullscreen tables, safe inline HTML/CSS blocks, and interactive ` ```html live ` widgets—scripts load lazily only when needed.
   - Uploading or pasting raster images automatically attaches BlurHash placeholders for smooth loading.
+- **Interactive Widgets (` ```html live `)**:
+  - Write self-contained HTML/CSS/JS diagrams or simulators inside ```` ```html live title="Title" height="320" ```` fences (plain ```` ```html ```` stays a syntax-highlighted code block).
+  - Widgets blend seamlessly into prose with no toolbar chrome; providing `title` renders a subtle `<figcaption>` below, and `ResizeObserver` auto-sizes height (`48`–`2400px`).
+  - The host forwards theme state and design tokens (`--rin-bg`, `--rin-surface`, `--rin-surface-muted`, `--rin-border`, `--rin-text`, `--rin-text-muted`, `--rin-accent`, `--rin-font-sans`, `--rin-font-mono`) and exposes `window.rin` (`theme`, `onThemeChange(cb)`, `resize()`).
+  - Security boundary: runs inside an opaque-origin `sandbox="allow-scripts"` iframe without `allow-same-origin` (network/CDN access inside the sandbox is unrestricted). Activated only in trusted author prose (posts and moments); untrusted inputs like comments degrade to regular HTML code blocks, and RSS/no-JS readers see a concise fallback line.
 - **Quick Post Actions**: Signed-in admins automatically see inline **Edit** and **Pin / Unpin** controls in the meta bar on public post pages, with zero overhead for anonymous visitors.
 - **Multilingual Content**: Use the locale tabs in the editor toolbar to maintain localized titles, summaries, and bodies for the same post.
 - **Image Cropper & Cover**: Use the built-in image picker in post settings to upload files, import by URL, and crop covers directly into the media library.

@@ -122,7 +122,8 @@ export const momentsSsrPlugin = defineSsrPlugin({
           const hasImages = items.some(
             (m) => m.media.length > 0 || m.renderedHtml.includes("<img"),
           );
-          const needsProseEnhance = hasCode || hasMath || hasMermaid || hasImages;
+          const hasLive = items.some((m) => m.renderedHtml.includes('data-rin-live="1"'));
+          const needsProseEnhance = hasCode || hasMath || hasMermaid || hasImages || hasLive;
           if (t.pages.Moments) {
             return t.pages.Moments({
               model: { site: s, moments: items, total, page, pageSize } as never,
@@ -184,6 +185,7 @@ export const momentsSsrPlugin = defineSsrPlugin({
                       data-has-math={hasMath}
                       data-has-mermaid={hasMermaid}
                       data-has-images={hasImages}
+                      data-has-live={hasLive}
                     />
                   ) : null}
                 </Column>

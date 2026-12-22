@@ -131,4 +131,31 @@ describe("computeBlockPatchPlan", () => {
     expect(editKey.unmatchedOldIndices).toEqual([2]);
     expect(editKey.unmatchedNextIndices).toEqual([2]);
   });
+
+  test("preserves unchanged html live figures in place across surrounding edits", () => {
+    const liveA =
+      '<figure class="rin-live" data-rin-live="1" data-rin-live-code="PHA+QTwvcD4="><div class="rin-live-stage"></div></figure>';
+    const liveB =
+      '<figure class="rin-live" data-rin-live="1" data-rin-live-code="PHA+QjwvcD4="><div class="rin-live-stage"></div></figure>';
+    const liveBUpdated =
+      '<figure class="rin-live" data-rin-live="1" data-rin-live-code="PHA+QjI8L3A+"><div class="rin-live-stage"></div></figure>';
+
+    const editAround = computeBlockPatchPlan(
+      ["<p>Intro</p>", liveA, "<p>Mid</p>", liveB],
+      ["<p>Intro edited</p>", liveA, "<p>Mid</p>", liveB],
+    );
+    expect(editAround.prefix).toBe(0);
+    expect(editAround.oldEnd).toBe(1);
+    expect(editAround.nextEnd).toBe(1);
+    expect(editAround.unmatchedOldIndices).toEqual([0]);
+    expect(editAround.unmatchedNextIndices).toEqual([0]);
+
+    const editCode = computeBlockPatchPlan(
+      ["<p>Intro</p>", liveA, liveB],
+      ["<p>Intro</p>", liveA, liveBUpdated],
+    );
+    expect(editCode.prefix).toBe(2);
+    expect(editCode.unmatchedOldIndices).toEqual([2]);
+    expect(editCode.unmatchedNextIndices).toEqual([2]);
+  });
 });
