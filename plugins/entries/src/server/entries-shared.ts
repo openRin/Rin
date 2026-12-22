@@ -137,6 +137,8 @@ export async function enqueueEntryCompileBatch(
       pluginId: "entries",
       title: "adminEntries.taskCompile",
       permission: "entries:manage:own",
+      dedupeKey: `entries:compile:${meta.entryId}`,
+      supersedeActive: true,
       createdBy: meta.userId ?? null,
       total: tasks.length,
       status: "queued",

@@ -976,11 +976,20 @@ export async function measureFreeTierBudget(
               slug: "budget-post-1",
               type: "post",
               status: "published",
+              listed: true,
+              tagSlugs: ["tag-1", "tag-2"],
               translations: [
                 {
                   locale: "zh-CN",
                   title: "免费额度基准文章 1",
+                  summary: "Summary for post 1 (zh-CN).",
                   contentMd: `## Updated ${i}-${b}\n\nSteady-state burst edit.`,
+                },
+                {
+                  locale: "en",
+                  title: "Budget Benchmark Post 1",
+                  summary: "Summary for post 1 (en).",
+                  contentMd: buildRichMarkdown(1, "en").md,
                 },
               ],
             }),

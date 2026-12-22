@@ -1,7 +1,7 @@
 import { type RinEnv, resolveMirrorBucket, resolveTaskQueue } from "@openrin/server";
 import { AppError } from "@openrin/server/errors";
 import { replacePageInputDeps } from "@openrin/server/input-provenance";
-import { updateJobPhase, updateJobTotal } from "@openrin/server/task-manager";
+import { updateJobPhase } from "@openrin/server/task-manager";
 import { publicPathToR2Key } from "./paths.ts";
 import { prepareMirrorPlan } from "./plan.ts";
 import { isR2RateLimitError, putR2WithRetry } from "./r2-retry.ts";
@@ -203,9 +203,15 @@ export async function dispatchMirrorSyncChunked(
   if (plan.pathsToWrite.length <= batchSize) {
     const totalPaths = Math.max(1, plan.pathsToWrite.length);
     if (options?.taskJobId && env.DB) {
-      await updateJobTotal(env.DB, options.taskJobId, totalPaths);
-      await updateJobPhase(env.DB, options.taskJobId, hint.tier ?? plan.scope);
+      await updateJobPhase(
+        env.DB,
+        options.taskJobId,
+        hint.tier ?? plan.scope,
+        undefined,
+        totalPaths,
+      );
     }
+    const smallProgressStep = Math.max(1, Math.ceil(totalPaths / 4));
     const rendered = await renderBatchToR2Detailed(
       mirror.bucket,
       env,
@@ -215,7 +221,7 @@ export async function dispatchMirrorSyncChunked(
       r2Cache,
       plan.prevHashes,
       async (done, total) => {
-        if (done < total && (done % 2 === 0 || done === total - 1)) {
+        if (done < total && (done % smallProgressStep === 0 || done === total - 1)) {
           await setMirrorChunkProgressIdempotent(
             env.DB,
             options?.taskJobId,
@@ -296,12 +302,17 @@ export async function dispatchMirrorSyncChunked(
     httpMetadata: { contentType: "application/json", cacheControl: "no-store" },
   });
   if (options?.taskJobId && env.DB) {
-    await updateJobTotal(env.DB, options.taskJobId, Math.max(1, plan.pathsToWrite.length));
-    await updateJobPhase(env.DB, options.taskJobId, hint.tier ?? plan.scope, {
-      totalPaths: plan.pathsToWrite.length,
-      totalChunks,
-      scope: plan.scope,
-    });
+    await updateJobPhase(
+      env.DB,
+      options.taskJobId,
+      hint.tier ?? plan.scope,
+      {
+        totalPaths: plan.pathsToWrite.length,
+        totalChunks,
+        scope: plan.scope,
+      },
+      Math.max(1, plan.pathsToWrite.length),
+    );
   }
 
   const messages = chunks.map((chunkPaths, chunkIndex) => {
@@ -393,7 +404,9 @@ export async function processMirrorRenderBatch(
     const doneChunks = receiptKeys.length;
     const totalChunks = Math.max(1, data.totalChunks ?? 1);
 
-    if (data.taskJobId && env.DB && doneChunks < totalChunks) {
+    const progressStep = Math.max(1, Math.ceil(totalChunks / 4));
+    const shouldReportProgress = doneChunks === totalChunks - 1 || doneChunks % progressStep === 0;
+    if (data.taskJobId && env.DB && doneChunks < totalChunks && shouldReportProgress) {
       const totalPaths = Math.max(1, data.totalPaths ?? totalChunks * batchSize);
       const completedPages = Math.min(
         totalPaths - 1,
