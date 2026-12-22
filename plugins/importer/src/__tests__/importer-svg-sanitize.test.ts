@@ -49,8 +49,7 @@ describe("importer archive SVG sanitization", () => {
     const { db } = makeMockDb();
     const env = { MEDIA_BUCKET: r2.bucket } as unknown as ServerEnv["Bindings"];
     const stats: ImportResultDTO = {
-      importedPosts: 0,
-      importedPages: 0,
+      importedEntries: 0,
       importedComments: 0,
       importedFriends: 0,
       importedMoments: 0,
@@ -79,13 +78,11 @@ describe("importer archive SVG sanitization", () => {
           path: "media/evil.svg",
           originalUrl: "/blob/evil.svg",
           mimeType: "image/svg+xml",
-          bytes: maliciousSvg,
         },
         {
           path: "media/fake.svg",
           originalUrl: "/blob/fake.svg",
           mimeType: "image/svg+xml",
-          bytes: fakeSvg,
         },
       ],
       isV2: true,
