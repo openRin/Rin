@@ -102,48 +102,46 @@ export function computeDistTagUpdates(input: {
   }
 
   const tagsToAdd: string[] = [];
+  const skippedNewer: Array<{ tag: string; current: string }> = [];
   const seen = new Set<string>();
-  const addTag = (tag: string) => {
+  const addTagIfForward = (tag: string) => {
     const clean = tag.trim();
     if (!clean || seen.has(clean)) return;
     seen.add(clean);
-    tagsToAdd.push(clean);
+    const cur = currentDistTags[clean]?.trim();
+    if (!cur || !parseSemver(cur)) {
+      tagsToAdd.push(clean);
+      return;
+    }
+    const cmp = compareSemver(publishedVersion, cur);
+    if (cmp > 0) {
+      tagsToAdd.push(clean);
+    } else if (cmp < 0) {
+      skippedNewer.push({ tag: clean, current: cur });
+    }
   };
 
-  if (alreadyPublished && currentDistTags[primaryTag] !== publishedVersion) {
-    addTag(primaryTag);
+  if (alreadyPublished) {
+    addTagIfForward(primaryTag);
   }
 
   // `latest` and `release` are paired aliases for stable releases.
-  if (primaryTag === "latest" && currentDistTags.release !== publishedVersion) {
-    addTag("release");
+  if (primaryTag === "latest") {
+    addTagIfForward("release");
   }
 
-  const skippedNewer: Array<{ tag: string; current: string }> = [];
   if (cascade) {
     const targets = CHANNEL_CASCADE_TARGETS[primaryTag] ?? [];
     for (const tag of targets) {
       if (tag === primaryTag) continue;
-      const cur = currentDistTags[tag]?.trim();
-      if (!cur || !parseSemver(cur)) {
-        addTag(tag);
-        continue;
-      }
-      const cmp = compareSemver(publishedVersion, cur);
-      if (cmp > 0) {
-        addTag(tag);
-      } else if (cur !== publishedVersion) {
-        skippedNewer.push({ tag, current: cur });
-      }
+      addTagIfForward(tag);
     }
   }
 
   for (const tag of explicitExtraTags) {
     const clean = tag.trim();
     if (!clean || clean === primaryTag) continue;
-    if (currentDistTags[clean] !== publishedVersion) {
-      addTag(clean);
-    }
+    addTagIfForward(clean);
   }
 
   return { tagsToAdd, skippedNewer };

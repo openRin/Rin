@@ -246,7 +246,7 @@ import { postDeploy, prepareConfig } from "@openrin/preset-blog/deploy-hooks";
 import { hooks, queryParamCacheRoutes } from "@openrin/preset-blog/worker-hooks";
 
 const cfg = defineBlogAppConfig();
-if (!cfg.workerHooksModule || BLOG_PLUGINS.length !== 24 || BLOG_LOCKED_PLUGINS.length !== 5) {
+if (!cfg.workerHooksModule || BLOG_PLUGINS.length !== 22 || BLOG_LOCKED_PLUGINS.length !== 5) {
   throw new Error("Invalid preset-blog config");
 }
 void [hooks, queryParamCacheRoutes, prepareConfig, postDeploy];
