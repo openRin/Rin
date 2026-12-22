@@ -2,9 +2,12 @@ import type {
   AnalyticsRecentEventDTO,
   AnalyticsRecentEventsResponseDTO,
 } from "@openrin/blog-core/contracts";
+import type { RinEnv } from "@openrin/server";
+import { resolveMirrorBucket } from "@openrin/server/bindings";
 import { isMissingTableError } from "../core/compactor-stats.ts";
 import { METRIC } from "../core/constants.ts";
 import { normalizeRefererKey, sanitizeRefererUrl } from "../core/referer.ts";
+import { readRecentSpooledAndRingEvents } from "../core/spool.ts";
 import { extractSlugFromPath, resolvePageTitles } from "./query-chart.ts";
 
 interface RecentEventRow {
@@ -29,6 +32,7 @@ export async function queryRecentAnalyticsEvents(
     metric: "all" | "visit" | "comment";
     search?: string;
     siteOrigin?: string;
+    env?: RinEnv;
   },
 ): Promise<AnalyticsRecentEventsResponseDTO> {
   const limit = Math.max(1, Math.min(100, Math.floor(params.limit || 50)));
@@ -71,14 +75,48 @@ export async function queryRecentAnalyticsEvents(
     rawRows = (listRes?.results ?? []) as RecentEventRow[];
     totalBuffered = Number((countRes?.results?.[0] as { total?: number } | undefined)?.total ?? 0);
   } catch (error) {
-    if (isMissingTableError(error)) {
-      return { items: [], hasMore: false, nextCursor: null, totalBuffered: 0 };
+    if (!isMissingTableError(error)) {
+      throw error;
     }
-    throw error;
   }
 
-  const hasMore = rawRows.length > limit;
-  const pageRows = hasMore ? rawRows.slice(0, limit) : rawRows;
+  // Merge uncompacted R2 spool + recent ring buffer events on initial page load (beforeId unset).
+  let r2Rows: RecentEventRow[] = [];
+  const mirrorBucket = params.env ? resolveMirrorBucket(params.env)?.bucket : undefined;
+  if (mirrorBucket && !(params.beforeId !== undefined && params.beforeId > 0)) {
+    try {
+      const r2Events = await readRecentSpooledAndRingEvents(mirrorBucket);
+      const searchLower = trimmedSearch.toLowerCase();
+      const filtered = r2Events.filter((ev) => {
+        if (params.metric === "visit" && ev.metric !== METRIC.VISIT) return false;
+        if (params.metric === "comment" && ev.metric !== METRIC.COMMENT) return false;
+        if (searchLower) {
+          const hay = `${ev.path}\n${ev.referer}\n${ev.ip}\n${ev.region}`.toLowerCase();
+          if (!hay.includes(searchLower)) return false;
+        }
+        return true;
+      });
+      totalBuffered += r2Events.length;
+      r2Rows = filtered.map((ev, idx) => ({
+        id: -(idx + 1),
+        ts: ev.ts,
+        metric: ev.metric,
+        path: ev.path,
+        region: ev.region,
+        ip: ev.ip,
+        referer: ev.referer,
+      }));
+    } catch (err) {
+      console.warn("[analytics-insights] Failed reading R2 recent analytics events:", err);
+    }
+  }
+
+  const combinedRows =
+    r2Rows.length > 0
+      ? [...r2Rows, ...rawRows].sort((a, b) => b.ts - a.ts || b.id - a.id)
+      : rawRows;
+  const hasMore = combinedRows.length > limit;
+  const pageRows = hasMore ? combinedRows.slice(0, limit) : combinedRows;
   const titleMap = await resolvePageTitles(
     db,
     pageRows.map((row) => row.path),
@@ -102,10 +140,11 @@ export async function queryRecentAnalyticsEvents(
   });
 
   const lastItem = items[items.length - 1];
+  const nextCursor = hasMore && lastItem && lastItem.id > 0 ? lastItem.id : null;
   return {
     items,
-    hasMore,
-    nextCursor: hasMore && lastItem ? lastItem.id : null,
+    hasMore: hasMore && nextCursor !== null,
+    nextCursor,
     totalBuffered,
   };
 }

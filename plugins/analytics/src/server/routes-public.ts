@@ -65,6 +65,7 @@ export interface AnalyticsVisitSinkInput {
 export interface AnalyticsVisitSink {
   isEnabledFromSettingsJson(rawJson: string | undefined): boolean;
   normalizeRegionKey(request: Request): string;
+  usesR2Spool?(env?: ServerEnv["Bindings"]): boolean;
   sanitizeRefererUrl?(
     rawReferer: string | null | undefined,
     siteOrigin?: string | null,
@@ -146,6 +147,30 @@ async function runEntryVisitWrite(
 
   if (!sink) {
     await entryStatsStmt.run();
+    return;
+  }
+
+  if (sink.usesR2Spool?.(env)) {
+    const [, spoolErr] = await Promise.all([
+      entryStatsStmt.run(),
+      sink
+        .recordVisit(
+          db,
+          {
+            pagePath: insightInput.pagePath,
+            ip: insightInput.ip,
+            region: insightInput.region,
+            referer: insightInput.referer,
+            entryId,
+          },
+          env,
+        )
+        .then(() => null)
+        .catch((err) => err),
+    ]);
+    if (spoolErr) {
+      console.warn("[analytics] R2 spool visit write failed:", spoolErr);
+    }
     return;
   }
 

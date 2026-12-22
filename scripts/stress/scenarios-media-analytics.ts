@@ -119,7 +119,7 @@ export async function runMediaAnalyticsScenarios(ctx: StressContext): Promise<Sc
     });
   }
 
-  // 3. Analytics overview (entry_stats_pv_idx covering SUM(pv) >= 12M + top-10)
+  // 3. Analytics overview (1x write multiplier on entry_stats; linear scan + PK lookup entries)
   {
     const failures: string[] = [];
     const sumSql = "SELECT COALESCE(SUM(pv), 0) AS total_pv FROM entry_stats";
@@ -128,9 +128,7 @@ export async function runMediaAnalyticsScenarios(ctx: StressContext): Promise<Sc
     const sumPlan = explainPlan(db, sumSql).join(" | ");
     const topPlan = explainPlan(db, topSql).join(" | ");
     const planOk =
-      sumPlan.includes("COVERING INDEX entry_stats_pv_idx") &&
-      topPlan.includes("entry_stats_pv_idx") &&
-      !topPlan.includes("TEMP B-TREE");
+      !sumPlan.includes("entry_stats_pv_idx") && topPlan.includes("INTEGER PRIMARY KEY");
     assertCond(failures, planOk, `Analytics overview plan fail: sum=${sumPlan}; top=${topPlan}`);
 
     ctx.resetStats();
@@ -149,7 +147,7 @@ export async function runMediaAnalyticsScenarios(ctx: StressContext): Promise<Sc
       name: "Analytics overview (SUM PV + top-10)",
       category: "media-analytics",
       planOk,
-      planSummary: "COVERING entry_stats_pv_idx, 0 temp B-tree",
+      planSummary: "SCAN entry_stats (1x write mult), PK lookup entries",
       rtts: stats.rtts,
       queries: stats.queries,
       wireBytes: stats.wireBytes,

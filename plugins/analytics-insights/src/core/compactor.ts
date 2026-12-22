@@ -1,6 +1,6 @@
 import type { AnalyticsCompactResponseDTO } from "@openrin/blog-core/contracts";
 import type { RinEnv } from "@openrin/server";
-import { resolveTaskQueue } from "@openrin/server/bindings";
+import { resolveMirrorBucket, resolveTaskQueue } from "@openrin/server/bindings";
 import { enqueueTask } from "@openrin/server/task-queue";
 import { decodeRollupAllStrict, mergeSectionMaps, splitSectionTag } from "./codec.ts";
 import {
@@ -41,6 +41,7 @@ import {
   RETENTION_RAW_SEC,
   TIER,
 } from "./constants.ts";
+import { appendRecentRingBuffer, drainSpooledAnalyticsEvents } from "./spool.ts";
 
 export { parseCompactionStateJson, readBucketStorageStats, readCompactionState };
 
@@ -64,6 +65,7 @@ async function runCompactionInner(
   db: D1Database,
   nowSec: number,
   nowMs: number,
+  env?: RinEnv,
 ): Promise<AnalyticsCompactResponseDTO> {
   const { cutoff5m, cutoff1h, cutoff1d } = computeRetentionCutoffs(nowSec);
   const state = await readCompactionState(db, { strict: true });
@@ -90,6 +92,19 @@ async function runCompactionInner(
     expiredLegacyRows = legacy.expiredRows;
   }
 
+  const mirrorBucket = env ? resolveMirrorBucket(env)?.bucket : undefined;
+  let spooledKeys: string[] = [];
+  let spooledEvents: Awaited<ReturnType<typeof drainSpooledAnalyticsEvents>>["events"] = [];
+  if (mirrorBucket) {
+    try {
+      const drained = await drainSpooledAnalyticsEvents(mirrorBucket);
+      spooledKeys = drained.keys;
+      spooledEvents = drained.events;
+    } catch (err) {
+      console.warn("[analytics-insights] Failed draining R2 analytics spool:", err);
+    }
+  }
+
   const compactedUpToId = state.compactedUpToId ?? 0;
   const eventsRes = await db
     .prepare(
@@ -108,6 +123,16 @@ async function runCompactionInner(
       cutoff1d,
     ),
   );
+  if (spooledEvents.length > 0) {
+    foldRawEventsIntoDeltas(
+      spooledEvents.map((ev) => ({ id: 0, ...ev })),
+      deltas,
+      0,
+      cutoff5m,
+      cutoff1h,
+      cutoff1d,
+    );
+  }
 
   const [old5mRes, old1hRes, exp1dRes] = await db.batch([
     db
@@ -215,6 +240,17 @@ async function runCompactionInner(
     await gcOrphanDictKeys(db);
   }
 
+  if (mirrorBucket && spooledKeys.length > 0) {
+    if (spooledEvents.length > 0) {
+      await appendRecentRingBuffer(mirrorBucket, spooledEvents).catch((err) => {
+        console.warn("[analytics-insights] Failed updating R2 recent ring buffer:", err);
+      });
+    }
+    await mirrorBucket.delete(spooledKeys).catch((err) => {
+      console.warn("[analytics-insights] Failed deleting drained R2 spool objects:", err);
+    });
+  }
+
   const storage = await readBucketStorageStats(db);
   await writeCompactionState(db, {
     lastCompactedAt: interimState.lastCompactedAt,
@@ -241,7 +277,7 @@ async function runCompactionInner(
 
 export async function compactAnalyticsBuckets(
   db: D1Database,
-  options?: { nowSec?: number },
+  options?: { nowSec?: number; env?: RinEnv },
 ): Promise<AnalyticsCompactResponseDTO> {
   const nowSec = options?.nowSec ?? Math.floor(Date.now() / 1000);
   const nowMs = nowSec * 1000;
@@ -249,7 +285,7 @@ export async function compactAnalyticsBuckets(
   try {
     lockToken = await acquireCompactLock(db);
     if (!lockToken) return emptyCompactResult(await readBucketStorageStats(db));
-    return await runCompactionInner(db, nowSec, nowMs);
+    return await runCompactionInner(db, nowSec, nowMs, options?.env);
   } catch (error) {
     if (isMissingTableError(error)) return emptyCompactResult(await readBucketStorageStats(db));
     throw error;
@@ -278,7 +314,7 @@ export function enqueueOpportunisticCompaction(env: RinEnv | undefined): boolean
 export async function maybeRunOpportunisticCompaction(
   db: D1Database,
   nowSec = Math.floor(Date.now() / 1000),
-  options?: { bypassIsolateGate?: boolean },
+  options?: { bypassIsolateGate?: boolean; env?: RinEnv },
 ): Promise<boolean> {
   const nowMs = nowSec * 1000;
   if (!options?.bypassIsolateGate && !shouldCheckOpportunisticCompaction(nowMs)) return false;
@@ -289,7 +325,7 @@ export async function maybeRunOpportunisticCompaction(
       const lastSec = Math.floor(Date.parse(state.lastCompactedAt) / 1000);
       if (Number.isFinite(lastSec) && nowSec - lastSec < COMPACT_MIN_INTERVAL_SEC) return false;
     }
-    await compactAnalyticsBuckets(db, { nowSec });
+    await compactAnalyticsBuckets(db, { nowSec, env: options?.env });
     return true;
   } catch (error) {
     console.warn("[analytics-insights] Opportunistic compaction failed:", error);

@@ -1,6 +1,6 @@
 import { type RinEnv, resolveMirrorBucket, resolveTaskQueue } from "@openrin/server";
 import { AppError } from "@openrin/server/errors";
-import { replacePageInputDeps } from "@openrin/server/input-provenance";
+import { syncPageInputDepsInR2 } from "@openrin/server/input-provenance";
 import { updateJobPhase } from "@openrin/server/task-manager";
 import { publicPathToR2Key } from "./paths.ts";
 import { prepareMirrorPlan } from "./plan.ts";
@@ -232,9 +232,6 @@ export async function dispatchMirrorSyncChunked(
         }
       },
     );
-    if (env.DB && rendered.depEntries.length > 0) {
-      await replacePageInputDeps(env.DB, rendered.depEntries);
-    }
     const finalized = await finalizeSmallMirrorPlan(
       mirror.bucket,
       env,
@@ -247,6 +244,7 @@ export async function dispatchMirrorSyncChunked(
         unchangedKeys: rendered.unchangedKeys,
         failedKeys: rendered.failedKeys,
         hashes: rendered.hashes,
+        depEntries: rendered.depEntries,
         taskJobId: options?.taskJobId,
         taskGeneration: options?.taskGeneration,
       },
@@ -378,9 +376,6 @@ export async function processMirrorRenderBatch(
       data.r2Cache,
       data.prevHashes,
     );
-    if (env.DB && batchRendered.depEntries.length > 0) {
-      await replacePageInputDeps(env.DB, batchRendered.depEntries);
-    }
     const receipt: MirrorChunkReceipt = {
       chunkIndex: data.chunkIndex,
       writtenKeys: batchRendered.writtenKeys,
@@ -389,6 +384,7 @@ export async function processMirrorRenderBatch(
         : {}),
       ...(batchRendered.failedKeys.length > 0 ? { failedKeys: batchRendered.failedKeys } : {}),
       ...(Object.keys(batchRendered.hashes).length > 0 ? { hashes: batchRendered.hashes } : {}),
+      ...(batchRendered.depEntries.length > 0 ? { depEntries: batchRendered.depEntries } : {}),
       processed: data.paths.length,
     };
     await putR2WithRetry(
@@ -470,8 +466,8 @@ export async function processMirrorRenderBatch(
   });
 
   const nextOffset = offset + batchPaths.length;
-  if (env.DB && batchRendered.depEntries.length > 0) {
-    await replacePageInputDeps(env.DB, batchRendered.depEntries);
+  if (batchRendered.depEntries.length > 0) {
+    await syncPageInputDepsInR2(mirror.bucket, batchRendered.depEntries);
   }
 
   if (nextOffset < plan.pathsToWrite.length) {

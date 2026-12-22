@@ -387,13 +387,15 @@ describe("bench helpers", () => {
     expect(classifyDelta(1, 2, "d1").status).toBe("down");
   });
 
-  test("computeTableWriteMultipliers accounts for SQLite indexes including page_input_deps = 3x", () => {
+  test("computeTableWriteMultipliers accounts for SQLite indexes including trimmed analytics indexes", () => {
     const sqlite = new Database(":memory:");
     try {
       for (const m of [...BUNDLED_MIGRATIONS, ...BUNDLED_PLUGIN_MIGRATIONS]) sqlite.exec(m.sql);
       const mult = computeTableWriteMultipliers(sqlite);
       expect(mult.page_input_deps).toBe(3);
       expect(mult.background_jobs).toBe(4);
+      expect(mult.entry_stats).toBe(1);
+      expect(mult.analytics_events).toBe(1);
       expect(mult.entries).toBeGreaterThanOrEqual(2);
     } finally {
       sqlite.close();
@@ -536,5 +538,9 @@ describe("bench helpers", () => {
     // Guard rapid body-only burst edits: must coalesce to targeted deps sync, never mirror:full.
     expect(byId.get("entry_body_edit_burst_sync")?.r2ClassAPerOp ?? 999).toBeLessThan(15);
     expect(byId.get("entry_body_edit_burst_sync")?.d1RowsWrittenPerOp ?? 999).toBeLessThan(300);
+    // Guard R2 page_input_deps & analytics spool offload: full sync and daily D1 writes stay low.
+    expect(byId.get("entry_publish_full_sync")?.d1RowsWrittenPerOp ?? 999).toBeLessThan(150);
+    const d1Written = report.resources.find((r) => r.id === "d1_rows_written");
+    expect(d1Written?.dailyUsage ?? Number.POSITIVE_INFINITY).toBeLessThan(4_000);
   });
 });

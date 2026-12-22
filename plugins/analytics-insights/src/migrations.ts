@@ -44,6 +44,11 @@ CREATE TABLE IF NOT EXISTS analytics_rollups (
   PRIMARY KEY (tier, bucket_ts)
 ) WITHOUT ROWID;`,
   },
+  {
+    name: "0004_drop_analytics_events_ts_idx.sql",
+    ownedTables: ["analytics_events"],
+    sql: `DROP INDEX IF EXISTS analytics_events_ts_idx;`,
+  },
 ];
 
 export default ANALYTICS_INSIGHTS_MIGRATIONS;

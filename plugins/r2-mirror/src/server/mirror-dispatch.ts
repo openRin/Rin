@@ -193,7 +193,12 @@ export async function dispatchQueueProvenance(
     return;
   }
   if (!env.DB || mutatedTags.length === 0) return;
-  const lookup = await lookupAffectedPages(env.DB, mutatedTags);
+  const lookup = await lookupAffectedPages(
+    env.DB,
+    mutatedTags,
+    200,
+    resolveMirrorBucket(env)?.bucket,
+  );
   if (lookup.overflow) {
     await enqueueMirrorFullDebounced(env, origin, "queue:overflow").catch((err) =>
       console.warn("[mirror] queue overflow sync failed:", err),

@@ -1,5 +1,6 @@
 import type { R2CacheConfig } from "@openrin/contracts";
 import type { RinEnv } from "@openrin/server";
+import type { PageInputDepsEntry } from "@openrin/server/input-provenance";
 
 export const MANIFEST_KEY = "_rin_mirror_manifest.json";
 export const SUMMARY_KEY = "_rin_mirror_summary.json";
@@ -133,6 +134,7 @@ export interface MirrorChunkReceipt {
   unchangedKeys?: string[];
   failedKeys?: string[];
   hashes?: Record<string, string>;
+  depEntries?: PageInputDepsEntry[];
   processed: number;
 }
 
