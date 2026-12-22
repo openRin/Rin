@@ -77,5 +77,7 @@ claude mcp add --transport http rin https://blog.example.com/api/mcp \
 
 为了避免在对话中返回过长的数据，所有列表工具默认按 `limit=20, offset=0` 分页，`get_entry`、`list_moments` 和 `list_media` 默认省略 `renderedHtml`、`references` 与 `variants` 等大字段；按需传入 `includeRenderedHtml: true`、`includeReferences: true` 或 `includeVariants: true` 即可。
 
+在调用 `create_entry` 或 `update_entry` 撰写技术文章时，AI 客户端还可以直接嵌入 ```` ```html live title="..." height="320" ```` 交互式图解组件，并复用 `--rin-*` 主题变量与 `window.rin` 桥接接口（详见 [用户使用手册](./user-handbook.md)）。
+
 > [!TIP]
 > 正在开发插件？可通过 `ctx.inject(["mcp"], ...)` 为自己的插件注册自定义 MCP 工具，详见 [功能模块与服务端](../plugins/module-development.md)。

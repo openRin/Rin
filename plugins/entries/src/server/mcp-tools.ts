@@ -17,6 +17,8 @@ import {
 const ENTRY_PERMISSIONS = ["entries:manage:own", "entries:manage:any"] as const;
 const IMAGE_UPLOAD_HINT =
   "To embed reliable hosted images or a coverImage, call upload_media first and use its returned url.";
+const LIVE_WIDGET_HINT =
+  'For interactive visualizers/diagrams, use ```html live title="..." height="320" (runs in a sandbox="allow-scripts" opaque-origin iframe with auto-height). Keep background transparent and style seamlessly using host CSS vars (--rin-bg, --rin-surface, --rin-surface-muted, --rin-border, --rin-text, --rin-text-muted, --rin-accent, --rin-font-sans, --rin-font-mono) plus window.rin ({ theme, onThemeChange(cb), resize() }), responsive on narrow screens.';
 
 const ENTRY_WRITE_PROPS = {
   slug: { type: "string" },
@@ -215,7 +217,7 @@ export const ENTRIES_MCP_TOOLS: readonly McpToolDefinition[] = [
   },
   {
     name: "create_entry",
-    description: `Create a new blog post or page. Provide either a translations array or shorthand title + contentMd (uses site defaultLocale when locale is omitted). ${IMAGE_UPLOAD_HINT}`,
+    description: `Create a new blog post or page. Provide either a translations array or shorthand title + contentMd (uses site defaultLocale when locale is omitted). ${IMAGE_UPLOAD_HINT} ${LIVE_WIDGET_HINT}`,
     inputSchema: {
       type: "object",
       properties: {
@@ -268,7 +270,7 @@ export const ENTRIES_MCP_TOOLS: readonly McpToolDefinition[] = [
   },
   {
     name: "update_entry",
-    description: `Update an existing entry by ID. Fetches current entry state and merges provided fields. ${IMAGE_UPLOAD_HINT}`,
+    description: `Update an existing entry by ID. Fetches current entry state and merges provided fields. ${IMAGE_UPLOAD_HINT} ${LIVE_WIDGET_HINT}`,
     inputSchema: {
       type: "object",
       properties: { id: { type: "integer" }, ...ENTRY_WRITE_PROPS },

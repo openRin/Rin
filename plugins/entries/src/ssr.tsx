@@ -340,8 +340,10 @@ export const entriesSsrPlugin = defineSsrPlugin({
             entry.features.hasMermaid || entry.renderedHtml.includes('data-language="mermaid"');
           const hasImages = entry.features.hasImages || entry.renderedHtml.includes("<img");
           const hasTables = entry.renderedHtml.includes("<table");
+          const hasLive =
+            Boolean(entry.features.hasLive) || entry.renderedHtml.includes('data-rin-live="1"');
 
-          if (hasCode || hasMath || hasMermaid || hasImages || hasTables) {
+          if (hasCode || hasMath || hasMermaid || hasImages || hasTables || hasLive) {
             bodyEndNodes.push(
               <div
                 hidden
@@ -354,11 +356,12 @@ export const entriesSsrPlugin = defineSsrPlugin({
                 data-has-mermaid={hasMermaid}
                 data-has-images={hasImages}
                 data-has-tables={hasTables}
+                data-has-live={hasLive}
               />,
             );
           }
 
-          return hasCode || hasMath || hasMermaid || hasImages || hasTables;
+          return hasCode || hasMath || hasMermaid || hasImages || hasTables || hasLive;
         },
         render({ data, theme, site, render, slots, renderProseEmbeds }) {
           const t = theme as unknown as RinTheme;
