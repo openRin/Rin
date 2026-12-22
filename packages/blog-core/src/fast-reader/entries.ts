@@ -13,6 +13,7 @@ import {
   type FastBatchState,
   formatAutoExcerpt,
   isMissingPasswordColumnError,
+  isMissingPasswordHintColumnError,
   isMissingPinnedAtColumnError,
   mapEntrySummaryRows,
   PUBLIC_ENTRY_LISTED_SQL,
@@ -38,6 +39,7 @@ export {
   type FastBatchState,
   formatAutoExcerpt,
   isMissingPasswordColumnError,
+  isMissingPasswordHintColumnError,
   isMissingPinnedAtColumnError,
   PUBLIC_ENTRY_LISTED_SQL,
   PUBLIC_ENTRY_VIEWABLE_SQL,
@@ -129,12 +131,17 @@ export async function fetchPublishedEntriesBatchFast(
 
     const buildEntriesWithTrSql = (
       whereSql: string,
-      includePasswordCols: boolean,
+      includePasswordHash: boolean,
+      includePasswordHint: boolean,
       includePinnedAtCol: boolean,
       withHtml: boolean,
       withCfgCte: boolean,
     ): string => {
-      const passwordCols = includePasswordCols ? ", e.password_hash, e.password_hint" : "";
+      const passwordCols = includePasswordHash
+        ? includePasswordHint
+          ? ", e.password_hash, e.password_hint"
+          : ", e.password_hash, NULL AS password_hint"
+        : "";
       const pinnedAtCol = includePinnedAtCol ? ", e.pinned_at" : "";
       const htmlField = withHtml
         ? ", 'rendered_html', CASE WHEN t.locale = ? OR t.sort_order = 0 THEN t.rendered_html ELSE '' END"
@@ -158,7 +165,8 @@ export async function fetchPublishedEntriesBatchFast(
     const includeHtmlInRtt1 = includeHtml && initHtmlLocale !== null;
 
     const buildRtt1Stmts = (
-      includePasswordCols: boolean,
+      includePasswordHash: boolean,
+      includePasswordHint: boolean,
       includePinnedAtCol: boolean,
     ): { stmts: D1PreparedStatement[]; rtt1ContribCounts: number[] } => {
       const stmts: D1PreparedStatement[] = [];
@@ -171,7 +179,8 @@ export async function fetchPublishedEntriesBatchFast(
           .prepare(
             buildEntriesWithTrSql(
               initWhereSql,
-              includePasswordCols,
+              includePasswordHash,
+              includePasswordHint,
               includePinnedAtCol,
               includeHtmlInRtt1,
               useCfgCte,
@@ -209,23 +218,27 @@ export async function fetchPublishedEntriesBatchFast(
       return { stmts, rtt1ContribCounts };
     };
 
-    let hasPasswordCols = true;
+    let hasPasswordHash = true;
+    let hasPasswordHint = true;
     let hasPinnedAtCol = true;
-    let builtRtt1 = buildRtt1Stmts(true, true);
+    let builtRtt1 = buildRtt1Stmts(true, true, true);
     let rtt1Results: D1Result<unknown>[] = [];
-    for (let attempt = 0; attempt < 3; attempt += 1) {
+    for (let attempt = 0; attempt < 4; attempt += 1) {
       try {
         rtt1Results = await session.batch(builtRtt1.stmts);
         break;
       } catch (err) {
-        if (hasPasswordCols && isMissingPasswordColumnError(err)) {
-          hasPasswordCols = false;
+        if (hasPasswordHash && isMissingPasswordColumnError(err)) {
+          hasPasswordHash = false;
+          hasPasswordHint = false;
+        } else if (hasPasswordHint && isMissingPasswordHintColumnError(err)) {
+          hasPasswordHint = false;
         } else if (hasPinnedAtCol && isMissingPinnedAtColumnError(err)) {
           hasPinnedAtCol = false;
         } else {
           throw err;
         }
-        builtRtt1 = buildRtt1Stmts(hasPasswordCols, hasPinnedAtCol);
+        builtRtt1 = buildRtt1Stmts(hasPasswordHash, hasPasswordHint, hasPinnedAtCol);
       }
     }
     const rawSiteResults = preloadedSite ? [] : rtt1Results.slice(0, SITE_BATCH_STMT_COUNT);

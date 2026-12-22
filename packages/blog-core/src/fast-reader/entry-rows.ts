@@ -108,9 +108,11 @@ export interface RawEntryListRow {
 }
 
 export function isMissingPasswordColumnError(err: unknown): boolean {
-  return (
-    err instanceof Error && /no such column:\s*(?:e\.)?password_(?:hash|hint)/i.test(err.message)
-  );
+  return err instanceof Error && /no such column:\s*(?:e\.)?password_hash/i.test(err.message);
+}
+
+export function isMissingPasswordHintColumnError(err: unknown): boolean {
+  return err instanceof Error && /no such column:\s*(?:e\.)?password_hint/i.test(err.message);
 }
 
 export function isMissingPinnedAtColumnError(err: unknown): boolean {

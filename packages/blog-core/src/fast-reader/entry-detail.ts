@@ -21,6 +21,7 @@ import {
   type FastBatchContributor,
   type FastBatchState,
   isMissingPasswordColumnError,
+  isMissingPasswordHintColumnError,
   PUBLIC_ENTRY_VIEWABLE_SQL,
   type RawEntryListRow,
 } from "./entries.ts";
@@ -118,9 +119,14 @@ export async function fetchEntryPageFast(
   const trJsonExpr = `COALESCE((SELECT json_group_array(json_object('entry_id', t.entry_id, 'locale', t.locale, 'title', t.title, 'summary', t.summary, 'ai_summary', t.ai_summary${contentMdField}, ${renderedHtmlField}, 'toc_json', t.toc_json, 'features_json', t.features_json, 'render_version', t.render_version, 'render_mode', t.render_mode, 'plain_len', COALESCE(LENGTH(t.plain_text), 0), 'plain_bytes', COALESCE(LENGTH(CAST(t.plain_text AS BLOB)), 0), 'sort_order', t.sort_order, 'id', t.id)) FROM entry_translations t WHERE t.entry_id = e.id), '[]') AS _translations_json`;
 
   const buildStmts = (
-    includePasswordCols: boolean,
+    includePasswordHash: boolean,
+    includePasswordHint: boolean,
   ): { stmts: D1PreparedStatement[]; contribCounts: number[] } => {
-    const passwordCols = includePasswordCols ? ", e.password_hash, e.password_hint" : "";
+    const passwordCols = includePasswordHash
+      ? includePasswordHint
+        ? ", e.password_hash, e.password_hint"
+        : ", e.password_hash, NULL AS password_hint"
+      : "";
     const stmts: D1PreparedStatement[] = [];
     if (!preloadedSite) appendSiteBatch(session, stmts);
     stmts.push(
@@ -147,14 +153,25 @@ export async function fetchEntryPageFast(
   };
 
   try {
-    let built = buildStmts(true);
-    let results: D1Result<unknown>[];
-    try {
-      results = await session.batch(built.stmts);
-    } catch (err) {
-      if (!isMissingPasswordColumnError(err)) throw err;
-      built = buildStmts(false);
-      results = await session.batch(built.stmts);
+    let hasPasswordHash = true;
+    let hasPasswordHint = true;
+    let built = buildStmts(true, true);
+    let results: D1Result<unknown>[] = [];
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        results = await session.batch(built.stmts);
+        break;
+      } catch (err) {
+        if (hasPasswordHash && isMissingPasswordColumnError(err)) {
+          hasPasswordHash = false;
+          hasPasswordHint = false;
+        } else if (hasPasswordHint && isMissingPasswordHintColumnError(err)) {
+          hasPasswordHint = false;
+        } else {
+          throw err;
+        }
+        built = buildStmts(hasPasswordHash, hasPasswordHint);
+      }
     }
     const { contribCounts } = built;
     let idx = preloadedSite ? 0 : SITE_BATCH_STMT_COUNT;
