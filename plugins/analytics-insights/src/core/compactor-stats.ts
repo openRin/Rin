@@ -6,6 +6,7 @@ import {
   ESTIMATED_BYTES_PER_ROW,
   TIER,
 } from "./constants.ts";
+import { prepareReadRecentRingSizeStatement } from "./recent-ring.ts";
 
 export function isMissingTableError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
@@ -57,6 +58,9 @@ export function parseCompactionStateJsonStrict(
     ...(compactedUpToId !== undefined ? { compactedUpToId } : {}),
     ...(typeof parsed.legacyMigrated === "boolean"
       ? { legacyMigrated: parsed.legacyMigrated }
+      : {}),
+    ...(typeof parsed.recentRingMigrated === "boolean"
+      ? { recentRingMigrated: parsed.recentRingMigrated }
       : {}),
     ...(storageBytes !== undefined ? { storageBytes } : {}),
     ...(dictEntries !== undefined ? { dictEntries } : {}),
@@ -191,13 +195,15 @@ export async function readBucketStorageStats(db: D1Database): Promise<AnalyticsS
         "FROM analytics_events",
     )
     .bind(BLOG_SETTING_KEYS.ANALYTICS_INSIGHTS_STATE);
+  const ringSizeStmt = prepareReadRecentRingSizeStatement(db);
 
   try {
-    const [stateRes, rollupRes, dictRes, eventsRes] = await db.batch([
+    const [stateRes, rollupRes, dictRes, eventsRes, ringSizeRes] = await db.batch([
       stateStmt,
       rollupStmt,
       dictStmt,
       eventsStmt,
+      ringSizeStmt,
     ]);
     const state = parseCompactionStateJson(
       (stateRes?.results?.[0] as { value_json?: string } | undefined)?.value_json,
@@ -220,10 +226,14 @@ export async function readBucketStorageStats(db: D1Database): Promise<AnalyticsS
     const rawEvents = Number(eventsRow?.cnt ?? 0);
     const rawBytes = Number(eventsRow?.bytes ?? 0);
     const uncompactedEvents = Number(eventsRow?.pending ?? 0);
+    const ringBytes = Number(
+      (ringSizeRes?.results?.[0] as { bytes?: number } | undefined)?.bytes ?? 0,
+    );
     const legacyRows = state.legacyMigrated ? 0 : await countLegacyRowsSafe(db);
 
     return buildStorageStatsFromTierCounts(tiers, state, {
-      estimatedBytes: rollupBytes + dictBytes + rawBytes + legacyRows * ESTIMATED_BYTES_PER_ROW,
+      estimatedBytes:
+        rollupBytes + dictBytes + rawBytes + ringBytes + legacyRows * ESTIMATED_BYTES_PER_ROW,
       dictEntries,
       rawEvents,
       uncompactedEvents,

@@ -97,6 +97,7 @@ export interface AnalyticsCompactionState {
   tierCounts?: AnalyticsCompactionTierCounts;
   compactedUpToId?: number;
   legacyMigrated?: boolean;
+  recentRingMigrated?: boolean;
   storageBytes?: number;
   dictEntries?: number;
   rawEvents?: number;

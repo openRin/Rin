@@ -5,7 +5,13 @@ import type { RinEnv } from "@openrin/server";
 import { createSqliteD1Mock } from "../../../../tests/server/d1-mock.ts";
 import { recordAnalyticsEvent } from "../core/collector.ts";
 import { compactAnalyticsBuckets } from "../core/compactor.ts";
+import { readBucketStorageStats, readCompactionState } from "../core/compactor-stats.ts";
 import { METRIC } from "../core/constants.ts";
+import {
+  decodeRecentRingJson,
+  RECENT_RING_KV_KEY,
+  RECENT_RING_PLUGIN_ID,
+} from "../core/recent-ring.ts";
 import { ANALYTICS_RECENT_KEY, ANALYTICS_SPOOL_PREFIX } from "../core/spool.ts";
 import { ANALYTICS_INSIGHTS_MIGRATIONS } from "../migrations.ts";
 import { queryAnalyticsTimeseries } from "../server/query.ts";
@@ -15,6 +21,7 @@ function createMemoryR2() {
   const store = new Map<string, string>();
   const deletes: string[] = [];
   const puts: string[] = [];
+  const gets: string[] = [];
 
   const toText = async (value: unknown): Promise<string> => {
     if (typeof value === "string") return value;
@@ -25,6 +32,7 @@ function createMemoryR2() {
 
   const bucket = {
     async get(key: string) {
+      gets.push(key);
       const val = store.get(key);
       if (val === undefined) return null;
       return {
@@ -62,7 +70,7 @@ function createMemoryR2() {
     },
   } as unknown as R2Bucket;
 
-  return { bucket, store, deletes, puts };
+  return { bucket, store, deletes, puts, gets };
 }
 
 function setupDb() {
@@ -140,13 +148,24 @@ describe("analytics-insights R2 spool", () => {
       expect(recentBefore.totalBuffered).toBe(2);
       expect(recentBefore.nextCursor).toBeNull();
 
-      // Compact: folds spool into analytics_rollups, writes ring buffer, deletes spool objects.
+      // Compact: folds spool into analytics_rollups, writes compact ring to D1 plugin_kv, deletes spool objects.
       await compactAnalyticsBuckets(db, { nowSec, env });
       expect([...store.keys()].filter((k) => k.startsWith(ANALYTICS_SPOOL_PREFIX))).toHaveLength(0);
-      expect(store.has(ANALYTICS_RECENT_KEY)).toBe(true);
+      // Never write private recent ring buffer to public R2 SITE_BUCKET.
+      expect(store.has(ANALYTICS_RECENT_KEY)).toBe(false);
       expect(deletes.filter((k) => k.startsWith(ANALYTICS_SPOOL_PREFIX))).toHaveLength(2);
 
-      // After compaction: timeseries reads rollups only (no double-count from ring buffer).
+      const kvRow = sqlite
+        .query("SELECT value_json FROM plugin_kv WHERE plugin_id = ? AND key = ?")
+        .get(RECENT_RING_PLUGIN_ID, RECENT_RING_KV_KEY) as { value_json: string } | null;
+      expect(kvRow).not.toBeNull();
+      expect(decodeRecentRingJson(kvRow?.value_json)).toHaveLength(2);
+      expect((await readCompactionState(db)).recentRingMigrated).toBe(true);
+
+      const storageStats = await readBucketStorageStats(db);
+      expect(storageStats.estimatedBytes).toBeGreaterThanOrEqual(kvRow!.value_json.length);
+
+      // After compaction: timeseries reads rollups only (no double-count from D1 ring buffer).
       const tsAfter = await queryAnalyticsTimeseries(db, {
         startAt: nowSec - 3600,
         endAt: nowSec + 300,
@@ -158,17 +177,100 @@ describe("analytics-insights R2 spool", () => {
       expect(tsAfter.visits.total).toBe(1);
       expect(tsAfter.comments.total).toBe(1);
 
-      // Recent still displays compacted events from the R2 ring buffer.
+      // Recent reads compacted events from D1 plugin_kv even when SITE_BUCKET is unbound.
       const recentAfter = await queryRecentAnalyticsEvents(db, {
         limit: 10,
         metric: "visit",
         siteOrigin: "https://blog.example",
-        env,
       });
       expect(recentAfter.items).toHaveLength(1);
       expect(recentAfter.items[0]?.metric).toBe("visit");
       expect(recentAfter.items[0]?.path).toBe("/post/hello");
       expect(recentAfter.totalBuffered).toBe(2);
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  test("migrates legacy R2 _rin_analytics_recent.json once, retries failed delete without duplicates, and skips plugin_kv on empty compactions", async () => {
+    const { sqlite, db } = setupDb();
+    const { bucket, store, deletes, gets } = createMemoryR2();
+    const env = {
+      DB: db,
+      SITE_BUCKET: bucket,
+      SITE_ORIGIN: "https://blog.example",
+    } as unknown as RinEnv;
+    const nowSec = Math.floor(Date.UTC(2026, 11, 22, 12, 0, 0) / 1000);
+
+    try {
+      store.set(
+        ANALYTICS_RECENT_KEY,
+        JSON.stringify([
+          {
+            ts: nowSec - 120,
+            metric: METRIC.VISIT,
+            path: "/post/legacy",
+            region: "JP",
+            ip: "198.51.100.77",
+            referer: "https://example.org",
+          },
+        ]),
+      );
+
+      // Simulate transient delete failure on legacy R2 key during first compaction.
+      const origDelete = bucket.delete.bind(bucket);
+      let failOnce = true;
+      bucket.delete = (async (keys: string | string[]) => {
+        if (failOnce && keys === ANALYTICS_RECENT_KEY) {
+          failOnce = false;
+          throw new Error("transient r2 delete error");
+        }
+        return origDelete(keys);
+      }) as R2Bucket["delete"];
+
+      const warnings: unknown[] = [];
+      const origWarn = console.warn;
+      console.warn = (...args: unknown[]) => {
+        warnings.push(args);
+      };
+      try {
+        await compactAnalyticsBuckets(db, { nowSec, env });
+      } finally {
+        console.warn = origWarn;
+      }
+      expect(warnings.length).toBeGreaterThanOrEqual(1);
+      expect(store.has(ANALYTICS_RECENT_KEY)).toBe(true);
+      expect((await readCompactionState(db)).recentRingMigrated).toBe(false);
+
+      // Second compaction retries delete and deduplicates legacy event in D1 plugin_kv.
+      await compactAnalyticsBuckets(db, { nowSec: nowSec + 60, env });
+      expect(store.has(ANALYTICS_RECENT_KEY)).toBe(false);
+      expect((await readCompactionState(db)).recentRingMigrated).toBe(true);
+
+      const kvRow = sqlite
+        .query("SELECT value_json FROM plugin_kv WHERE plugin_id = ? AND key = ?")
+        .get(RECENT_RING_PLUGIN_ID, RECENT_RING_KV_KEY) as { value_json: string } | null;
+      const events = decodeRecentRingJson(kvRow?.value_json);
+      expect(events).toHaveLength(1);
+      expect(events[0]?.path).toBe("/post/legacy");
+
+      // Third compaction with no spooled events performs 0 R2 ring reads/deletes and 0 plugin_kv writes.
+      const getsBefore = gets.length;
+      const deletesBefore = deletes.length;
+      let kvWrites = 0;
+      const origPrepare = db.prepare.bind(db);
+      db.prepare = ((sql: string) => {
+        if (/INSERT INTO plugin_kv/i.test(sql)) kvWrites += 1;
+        return origPrepare(sql);
+      }) as D1Database["prepare"];
+      try {
+        await compactAnalyticsBuckets(db, { nowSec: nowSec + 120, env });
+      } finally {
+        db.prepare = origPrepare;
+      }
+      expect(gets.slice(getsBefore)).not.toContain(ANALYTICS_RECENT_KEY);
+      expect(deletes.slice(deletesBefore)).not.toContain(ANALYTICS_RECENT_KEY);
+      expect(kvWrites).toBe(0);
     } finally {
       sqlite.close();
     }

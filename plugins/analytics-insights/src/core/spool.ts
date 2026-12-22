@@ -1,9 +1,12 @@
 import { METRIC, type MetricCode } from "./constants.ts";
 
 export const ANALYTICS_SPOOL_PREFIX = "_rin_analytics_spool/";
+/**
+ * Legacy R2 key retained solely for one-time migration & deletion of older
+ * public-bucket ring buffers. New ring data is stored in D1 `plugin_kv`.
+ */
 export const ANALYTICS_RECENT_KEY = "_rin_analytics_recent.json";
 export const MAX_SPOOL_DRAIN_OBJECTS = 200;
-export const MAX_RECENT_RING_ITEMS = 200;
 export const SPOOL_MAX_BATCH = 25;
 
 export interface SpooledAnalyticsEvent {
@@ -142,37 +145,47 @@ export async function drainSpooledAnalyticsEvents(
   return { events, keys: readableKeys };
 }
 
-export async function readRecentRingBuffer(bucket: R2Bucket): Promise<SpooledAnalyticsEvent[]> {
+/**
+ * Reads the legacy `_rin_analytics_recent.json` object from R2 solely for
+ * one-time migration into D1 `plugin_kv` and subsequent deletion.
+ * Returns `existed: true` even if JSON parsing fails so stale objects are purged.
+ */
+export async function readLegacyR2RecentRing(
+  bucket: R2Bucket,
+): Promise<{ existed: boolean; events: SpooledAnalyticsEvent[] }> {
   const obj = await bucket.get(ANALYTICS_RECENT_KEY);
-  if (!obj) return [];
+  if (!obj) return { existed: false, events: [] };
   try {
     const parsed = JSON.parse(await obj.text()) as unknown;
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (item): item is SpooledAnalyticsEvent =>
-        Boolean(item) &&
-        typeof item === "object" &&
-        typeof (item as SpooledAnalyticsEvent).ts === "number" &&
-        typeof (item as SpooledAnalyticsEvent).path === "string",
-    );
+    if (!Array.isArray(parsed)) {
+      console.warn("[analytics-insights] Legacy R2 recent ring buffer is not an array");
+      return { existed: true, events: [] };
+    }
+    const events: SpooledAnalyticsEvent[] = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== "object") continue;
+      const rec = item as Partial<SpooledAnalyticsEvent>;
+      if (
+        typeof rec.ts === "number" &&
+        Number.isFinite(rec.ts) &&
+        (rec.metric === METRIC.VISIT || rec.metric === METRIC.COMMENT) &&
+        typeof rec.path === "string"
+      ) {
+        events.push({
+          ts: Math.trunc(rec.ts),
+          metric: rec.metric,
+          path: rec.path,
+          region: typeof rec.region === "string" ? rec.region : "unknown",
+          ip: typeof rec.ip === "string" ? rec.ip : "unknown",
+          referer: typeof rec.referer === "string" ? rec.referer : "",
+        });
+      }
+    }
+    return { existed: true, events };
   } catch (err) {
-    console.warn("[analytics-insights] Failed parsing R2 recent ring buffer:", err);
-    return [];
+    console.warn("[analytics-insights] Failed parsing legacy R2 recent ring buffer:", err);
+    return { existed: true, events: [] };
   }
-}
-
-export async function appendRecentRingBuffer(
-  bucket: R2Bucket,
-  newEvents: readonly SpooledAnalyticsEvent[],
-): Promise<void> {
-  if (newEvents.length === 0) return;
-  const existing = await readRecentRingBuffer(bucket);
-  const merged = [...newEvents, ...existing]
-    .sort((a, b) => b.ts - a.ts)
-    .slice(0, MAX_RECENT_RING_ITEMS);
-  await bucket.put(ANALYTICS_RECENT_KEY, JSON.stringify(merged), {
-    httpMetadata: { contentType: "application/json", cacheControl: "no-store" },
-  });
 }
 
 export async function readUncompactedSpooledEvents(
@@ -191,15 +204,4 @@ export async function readUncompactedSpooledEvents(
     }),
   );
   return spooled;
-}
-
-export async function readRecentSpooledAndRingEvents(
-  bucket: R2Bucket,
-  maxObjects = 20,
-): Promise<SpooledAnalyticsEvent[]> {
-  const [spooled, ring] = await Promise.all([
-    readUncompactedSpooledEvents(bucket, maxObjects),
-    readRecentRingBuffer(bucket),
-  ]);
-  return [...spooled, ...ring].sort((a, b) => b.ts - a.ts);
 }
