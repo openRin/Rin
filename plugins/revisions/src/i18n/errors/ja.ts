@@ -3,4 +3,6 @@ export const revisionsServerErrors = {
   "revisions.invalidRevisionId": "無効な履歴バージョン ID です",
   "revisions.notFound": "履歴バージョンが見つかりません",
   "revisions.notOwner": "この記事の履歴にアクセスする権限がありません",
+  "revisions.restoreConflict":
+    "記事が同時に変更されました。再読み込みしてから復元をやり直してください",
 } as const;

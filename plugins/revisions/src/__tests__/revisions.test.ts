@@ -37,14 +37,22 @@ function createLocalD1(sqlite: Database): D1Database {
         const info = sqlite.prepare(sql).run(...(args as []));
         return { results: [], success: true, meta: { changes: info.changes } };
       },
+      _execInBatch() {
+        if (/^\s*SELECT\b/i.test(sql) || /\bRETURNING\b/i.test(sql)) {
+          const results = sqlite.prepare(sql).all(...(args as []));
+          return { results, success: true, meta: { changes: 0 } };
+        }
+        const info = sqlite.prepare(sql).run(...(args as []));
+        return { results: [], success: true, meta: { changes: info.changes } };
+      },
     };
     return stmt;
   };
   return {
     prepare: makeStmt,
-    async batch(stmts: Array<{ all: () => Promise<unknown> }>) {
+    async batch(stmts: Array<{ _execInBatch: () => unknown }>) {
       const out = [];
-      for (const s of stmts) out.push(await s.all());
+      for (const s of stmts) out.push(s._execInBatch());
       return out;
     },
   } as unknown as D1Database;
@@ -72,7 +80,8 @@ function createFixture() {
       render_mode TEXT NOT NULL DEFAULT 'edge-fallback',
       plain_text TEXT NOT NULL DEFAULT '',
       sort_order INTEGER NOT NULL DEFAULT 0,
-      updated_at TEXT NOT NULL
+      updated_at TEXT NOT NULL,
+      UNIQUE(entry_id, locale)
     );
   `);
   for (const mig of REVISIONS_MIGRATIONS) {
@@ -372,5 +381,153 @@ describe("revisions store & routes unit tests", () => {
       type: "entries:compile-translation",
       data: { entryId: 10, locale: "ja" },
     });
+  });
+
+  test("returns 409 without side effects when entry_translations changes concurrently during restore", async () => {
+    const { sqlite, db, queued, request } = createFixture();
+    const rinDb = db as unknown as RinD1Database;
+
+    await recordRevisionsOnEntryUpdate({
+      db: rinDb,
+      entryId: 10,
+      actorId: 1,
+      previousTranslations: [
+        { locale: "en", title: "Title V0", summary: "Sum V0", contentMd: "Body V0" },
+      ],
+      nextTranslations: [
+        { locale: "en", title: "Title V1", summary: "Sum V1", contentMd: "Body V1" },
+      ],
+    });
+    const [rev] = await listEntryRevisions(db, 10, "en");
+    const epochBefore = (
+      sqlite.prepare("SELECT value_json FROM site_settings WHERE key = 'cache.epoch'").get() as {
+        value_json: string;
+      }
+    ).value_json;
+
+    const origBatch = db.batch.bind(db);
+    let batchCall = 0;
+    db.batch = (async (stmts: D1PreparedStatement[]) => {
+      batchCall += 1;
+      if (batchCall === 2) {
+        sqlite
+          .prepare(
+            "UPDATE entry_translations SET title = 'Concurrent Edit', updated_at = '2026-12-22T01:00:00.000Z' WHERE entry_id = 10 AND locale = 'en'",
+          )
+          .run();
+      }
+      return origBatch(stmts);
+    }) as D1Database["batch"];
+
+    const res = await request(`/v1/admin/entries/10/revisions/${rev!.id}/restore`, {
+      method: "POST",
+    });
+    expect(res.status).toBe(409);
+    const body = (await res.json()) as { error?: { code?: string } };
+    expect(body.error?.code).toBe("CONFLICT");
+
+    const row = sqlite
+      .prepare("SELECT title FROM entry_translations WHERE entry_id = 10 AND locale = 'en'")
+      .get() as { title: string };
+    expect(row.title).toBe("Concurrent Edit");
+
+    const afterRevs = await listEntryRevisions(db, 10, "en");
+    expect(afterRevs).toHaveLength(1);
+    expect(afterRevs.some((r) => r.reason === "before-restore")).toBe(false);
+
+    const epochAfter = (
+      sqlite.prepare("SELECT value_json FROM site_settings WHERE key = 'cache.epoch'").get() as {
+        value_json: string;
+      }
+    ).value_json;
+    expect(epochAfter).toBe(epochBefore);
+    expect(queued).toHaveLength(0);
+  });
+
+  test("returns 409 via ON CONFLICT DO NOTHING when deleted locale is recreated concurrently", async () => {
+    const { sqlite, db, queued, request } = createFixture();
+    const rinDb = db as unknown as RinD1Database;
+
+    await recordRevisionsOnEntryUpdate({
+      db: rinDb,
+      entryId: 10,
+      actorId: 1,
+      previousTranslations: [{ locale: "ja", title: "Old JA", summary: "", contentMd: "old" }],
+      nextTranslations: [],
+    });
+    const [rev] = await listEntryRevisions(db, 10, "ja");
+
+    const origBatch = db.batch.bind(db);
+    let batchCall = 0;
+    db.batch = (async (stmts: D1PreparedStatement[]) => {
+      batchCall += 1;
+      if (batchCall === 2) {
+        sqlite
+          .prepare(
+            "INSERT INTO entry_translations (entry_id, locale, title, summary, content_md, updated_at) VALUES (10, 'ja', 'New JA', '', 'new', '2026-12-22T02:00:00.000Z')",
+          )
+          .run();
+      }
+      return origBatch(stmts);
+    }) as D1Database["batch"];
+
+    const res = await request(`/v1/admin/entries/10/revisions/${rev!.id}/restore`, {
+      method: "POST",
+    });
+    expect(res.status).toBe(409);
+
+    const row = sqlite
+      .prepare("SELECT title FROM entry_translations WHERE entry_id = 10 AND locale = 'ja'")
+      .get() as { title: string };
+    expect(row.title).toBe("New JA");
+    expect(queued).toHaveLength(0);
+  });
+
+  test("returns 200 with committed restore when post-commit queue enqueue fails", async () => {
+    const { sqlite, db, env, request } = createFixture();
+    const rinDb = db as unknown as RinD1Database;
+
+    await recordRevisionsOnEntryUpdate({
+      db: rinDb,
+      entryId: 10,
+      actorId: 1,
+      previousTranslations: [
+        { locale: "en", title: "Title V0", summary: "Sum V0", contentMd: "Body V0" },
+      ],
+      nextTranslations: [
+        { locale: "en", title: "Title V1", summary: "Sum V1", contentMd: "Body V1" },
+      ],
+    });
+    const [rev] = await listEntryRevisions(db, 10, "en");
+
+    env.TASK_QUEUE = {
+      async send() {
+        throw new Error("queue unavailable");
+      },
+    } as unknown as Queue<unknown>;
+
+    const warnings: unknown[] = [];
+    const origWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args);
+    };
+    try {
+      const res = await request(`/v1/admin/entries/10/revisions/${rev!.id}/restore`, {
+        method: "POST",
+      });
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as RestoreRevisionResponseDTO;
+      expect(body.title).toBe("Title V0");
+    } finally {
+      console.warn = origWarn;
+    }
+
+    const row = sqlite
+      .prepare(
+        "SELECT title, render_version FROM entry_translations WHERE entry_id = 10 AND locale = 'en'",
+      )
+      .get() as { title: string; render_version: number };
+    expect(row).toEqual({ title: "Title V0", render_version: 0 });
+    expect(warnings.length).toBeGreaterThanOrEqual(1);
   });
 });

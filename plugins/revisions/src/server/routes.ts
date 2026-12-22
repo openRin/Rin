@@ -11,9 +11,9 @@ import {
   mapRevisionDetailRow,
   mapRevisionListRows,
   mapRevisionRestoreRow,
+  prepareConditionalInsertRevisionStatement,
   prepareGetEntryRevisionDetailStatement,
   prepareGetEntryRevisionForRestoreStatement,
-  prepareInsertRevisionStatement,
   prepareListEntryRevisionsStatement,
   preparePruneRevisionsStatement,
   type RevisionDetailRow,
@@ -131,12 +131,15 @@ export function createRevisionRoutes(): Router<ServerEnv> {
 
     requireTaskQueue(c.env);
 
-    const nowIso = new Date().toISOString();
-    const writeStmts: D1PreparedStatement[] = [];
+    const nowMs = Date.now();
+    let nowIso = new Date(nowMs).toISOString();
+    if (current && current.updatedAt === nowIso) {
+      nowIso = new Date(nowMs + 1).toISOString();
+    }
 
     if (current) {
-      writeStmts.push(
-        prepareInsertRevisionStatement(db, {
+      const casResults = await db.batch([
+        prepareConditionalInsertRevisionStatement(db, {
           entryId,
           locale: revision.locale,
           title: current.title,
@@ -145,11 +148,11 @@ export function createRevisionRoutes(): Router<ServerEnv> {
           authorId: user.id,
           reason: "before-restore",
           createdAt: nowIso,
+          expectedUpdatedAt: current.updatedAt,
         }),
-        preparePruneRevisionsStatement(db, entryId, revision.locale),
         db
           .prepare(
-            "UPDATE entry_translations SET title = ?, summary = ?, content_md = ?, render_version = 0, updated_at = ? WHERE entry_id = ? AND locale = ?",
+            "UPDATE entry_translations SET title = ?, summary = ?, content_md = ?, render_version = 0, updated_at = ? WHERE entry_id = ? AND locale = ? AND updated_at = ?",
           )
           .bind(
             revision.title,
@@ -158,15 +161,20 @@ export function createRevisionRoutes(): Router<ServerEnv> {
             nowIso,
             entryId,
             revision.locale,
+            current.updatedAt,
           ),
-      );
+      ]);
+      if ((casResults[1]?.meta?.changes ?? 0) !== 1) {
+        throw new AppError("CONFLICT", 409, "revisions.restoreConflict");
+      }
     } else {
-      writeStmts.push(
+      const casResults = await db.batch([
         db
           .prepare(
             `INSERT INTO entry_translations
                (entry_id, locale, title, summary, ai_summary, content_md, rendered_html, toc_json, features_json, render_version, render_mode, plain_text, sort_order, updated_at)
-             VALUES (?, ?, ?, ?, NULL, ?, '', '[]', ?, 0, 'edge-fallback', '', 99, ?)`,
+             VALUES (?, ?, ?, ?, NULL, ?, '', '[]', ?, 0, 'edge-fallback', '', 99, ?)
+             ON CONFLICT(entry_id, locale) DO NOTHING`,
           )
           .bind(
             entryId,
@@ -177,26 +185,34 @@ export function createRevisionRoutes(): Router<ServerEnv> {
             DEFAULT_FEATURES_JSON,
             nowIso,
           ),
-      );
+      ]);
+      if ((casResults[0]?.meta?.changes ?? 0) !== 1) {
+        throw new AppError("CONFLICT", 409, "revisions.restoreConflict");
+      }
     }
 
     const isPublished = entry.status === "published";
-    writeStmts.push(
+    const followUpStmts: D1PreparedStatement[] = [
+      ...(current ? [preparePruneRevisionsStatement(db, entryId, revision.locale)] : []),
       db.prepare("UPDATE entries SET updated_at = ? WHERE id = ?").bind(nowIso, entryId),
       ...(isPublished ? [prepareCacheEpochBumpStatement(db, nowIso)] : []),
-    );
+    ];
 
-    const batchResults = await db.batch(writeStmts);
+    const batchResults = await db.batch(followUpStmts);
     const cacheEpoch = isPublished
       ? parseCacheEpochFromBatchResult(
           batchResults[batchResults.length - 1] as D1Result<{ value_json?: string }>,
         )
       : 0;
 
-    await enqueueTask(c.env, {
-      type: COMPILE_TRANSLATION_TASK,
-      data: { entryId, locale: revision.locale },
-    });
+    try {
+      await enqueueTask(c.env, {
+        type: COMPILE_TRANSLATION_TASK,
+        data: { entryId, locale: revision.locale },
+      });
+    } catch (err) {
+      console.warn("[revisions] Failed to enqueue translation compile after restore:", err);
+    }
 
     const host = c.get("pluginHost");
     if (host) {

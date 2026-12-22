@@ -32,6 +32,44 @@ export function prepareInsertRevisionStatement(
     );
 }
 
+export function prepareConditionalInsertRevisionStatement(
+  db: D1Database,
+  input: {
+    entryId: number;
+    locale: string;
+    title: string;
+    summary: string;
+    contentMd: string;
+    authorId: number | null;
+    reason: "save" | "before-restore";
+    createdAt: string;
+    expectedUpdatedAt: string;
+  },
+): D1PreparedStatement {
+  return db
+    .prepare(
+      `INSERT INTO entry_revisions (entry_id, locale, title, summary, content_md, author_id, reason, created_at)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?
+       WHERE EXISTS (
+         SELECT 1 FROM entry_translations
+         WHERE entry_id = ? AND locale = ? AND updated_at = ?
+       )`,
+    )
+    .bind(
+      input.entryId,
+      input.locale,
+      input.title,
+      input.summary,
+      input.contentMd,
+      input.authorId,
+      input.reason,
+      input.createdAt,
+      input.entryId,
+      input.locale,
+      input.expectedUpdatedAt,
+    );
+}
+
 export function preparePruneRevisionsStatement(
   db: D1Database,
   entryId: number,
@@ -127,6 +165,7 @@ export interface RevisionRestoreRow extends RevisionDetailRow {
   current_title: string | null;
   current_summary: string | null;
   current_content_md: string | null;
+  current_updated_at: string | null;
 }
 
 export interface RevisionRestoreLookup {
@@ -135,6 +174,7 @@ export interface RevisionRestoreLookup {
     title: string;
     summary: string;
     contentMd: string;
+    updatedAt: string;
   } | null;
 }
 
@@ -249,7 +289,8 @@ export function prepareGetEntryRevisionForRestoreStatement(
       `SELECT r.id, r.entry_id, r.locale, r.title, r.summary, r.content_md, r.reason,
               r.author_id, u.display_name AS author_name, r.created_at,
               t.id AS current_translation_id, t.title AS current_title,
-              t.summary AS current_summary, t.content_md AS current_content_md
+              t.summary AS current_summary, t.content_md AS current_content_md,
+              t.updated_at AS current_updated_at
        FROM entry_revisions r
        LEFT JOIN users u ON r.author_id = u.id
        LEFT JOIN entry_translations t ON t.entry_id = r.entry_id AND t.locale = r.locale
@@ -272,6 +313,7 @@ export function mapRevisionRestoreRow(
             title: row.current_title ?? "",
             summary: row.current_summary ?? "",
             contentMd: row.current_content_md ?? "",
+            updatedAt: row.current_updated_at ?? "",
           }
         : null,
   };
