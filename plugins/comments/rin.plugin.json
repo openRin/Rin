@@ -3,7 +3,7 @@
   "id": "comments",
   "kind": "plugin",
   "name": "Comments",
-  "version": "1.2.8",
+  "version": "1.2.9-dev",
   "author": "Rin",
   "description": "Guest and member discussions with moderation and notifications",
   "i18n": {
