@@ -143,6 +143,7 @@ export async function queryAnalyticsTimeseries(
   const rows: ChartBucketRow[] = [];
   let storage: ReturnType<typeof buildStorageStatsFromTierCounts>;
   let legacyMigrated = false;
+  let pendingDeleteSpoolKeys: string[] = [];
 
   try {
     const rollupStmt =
@@ -186,6 +187,7 @@ export async function queryAnalyticsTimeseries(
       (stateRes?.results?.[0] as { value_json?: string } | undefined)?.value_json,
     );
     legacyMigrated = Boolean(state.legacyMigrated);
+    pendingDeleteSpoolKeys = state.pendingDeleteSpoolKeys ?? [];
     storage = buildStorageStatsFromTierCounts(
       state.tierCounts ?? { fine5m: 0, hourly1h: 0, daily1d: 0 },
       state,
@@ -271,7 +273,10 @@ export async function queryAnalyticsTimeseries(
   const mirrorBucket = params.env ? resolveMirrorBucket(params.env)?.bucket : undefined;
   if (mirrorBucket) {
     try {
-      const spooled = await readUncompactedSpooledEvents(mirrorBucket);
+      const excludeKeys = pendingDeleteSpoolKeys.length
+        ? new Set(pendingDeleteSpoolKeys)
+        : undefined;
+      const spooled = await readUncompactedSpooledEvents(mirrorBucket, 50, excludeKeys);
       const spoolAgg = new Map<string, ChartBucketRow>();
       for (const ev of spooled) {
         if (ev.ts < firstSlot || ev.ts >= windowEnd) continue;

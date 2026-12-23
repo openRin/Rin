@@ -2,9 +2,10 @@ import type {
   AnalyticsRecentEventDTO,
   AnalyticsRecentEventsResponseDTO,
 } from "@openrin/blog-core/contracts";
+import { BLOG_SETTING_KEYS } from "@openrin/blog-core/contracts";
 import type { RinEnv } from "@openrin/server";
 import { resolveMirrorBucket } from "@openrin/server/bindings";
-import { isMissingTableError } from "../core/compactor-stats.ts";
+import { isMissingTableError, parseCompactionStateJson } from "../core/compactor-stats.ts";
 import { METRIC } from "../core/constants.ts";
 import { decodeRecentRingJson, prepareReadRecentRingStatement } from "../core/recent-ring.ts";
 import { normalizeRefererKey, sanitizeRefererUrl } from "../core/referer.ts";
@@ -66,15 +67,25 @@ export async function queryRecentAnalyticsEvents(
     "ORDER BY id DESC LIMIT ?";
 
   const includeRing = !(params.beforeId !== undefined && params.beforeId > 0);
+  const mirrorBucket = params.env ? resolveMirrorBucket(params.env)?.bucket : undefined;
+  const needPendingDeletes = Boolean(includeRing && mirrorBucket);
   let rawRows: RecentEventRow[] = [];
   let totalBuffered = 0;
   let d1RingEvents: SpooledAnalyticsEvent[] = [];
+  let pendingDeleteSpoolKeys: string[] = [];
 
   try {
     const batchResults = await db.batch([
       db.prepare(listSql).bind(...binds, limit + 1),
       db.prepare("SELECT COUNT(*) AS total FROM analytics_events"),
       ...(includeRing ? [prepareReadRecentRingStatement(db)] : []),
+      ...(needPendingDeletes
+        ? [
+            db
+              .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
+              .bind(BLOG_SETTING_KEYS.ANALYTICS_INSIGHTS_STATE),
+          ]
+        : []),
     ]);
     rawRows = (batchResults[0]?.results ?? []) as RecentEventRow[];
     totalBuffered = Number(
@@ -85,6 +96,12 @@ export async function queryRecentAnalyticsEvents(
         (batchResults[2]?.results?.[0] as { value_json?: string } | undefined)?.value_json,
       );
     }
+    if (needPendingDeletes) {
+      const state = parseCompactionStateJson(
+        (batchResults[3]?.results?.[0] as { value_json?: string } | undefined)?.value_json,
+      );
+      pendingDeleteSpoolKeys = state.pendingDeleteSpoolKeys ?? [];
+    }
   } catch (error) {
     if (!isMissingTableError(error)) {
       throw error;
@@ -93,10 +110,12 @@ export async function queryRecentAnalyticsEvents(
 
   // Merge uncompacted R2 spool + compact D1 ring buffer events on initial page load (beforeId unset).
   let spooledEvents: SpooledAnalyticsEvent[] = [];
-  const mirrorBucket = params.env ? resolveMirrorBucket(params.env)?.bucket : undefined;
   if (mirrorBucket && includeRing) {
     try {
-      spooledEvents = await readUncompactedSpooledEvents(mirrorBucket, 20);
+      const excludeKeys = pendingDeleteSpoolKeys.length
+        ? new Set(pendingDeleteSpoolKeys)
+        : undefined;
+      spooledEvents = await readUncompactedSpooledEvents(mirrorBucket, 20, excludeKeys);
     } catch (err) {
       console.warn("[analytics-insights] Failed reading R2 uncompacted spool events:", err);
     }
