@@ -3,6 +3,7 @@ import { resolveMirrorBucket } from "@openrin/server/bindings";
 import {
   normalizePageInputDepTags,
   PAGE_INPUT_DEPS_R2_KEY,
+  type PageInputDepsEntry,
   syncPageInputDepsInR2,
 } from "@openrin/server/input-provenance";
 import { findActiveJobByDedupeKey } from "@openrin/server/task-manager";
@@ -83,6 +84,27 @@ type FinalizeOptions = Pick<
   Pick<MirrorJobPlan, "startedAt"> &
   Partial<Omit<RenderBatchResult, "writtenKeys">>;
 
+function hasMirrorDepsDiff(
+  existingByPath: Record<string, string[]>,
+  depEntries: readonly PageInputDepsEntry[],
+): boolean {
+  for (const entry of depEntries) {
+    const path = entry.path.trim();
+    if (!path) continue;
+    const normalized = normalizePageInputDepTags(entry.tags).sort();
+    const prev = existingByPath[path];
+    if (normalized.length === 0) {
+      if (prev !== undefined) return true;
+      continue;
+    }
+    if (!prev || prev.length !== normalized.length) return true;
+    for (let i = 0; i < normalized.length; i += 1) {
+      if (prev[i] !== normalized[i]) return true;
+    }
+  }
+  return false;
+}
+
 export async function finalizeSmallMirrorPlan(
   bucket: R2Bucket,
   env: RinEnv,
@@ -134,13 +156,20 @@ export async function finalizeSmallMirrorPlan(
     );
     await writeMirrorJson(bucket, PAGE_INPUT_DEPS_R2_KEY, { version: 1, byPath });
   } else if (depEntries.length || allKeysToDelete.length) {
-    const deletedPaths = new Set<string>();
-    for (const key of allKeysToDelete) {
-      const publicPath = r2KeyToPublicPath(key);
-      deletedPaths.add(publicPath);
-      if (/^\/[a-z]{2}(?:-[a-z]{2})?$/i.test(publicPath)) deletedPaths.add(`${publicPath}/`);
+    const existingDeps = "depsByPath" in plan ? plan.depsByPath : undefined;
+    const skipDepsSync =
+      allKeysToDelete.length === 0 &&
+      Boolean(existingDeps) &&
+      !hasMirrorDepsDiff(existingDeps!, depEntries);
+    if (!skipDepsSync) {
+      const deletedPaths = new Set<string>();
+      for (const key of allKeysToDelete) {
+        const publicPath = r2KeyToPublicPath(key);
+        deletedPaths.add(publicPath);
+        if (/^\/[a-z]{2}(?:-[a-z]{2})?$/i.test(publicPath)) deletedPaths.add(`${publicPath}/`);
+      }
+      await syncPageInputDepsInR2(bucket, depEntries, [...deletedPaths]);
     }
-    await syncPageInputDepsInR2(bucket, depEntries, [...deletedPaths]);
   }
   await writeMirrorManifest(bucket, {
     epoch: plan.epoch,

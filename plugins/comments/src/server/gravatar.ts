@@ -88,7 +88,7 @@ export function md5Hex(input: string): string {
 /** Validate and normalize a Gravatar/mirror avatar base URL (`https://` only, no credentials). */
 export function normalizeGravatarBaseUrl(raw: unknown): string {
   const trimmed = typeof raw === "string" ? raw.trim() : "";
-  if (!trimmed) return DEFAULT_GRAVATAR_BASE_URL;
+  if (!trimmed || trimmed === DEFAULT_GRAVATAR_BASE_URL) return DEFAULT_GRAVATAR_BASE_URL;
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol !== "https:" || parsed.username || parsed.password) {

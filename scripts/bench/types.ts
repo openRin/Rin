@@ -61,6 +61,7 @@ export interface FreeTierScenarioEntry {
   readonly queueOpsPerOp: number;
   readonly cpuMedianMs: number;
   readonly cpuP95Ms: number;
+  readonly queueCpuP95Ms?: number;
   readonly dailyD1RowsWritten: number;
   readonly dailyD1RowsRead: number;
   readonly dailyR2ClassAOps: number;

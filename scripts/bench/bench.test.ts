@@ -542,6 +542,15 @@ describe("bench helpers", () => {
     // Guard sdk#91: internal plugin_tables / plugin_kv / analytics_events writes must never trigger mirror rebuilds
     expect(byId.get("internal_noise_writes")?.r2ClassAPerOp).toBe(0);
     expect(byId.get("internal_noise_writes")?.queueOpsPerOp).toBe(0);
+    // Guard HTTP vs async queue CPU separation while preserving end-to-end quota accounting.
+    const guestComment = byId.get("guest_comment_create");
+    expect(guestComment?.queueOpsPerOp ?? 0).toBeGreaterThan(0);
+    expect(guestComment?.r2ClassAPerOp ?? 0).toBeGreaterThan(0);
+    expect(guestComment?.queueCpuP95Ms ?? -1).toBeGreaterThan(0);
+    expect(Number.isFinite(guestComment?.queueCpuP95Ms)).toBe(true);
+    const visitBeacon = byId.get("analytics_visit_beacon");
+    expect(visitBeacon?.queueCpuP95Ms ?? -1).toBeGreaterThanOrEqual(0);
+    expect(Number.isFinite(visitBeacon?.queueCpuP95Ms)).toBe(true);
     // Guard steady-state diffing & background_jobs throttling: deploy refresh with unchanged hashes
     // only updates background_jobs at milestone chunks (mult=4), whereas a regressed full
     // page_input_deps rewrite (~1,339 rows * 2 * 3x ≈ 8,034) exceeds this cap by >100x.

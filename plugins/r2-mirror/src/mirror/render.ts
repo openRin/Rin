@@ -51,12 +51,14 @@ export function emptyRenderBatch(): RenderBatchResult {
   };
 }
 
+const TEXT_ENCODER = new TextEncoder();
+
 export async function computeMirrorContentHash(
   contentType: string,
   cacheControl: string,
   bytes: Uint8Array,
 ) {
-  const header = new TextEncoder().encode(`${contentType}\n${cacheControl}\n`);
+  const header = TEXT_ENCODER.encode(`${contentType}\n${cacheControl}\n`);
   const input = new Uint8Array(header.length + bytes.length);
   input.set(header);
   input.set(bytes, header.length);
@@ -133,15 +135,28 @@ export async function renderPathToR2Detailed(
     const hash = await computeMirrorContentHash(contentType, cacheControl, bytes);
     const result = { key, pathname, deps: [...traceDeps], hash };
     // A cancelled publisher may have replaced the bytes without committing its manifest.
-    const current =
-      (fence?.taskJobId && env.DB) || hash === prevHash ? await bucket.head(key) : null;
-    if (hash === prevHash && current?.customMetadata?.mirrorHash === hash)
-      return { ...result, status: "unchanged" };
-    let onlyIf: R2Conditional | undefined;
-    if (fence?.taskJobId && env.DB) {
-      if (await isMirrorTaskSuperseded(env.DB, fence.taskJobId, fence.taskGeneration)) {
+    const fenced = Boolean(fence?.taskJobId && env.DB);
+    let current: R2Object | null = null;
+    if (fenced && hash !== prevHash) {
+      const [head, superseded] = await Promise.all([
+        bucket.head(key),
+        isMirrorTaskSuperseded(env.DB, fence!.taskJobId, fence!.taskGeneration),
+      ]);
+      if (superseded) return { key, pathname, status: "failed" };
+      current = head;
+    } else if (fenced || hash === prevHash) {
+      current = await bucket.head(key);
+      if (hash === prevHash && current?.customMetadata?.mirrorHash === hash)
+        return { ...result, status: "unchanged" };
+      if (
+        fenced &&
+        (await isMirrorTaskSuperseded(env.DB, fence!.taskJobId, fence!.taskGeneration))
+      ) {
         return { key, pathname, status: "failed" };
       }
+    }
+    let onlyIf: R2Conditional | undefined;
+    if (fenced) {
       onlyIf = current?.etag
         ? { etagMatches: current.etag }
         : current
@@ -177,15 +192,15 @@ export async function renderBatchToR2Detailed(
   prevHashes?: Record<string, string>,
   fence?: RenderFence,
 ): Promise<CompatibleBatchResult> {
-  const site =
-    preloadedSite ?? (await fetchSiteContextWithConfig(resolveMirrorDb(env, d1Bookmark)));
+  const renderEnv = d1Bookmark ? { ...env, DB: resolveMirrorDb(env, d1Bookmark) } : env;
+  const site = preloadedSite ?? (await fetchSiteContextWithConfig(renderEnv.DB));
   const results = await runBounded(paths, CONCURRENCY, (path) =>
     renderPathToR2Detailed(
       bucket,
-      env,
+      renderEnv,
       origin,
       path,
-      d1Bookmark,
+      undefined,
       cache,
       site,
       prevHashes?.[publicPathToR2Key(path)],

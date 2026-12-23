@@ -2,6 +2,7 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import * as fastReaderMod from "@openrin/blog-core/fast-reader";
 import { DEFAULT_R2_CACHE_CONFIG, type PublicSiteConfig } from "@openrin/contracts";
 import type { RinEnv } from "@openrin/server";
+import * as inputProvenanceMod from "@openrin/server/input-provenance";
 import * as webHostMod from "@openrin/web-host";
 import {
   buildCorePaths,
@@ -1408,5 +1409,167 @@ describe("Track 1 edge-case invariants: paths, markers, finalize & helpers", () 
     expect(chunks).toEqual([[1, 2], [3]]);
     chunks[0]!.push(99);
     expect(frozen).toEqual([1, 2, 3]);
+  });
+
+  test("inline deps sync reads _rin_mirror_deps.json once and skips write when dep tags are unchanged", async () => {
+    const { bucket, store, putCalls } = createMemoryR2({
+      [MANIFEST_KEY]: JSON.stringify({
+        epoch: 4,
+        keys: ["post/hello/index.html", "index.html"],
+        hashes: {},
+      }),
+      [DEPS_KEY]: JSON.stringify({
+        version: 1,
+        byPath: { "/post/hello": ["comments:entry:1", "entry:1"] },
+      }),
+    });
+    let depsGets = 0;
+    const origGet = bucket.get.bind(bucket);
+    bucket.get = (async (key: string) => {
+      if (key === DEPS_KEY) depsGets += 1;
+      return origGet(key);
+    }) as R2Bucket["get"];
+
+    spies.push(spyOn(fastReaderMod, "fetchSiteContextFast").mockResolvedValue(makeFakeSite()));
+    const env = { DB: createJobTrackingDb().db, SITE_BUCKET: bucket } as unknown as RinEnv;
+    const plan = await prepareMirrorPlan(env, {
+      scope: "deps",
+      targets: ["comments:entry:1"],
+      paths: ["/post/hello"],
+    });
+    expect(plan).not.toBeNull();
+    expect(plan?.depsByPath).toEqual({ "/post/hello": ["comments:entry:1", "entry:1"] });
+
+    await finalizeSmallMirrorPlan(
+      bucket,
+      env,
+      "https://blog.example",
+      plan!,
+      ["post/hello/index.html"],
+      {
+        startedAt: "2026-01-01T00:00:00.000Z",
+        depEntries: [{ path: "/post/hello", tags: ["entry:1", "comments:entry:1"] }],
+      },
+    );
+    expect(depsGets).toBe(1);
+    expect(putCalls).not.toContain(DEPS_KEY);
+    expect(JSON.parse(store.get(DEPS_KEY)!).byPath).toEqual({
+      "/post/hello": ["comments:entry:1", "entry:1"],
+    });
+  });
+
+  test("finalizeSmallMirrorPlan writes _rin_mirror_deps.json when dep tags change or keys are deleted", async () => {
+    const baseDeps = { version: 1, byPath: { "/post/hello": ["entry:1"] } };
+    const { bucket, store, putCalls } = createMemoryR2({
+      [MANIFEST_KEY]: JSON.stringify({ epoch: 4, keys: ["post/hello/index.html"], hashes: {} }),
+      [DEPS_KEY]: JSON.stringify(baseDeps),
+    });
+    const env = { DB: createJobTrackingDb().db, SITE_BUCKET: bucket } as unknown as RinEnv;
+    const plan: PreparedMirrorPlan = {
+      scope: "deps",
+      epoch: 4,
+      pathsToWrite: ["/post/hello"],
+      keysToDelete: [],
+      baseKeys: [],
+      prevKeys: ["post/hello/index.html"],
+      entryKeys: {},
+      depsByPath: { "/post/hello": ["entry:1"] },
+    };
+
+    await finalizeSmallMirrorPlan(
+      bucket,
+      env,
+      "https://blog.example",
+      plan,
+      ["post/hello/index.html"],
+      {
+        startedAt: "2026-01-01T00:00:00.000Z",
+        depEntries: [{ path: "/post/hello", tags: ["entry:1", "comments:entry:1"] }],
+      },
+    );
+    expect(putCalls).toContain(DEPS_KEY);
+    expect(JSON.parse(store.get(DEPS_KEY)!).byPath["/post/hello"]).toEqual([
+      "comments:entry:1",
+      "entry:1",
+    ]);
+
+    putCalls.length = 0;
+    await finalizeSmallMirrorPlan(
+      bucket,
+      env,
+      "https://blog.example",
+      { ...plan, depsByPath: { "/post/hello": ["comments:entry:1", "entry:1"] } },
+      [],
+      {
+        startedAt: "2026-01-01T00:00:00.000Z",
+        goneKeys: ["post/hello/index.html"],
+      },
+    );
+    expect(putCalls).toContain(DEPS_KEY);
+    expect(JSON.parse(store.get(DEPS_KEY)!).byPath["/post/hello"]).toBeUndefined();
+  });
+
+  test("prepareMirrorPlan falls back to lookupAffectedPages when target has no direct hit in deps snapshot", async () => {
+    const dispose = inputProvenanceMod.registerTableProvenance({
+      table: "comments",
+      entityIdColumns: ["entry_id"],
+      entityTagPrefix: "comments:entry",
+    });
+    spies.push({ mockRestore: dispose });
+    const { bucket } = createMemoryR2({
+      [MANIFEST_KEY]: JSON.stringify({
+        epoch: 4,
+        keys: ["post/legacy/index.html", "index.html"],
+        hashes: {},
+      }),
+      [DEPS_KEY]: JSON.stringify({
+        version: 1,
+        byPath: { "/post/legacy": ["table:comments"] },
+      }),
+    });
+    spies.push(spyOn(fastReaderMod, "fetchSiteContextFast").mockResolvedValue(makeFakeSite()));
+    const env = { DB: createJobTrackingDb().db, SITE_BUCKET: bucket } as unknown as RinEnv;
+    const plan = await prepareMirrorPlan(env, {
+      scope: "deps",
+      targets: ["comments:entry:42"],
+    });
+    expect(plan).not.toBeNull();
+    expect(plan?.pathsToWrite).toEqual(["/post/legacy"]);
+  });
+
+  test("chunked MirrorJobPlan persisted to R2 strips in-memory depsByPath", async () => {
+    const paths = Array.from({ length: 12 }, (_, i) => `/post/p-${i}`);
+    const byPath = Object.fromEntries(paths.map((p, i) => [p, [`entry:${i + 1}`]]));
+    const { bucket, store } = createMemoryR2({
+      [MANIFEST_KEY]: JSON.stringify({
+        epoch: 4,
+        keys: paths.map(publicPathToR2Key),
+        hashes: {},
+      }),
+      [DEPS_KEY]: JSON.stringify({ version: 1, byPath }),
+    });
+    spies.push(spyOn(fastReaderMod, "fetchSiteContextFast").mockResolvedValue(makeFakeSite()));
+    const queue = {
+      send: async () => undefined,
+      sendBatch: async () => undefined,
+    };
+    const env = {
+      DB: createJobTrackingDb().db,
+      SITE_BUCKET: bucket,
+      TASK_QUEUE: queue,
+      MIRROR_SYNC_BATCH_SIZE: "4",
+    } as unknown as RinEnv;
+
+    const res = await dispatchMirrorSyncChunked(env, "https://blog.example", {
+      scope: "deps",
+      paths,
+    });
+    expect(res.queued).toBe(true);
+    const planKey = [...store.keys()].find(
+      (k) => k.startsWith("_rin_mirror_job_") && k.endsWith(".json"),
+    );
+    expect(planKey).toBeDefined();
+    const persisted = JSON.parse(store.get(planKey!)!) as Record<string, unknown>;
+    expect("depsByPath" in persisted).toBe(false);
   });
 });

@@ -129,7 +129,10 @@ function stringList(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((s) => typeof s === "string" && s.trim());
 }
 
-export async function readDepsState(bucket: R2Bucket) {
+export type MirrorDepsSnapshot =
+  { state: "valid"; byPath: Record<string, string[]> } | { state: "empty" | "malformed" };
+
+export async function readDepsSnapshot(bucket: R2Bucket): Promise<MirrorDepsSnapshot> {
   try {
     const index = await readMirrorJson<{ version?: number; byPath?: Record<string, unknown> }>(
       bucket,
@@ -138,20 +141,24 @@ export async function readDepsState(bucket: R2Bucket) {
     const paths = index?.byPath;
     // The SDK already routes missing/empty indexes to the public fallback.
     // A malformed but nonempty map can instead look like a healthy miss.
-    if (!paths || typeof paths !== "object") return "empty";
+    if (!paths || typeof paths !== "object") return { state: "empty" };
     const entries = Object.entries(paths);
-    if (!entries.length) return "empty";
+    if (!entries.length) return { state: "empty" };
     if (
       Array.isArray(paths) ||
       (index?.version !== undefined && index.version !== 1) ||
       !entries.every(([path, tags]) => path.startsWith("/") && stringList(tags) && tags.length > 0)
     )
-      return "malformed";
-    return "valid";
+      return { state: "malformed" };
+    return { state: "valid", byPath: paths as Record<string, string[]> };
   } catch (err) {
-    if (err instanceof SyntaxError) return "empty";
+    if (err instanceof SyntaxError) return { state: "empty" };
     throw err;
   }
+}
+
+export async function readDepsState(bucket: R2Bucket) {
+  return (await readDepsSnapshot(bucket)).state;
 }
 
 export async function readMirrorManifest(bucket: R2Bucket): Promise<MirrorManifest | null> {
