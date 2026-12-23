@@ -67,7 +67,7 @@ export function compareSemver(a: string, b: string): number {
  * Publishing to a channel fast-forwards every more-aggressive channel whose
  * current dist-tag is missing or strictly older than the published version.
  */
-export const CHANNEL_CASCADE_TARGETS: Readonly<Record<string, readonly string[]>> = {
+const CHANNEL_CASCADE_TARGETS: Readonly<Record<string, readonly string[]>> = {
   latest: ["rc", "alpha", "nightly"],
   release: ["rc", "alpha", "nightly"],
   rc: ["alpha", "nightly"],

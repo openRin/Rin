@@ -1,4 +1,4 @@
-export interface DiffLine {
+interface DiffLine {
   kind: "unchanged" | "added" | "removed";
   text: string;
 }

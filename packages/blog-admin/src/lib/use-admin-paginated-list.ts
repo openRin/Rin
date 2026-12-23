@@ -26,7 +26,7 @@ export interface ClientPaginatedListOptions<T> {
   onPageChange?: () => void;
 }
 
-export interface ServerPaginatedListResult<T> {
+interface ServerPaginatedListResult<T> {
   page: Ref<number>;
   total: Ref<number>;
   totalPages: Ref<number>;
@@ -41,7 +41,7 @@ export interface ServerPaginatedListResult<T> {
   handleAfterShrink: (removedCount: number) => Promise<void>;
 }
 
-export interface ClientPaginatedListResult<T> {
+interface ClientPaginatedListResult<T> {
   page: Ref<number>;
   total: Ref<number>;
   totalPages: Ref<number>;

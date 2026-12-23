@@ -26,15 +26,9 @@ import {
 import { translateWithAi } from "./translate-text.ts";
 
 export {
-  ACTIVE_TRANSLATE_JOB_STALE_MS_ASYNC,
-  ACTIVE_TRANSLATE_JOB_STALE_MS_QUEUE,
   cancelBatchTranslateJob,
-  isAiConfigured,
-  isBatchTranslateJobActive,
-  isBatchTranslateJobRunning,
   prepareRecordBatchOutcomeStatement,
   readBatchTranslateJob,
-  recordBatchTranslateOutcome,
   startBatchTranslateJob,
 } from "./translate-job.ts";
 

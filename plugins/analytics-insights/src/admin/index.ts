@@ -2,8 +2,6 @@ import { AdminSkeleton } from "@openrin/admin-ui";
 import { RinCard } from "@openrin/ui";
 import { defineAsyncComponent, h } from "vue";
 
-export const ANALYTICS_INSIGHTS_PLUGIN_ID = "analytics-insights";
-
 const InsightsLoadingCard = {
   setup() {
     return () =>

@@ -42,7 +42,7 @@ interface MissingBlurhashRow {
   height: number | null;
 }
 
-export interface BlurhashMissingItemDTO {
+interface BlurhashMissingItemDTO {
   id: number;
   url: string;
   mimeType: string;

@@ -1,10 +1,10 @@
 /** @jsxImportSource @openrin/jsx */
 import type { CommentDTO } from "@openrin/blog-core/contracts";
+import { formatDateTimeInTz } from "@openrin/blog-core/format-time";
 import type { TranslateFn } from "@openrin/i18n/async";
 import { Avatar } from "@openrin/theme-sdk";
 import { Badge, Column, Icon, Text } from "@openrin/ui/ssr";
 import { Reply } from "lucide";
-import { formatDateTimeInTz } from "../lib/format-time.ts";
 
 interface Props {
   comment: CommentDTO;

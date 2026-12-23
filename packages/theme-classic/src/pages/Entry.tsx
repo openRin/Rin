@@ -1,3 +1,4 @@
+import { formatDateInTz } from "@openrin/blog-core/format-time";
 import { LOCALE_LABELS, resolveEffectiveTimeZone } from "@openrin/contracts/lite";
 import { buildLocalizedPath } from "@openrin/i18n/routing";
 import { RawHtml } from "@openrin/jsx";
@@ -7,7 +8,6 @@ import { Eye, EyeOff, Folder, Lock } from "lucide";
 import { ClassicToc } from "../components/ClassicToc.tsx";
 import { getClassicLabels } from "../labels.ts";
 import { BaseLayout } from "../layouts/BaseLayout.tsx";
-import { formatDateInTz } from "../lib/format-time.ts";
 import type { EntryPageSlots, EntryPageViewModel } from "../types.ts";
 
 export function Entry({

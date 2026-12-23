@@ -237,30 +237,6 @@ export const SQL_NOW_UTC = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
 export const PUBLIC_ENTRY_VIEWABLE_SQL = `e.status = 'published' AND (e.published_at IS NULL OR e.published_at <= ${SQL_NOW_UTC})`;
 export const PUBLIC_ENTRY_LISTED_SQL = `${PUBLIC_ENTRY_VIEWABLE_SQL} AND e.listed = 1`;
 
-export function buildPublishedWhereAndArgs(
-  type: EntryType,
-  filterPlans: readonly FastBatchFilterPlan[],
-  localeForFilter: SupportedLocale | null,
-): { whereSql: string; whereArgs: (string | number)[] } {
-  const whereParts = ["e.type = ?", PUBLIC_ENTRY_LISTED_SQL];
-  const whereArgs: (string | number)[] = [type];
-  for (const plan of filterPlans) {
-    if (plan.whereSql) {
-      whereParts.push(plan.whereSql);
-      whereArgs.push(...plan.whereArgs);
-    }
-  }
-  if (localeForFilter) {
-    whereParts.push(
-      "EXISTS (SELECT 1 FROM entry_translations t_loc WHERE t_loc.entry_id = e.id AND t_loc.locale = ?)",
-    );
-    whereArgs.push(localeForFilter);
-  } else {
-    whereParts.push("EXISTS (SELECT 1 FROM entry_translations t_any WHERE t_any.entry_id = e.id)");
-  }
-  return { whereSql: whereParts.join(" AND "), whereArgs };
-}
-
 export function resolveCoverBlurhash(
   coverImage: string | null | undefined,
   blurhashByUrl?: MediaBlurHashLookup,

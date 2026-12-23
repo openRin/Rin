@@ -19,7 +19,7 @@ import { computed, onMounted, ref, shallowRef, watch } from "vue";
 import { useRouter } from "vue-router";
 import { momentsApi } from "./api.ts";
 
-export const ADMIN_MOMENTS_PAGE_SIZE = 20;
+const ADMIN_MOMENTS_PAGE_SIZE = 20;
 
 export function useMomentsPage() {
   const router = useRouter();

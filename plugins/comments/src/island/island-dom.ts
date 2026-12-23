@@ -1,9 +1,9 @@
 import type { CommentDTO } from "@openrin/blog-core/contracts";
+import { formatDateTimeInTz } from "@openrin/blog-core/format-time";
 import type { UserDTO } from "@openrin/contracts/lite";
 import type { TranslateFn } from "@openrin/i18n/async";
 import { el, lucideSvg } from "@openrin/ui/dom";
 import { Reply } from "lucide";
-import { formatDateTimeInTz } from "../lib/format-time.ts";
 
 export function resolveCommentsTimeZone(root?: HTMLElement | null): string {
   const fromDom = root?.dataset.rinTimezone?.trim();

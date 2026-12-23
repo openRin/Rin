@@ -14,7 +14,7 @@ import {
 } from "@openrin/contracts/lite";
 import { isMissingBlurhashColumnError } from "../lib/media-constants.ts";
 
-export interface RawMediaVariantLookupRow {
+interface RawMediaVariantLookupRow {
   asset_url: string;
   id: number;
   asset_id: number;
@@ -28,14 +28,14 @@ export interface RawMediaVariantLookupRow {
   created_at: string;
 }
 
-export interface RawMediaBlurHashLookupRow {
+interface RawMediaBlurHashLookupRow {
   url: string;
   blurhash?: string | null;
   width?: number | null;
   height?: number | null;
 }
 
-export interface RawMediaUrlMetadataRow {
+interface RawMediaUrlMetadataRow {
   asset_url: string;
   blurhash?: string | null;
   asset_width?: number | null;
@@ -92,7 +92,7 @@ export function collectCandidateMediaUrls(urls: Iterable<string | null | undefin
   return [...candidates];
 }
 
-export function parseMediaVariantsLookup(
+function parseMediaVariantsLookup(
   rows: ReadonlyArray<RawMediaVariantLookupRow>,
 ): MediaVariantsLookup {
   if (rows.length === 0) return new Map();
@@ -121,9 +121,7 @@ export function parseMediaVariantsLookup(
   );
 }
 
-export function parseUnifiedMediaMetadata(
-  rows: ReadonlyArray<RawMediaUrlMetadataRow>,
-): MediaLookupResult {
+function parseUnifiedMediaMetadata(rows: ReadonlyArray<RawMediaUrlMetadataRow>): MediaLookupResult {
   if (rows.length === 0) return { variantsByUrl: new Map(), blurhashByUrl: new Map() };
   const groupedVariants = new Map<string, MediaVariantDTO[]>();
   const metaByUrl = new Map<string, RawMediaBlurHashLookupRow>();
@@ -170,7 +168,7 @@ export function parseUnifiedMediaMetadata(
   };
 }
 
-export function parseMediaBlurHashLookup(
+function parseMediaBlurHashLookup(
   rows: ReadonlyArray<RawMediaBlurHashLookupRow>,
 ): MediaBlurHashLookup {
   if (rows.length === 0) return new Map();
@@ -215,7 +213,7 @@ async function runAndCollectRows<T>(
   return rows;
 }
 
-export function buildMediaVariantsQueryStatements(
+function buildMediaVariantsQueryStatements(
   session: FastD1Client,
   urls: Iterable<string | null | undefined>,
 ): D1PreparedStatement[] {
@@ -227,7 +225,7 @@ export function buildMediaVariantsQueryStatements(
   );
 }
 
-export function buildMediaUrlMetadataQueryStatements(
+function buildMediaUrlMetadataQueryStatements(
   session: FastD1Client,
   urls: Iterable<string | null | undefined>,
 ): D1PreparedStatement[] {
@@ -239,7 +237,7 @@ export function buildMediaUrlMetadataQueryStatements(
   );
 }
 
-export function buildMediaBlurHashQueryStatements(
+function buildMediaBlurHashQueryStatements(
   session: FastD1Client,
   urls: Iterable<string | null | undefined>,
   includeBlurhashColumn = true,

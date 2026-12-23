@@ -4,10 +4,7 @@ import {
   defineCommentEvent,
   COMMENT_SAMPLE_BASE as SAMPLE_BASE,
   SAMPLE_COMMENT_AVATAR_URL,
-  truncateCommentExcerpt,
 } from "./notification-vars.ts";
-
-export { truncateCommentExcerpt };
 
 const BASE_COMMENT_VARIABLES = [
   "siteName",

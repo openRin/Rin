@@ -34,11 +34,6 @@ export function normalizeBlurHash(raw: unknown): string | null {
   return isValidBlurHash(trimmed) ? trimmed : null;
 }
 
-export function isRasterBlurHashMime(mimeType: string): boolean {
-  const mime = normalizeMime(mimeType);
-  return (RASTER_BLURHASH_MIMES as readonly string[]).includes(mime);
-}
-
 export function isMissingBlurhashColumnError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err);
   return /(?:no such column:\s*(?:[a-z_]+\.)?blurhash|no column named blurhash)/i.test(msg);

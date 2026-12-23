@@ -18,10 +18,10 @@ export interface PublicCommentParentRow {
   parent_user_role: string | null;
 }
 
-export const buildReplyNoticeIdempotencyKey = (commentId: number, email: string): string =>
+const buildReplyNoticeIdempotencyKey = (commentId: number, email: string): string =>
   `comment-reply-${commentId}-${email.trim().toLowerCase()}`;
 
-export const buildApprovedNoticeIdempotencyKey = (commentId: number, email: string): string =>
+const buildApprovedNoticeIdempotencyKey = (commentId: number, email: string): string =>
   `comment-approved-${commentId}-${email.trim().toLowerCase()}`;
 
 const isSameCommenter = (

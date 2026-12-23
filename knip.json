@@ -1,0 +1,19 @@
+{
+  "$schema": "./node_modules/knip/schema.json",
+  "workspaces": {
+    ".": {
+      "entry": [
+        "rin.config.ts!",
+        "scripts/deploy-hooks.ts!",
+        "tests/integration/isolation-worker.ts"
+      ],
+      "ignoreDependencies": ["jscpd", "@openrin/admin-app", "@openrin/plugin-admin-console"]
+    },
+    "packages/preset-blog": {
+      "ignoreDependencies": ["@openrin/.*"]
+    },
+    "plugins/*": {
+      "entry": ["src/i18n-types.ts"]
+    }
+  }
+}

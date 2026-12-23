@@ -43,7 +43,7 @@ function unwrapHtmlDocumentShell(html: string): string {
   return restore(unwrapped);
 }
 
-export function renderEntryRawHtml(content: string): string {
+function renderEntryRawHtml(content: string): string {
   const trimmed = content.trim();
   if (!trimmed) return "";
   if (HTML_START_RE.test(trimmed)) {

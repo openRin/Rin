@@ -2,6 +2,7 @@
 import { useAdminI18n } from "@openrin/admin-runtime";
 import { PluginSlot } from "@openrin/admin-ui";
 import type { AdminCommentDTO, CommentStatus } from "@openrin/blog-core/contracts";
+import { formatDateTimeInTz } from "@openrin/blog-core/format-time";
 import {
   RinBadge,
   RinButton,
@@ -15,7 +16,6 @@ import {
 import { Check, FileText } from "lucide-vue-next";
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
-import { formatDateTimeInTz } from "../lib/format-time.ts";
 import { resolveBrowserTimeZone } from "./helpers.ts";
 
 const props = defineProps<{

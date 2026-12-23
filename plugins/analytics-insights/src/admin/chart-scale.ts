@@ -90,7 +90,7 @@ export interface ChartHitResult {
   seriesId: string | null;
 }
 
-export interface ChartTooltipRow {
+interface ChartTooltipRow {
   id: string;
   name: string;
   color: string;

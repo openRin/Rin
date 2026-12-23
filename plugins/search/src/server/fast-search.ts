@@ -27,7 +27,7 @@ export function sanitizeFtsQuery(raw: string): string {
   return tokens.join(" ");
 }
 
-export function escapeLikePattern(raw: string): string {
+function escapeLikePattern(raw: string): string {
   return `%${raw.replace(/[%_\\]/g, "\\$&")}%`;
 }
 

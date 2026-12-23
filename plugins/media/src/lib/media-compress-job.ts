@@ -31,8 +31,8 @@ export function toMediaVariantDto(row: TableRow<"media_variants">): MediaVariant
   };
 }
 
-export const ACTIVE_COMPRESS_JOB_STALE_MS = 10 * 60 * 1000;
-export const ACTIVE_COMPRESS_JOB_STALE_MS_ASYNC = 90 * 1000;
+const ACTIVE_COMPRESS_JOB_STALE_MS = 10 * 60 * 1000;
+const ACTIVE_COMPRESS_JOB_STALE_MS_ASYNC = 90 * 1000;
 
 export function isBatchMediaCompressJobActive(
   job: BatchMediaCompressJobStatus | null,

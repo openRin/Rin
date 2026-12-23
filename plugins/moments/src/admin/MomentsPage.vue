@@ -2,6 +2,7 @@
 import "./moments.less";
 import { AdminBatchBar, AdminBatchControls, AdminListState } from "@openrin/admin-ui";
 import { useProsePreview } from "@openrin/blog-admin";
+import { formatDateTimeInTz } from "@openrin/blog-core/format-time";
 import { LOCALE_LABELS } from "@openrin/contracts";
 import {
   RinButton,
@@ -15,7 +16,6 @@ import {
 } from "@openrin/ui";
 import { Pencil, Plus, Trash2 } from "lucide-vue-next";
 import { ref, watch } from "vue";
-import { formatDateTimeInTz } from "../lib/format-time.ts";
 import { useMomentsPage } from "./use-moments-page.ts";
 
 const {

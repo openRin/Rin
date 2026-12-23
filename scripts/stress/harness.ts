@@ -38,7 +38,7 @@ export function createPrng(seed = 0x5f3759df): Prng {
   };
 }
 
-export interface InstrumentedStats {
+interface InstrumentedStats {
   rtts: number;
   queries: number;
   rowsRead: number;
@@ -48,7 +48,7 @@ export interface InstrumentedStats {
   queryDurationsMs: number[];
 }
 
-export function createEmptyStats(): InstrumentedStats {
+function createEmptyStats(): InstrumentedStats {
   return {
     rtts: 0,
     queries: 0,
@@ -336,7 +336,7 @@ export function assertCond(failures: string[], condition: boolean, message: stri
   if (!condition) failures.push(message);
 }
 
-export function formatKb(bytes: number): string {
+function formatKb(bytes: number): string {
   return (bytes / 1024).toFixed(1);
 }
 

@@ -6,10 +6,10 @@ export const RECENT_RING_KV_KEY = "recent_ring";
 export const MAX_RECENT_RING_ITEMS = 200;
 export const MAX_RECENT_RING_BYTES = 24 * 1024;
 
-export const MAX_RING_PATH_LEN = 160;
-export const MAX_RING_REFERER_LEN = 200;
-export const MAX_RING_REGION_LEN = 48;
-export const MAX_RING_IP_LEN = 48;
+const MAX_RING_PATH_LEN = 160;
+const MAX_RING_REFERER_LEN = 200;
+const MAX_RING_REGION_LEN = 48;
+const MAX_RING_IP_LEN = 48;
 
 const textEncoder = new TextEncoder();
 

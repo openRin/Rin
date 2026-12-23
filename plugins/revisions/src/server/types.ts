@@ -1,5 +1,3 @@
-export type RevisionReason = "save" | "before-restore";
-
 export interface RevisionListItemDTO {
   id: number;
   entryId: number;

@@ -3,11 +3,11 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { CommentDTO } from "@openrin/blog-core/contracts";
+import { formatDateInTz, formatDateTimeInTz } from "@openrin/blog-core/format-time";
 import type { TranslateFn } from "@openrin/i18n/async";
 import { renderNode } from "@openrin/jsx";
 import type { SsrRegistryService } from "@openrin/plugin-kernel/ssr";
 import { appendCommentToThread, resolveCommentsTimeZone } from "../island/island-dom.ts";
-import { formatDateInTz, formatDateTimeInTz } from "../lib/format-time.ts";
 import { StaticComments } from "../ssr/StaticComments.tsx";
 import { commentsSsrPlugin } from "../ssr.tsx";
 

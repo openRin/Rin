@@ -107,38 +107,3 @@ export async function loadCommentNotificationBatch(
   }
   return { commentsCfg, defaultLocale, rows, titlesByEntry };
 }
-
-export async function loadCommentNotificationSettings(db: D1Database): Promise<{
-  commentsCfg: StoredCommentsConfig;
-  defaultLocale: string;
-}> {
-  const res = await db
-    .prepare("SELECT key, value_json FROM site_settings WHERE key IN (?, ?)")
-    .bind(BLOG_SETTING_KEYS.COMMENTS_CONFIG, SETTING_KEYS.I18N_CONFIG)
-    .all<{ key: string; value_json: string }>();
-  return parseNotificationSettings(res.results ?? []);
-}
-
-export async function loadHydratedComments(
-  db: D1Database,
-  commentIds: readonly number[],
-): Promise<{
-  rows: HydratedCommentRow[];
-  titlesByEntry: Map<number, Array<{ locale: string; title: string }>>;
-}> {
-  const commentBatch = await db.batch(
-    chunkArray(commentIds, 80).map((chunk) =>
-      db
-        .prepare(`${HYDRATED_SELECT}WHERE c.id IN (${inPlaceholders(chunk.length)})`)
-        .bind(...chunk),
-    ),
-  );
-  const rows = commentBatch.flatMap((res) => (res.results ?? []) as HydratedCommentRow[]);
-  const titlesByEntry = new Map<number, Array<{ locale: string; title: string }>>();
-  for (const row of rows) {
-    if (!titlesByEntry.has(row.entry_id)) {
-      titlesByEntry.set(row.entry_id, parseEntryTitlesJson(row.entry_titles_json));
-    }
-  }
-  return { rows, titlesByEntry };
-}

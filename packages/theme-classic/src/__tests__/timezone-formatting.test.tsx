@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { formatDateInTz, formatDateTimeInTz } from "@openrin/blog-core/format-time";
 import { createTranslator } from "@openrin/i18n";
 import { renderHtmlDocument } from "@openrin/jsx";
 import { resolveThemeSettings, type ThemeSiteViewModel } from "@openrin/theme-sdk";
 import { FeedCard } from "../components/FeedCard.tsx";
 import themeClassic from "../index.ts";
-import { formatDateInTz, formatDateTimeInTz } from "../lib/format-time.ts";
 import { themeClassicSettingsSchema } from "../settings.ts";
 
 function createSite(overrides: Partial<ThemeSiteViewModel> & { timezone?: string } = {}) {

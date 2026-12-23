@@ -45,14 +45,14 @@ declare module "@openrin/i18n" {
   }
 }
 
-export interface TagDTO {
+interface TagDTO {
   id: number;
   slug: string;
   name: string;
   count?: number;
 }
 
-export interface CategorySummaryDTO {
+interface CategorySummaryDTO {
   id: number;
   slug: string;
   name: string;
@@ -69,7 +69,7 @@ export interface CategoryDTO {
   children?: CategoryDTO[];
 }
 
-export interface AuthorSummaryDTO {
+interface AuthorSummaryDTO {
   id: number;
   username: string;
   displayName: string;
@@ -103,7 +103,7 @@ export interface EntrySummaryDTO {
   passwordHint?: string | null;
 }
 
-export interface EntryDetailDTO extends EntrySummaryDTO {
+interface EntryDetailDTO extends EntrySummaryDTO {
   contentMd: string;
   renderedHtml: string;
   toc: TocItem[];
@@ -112,13 +112,13 @@ export interface EntryDetailDTO extends EntrySummaryDTO {
   renderMode: RenderMode;
 }
 
-export interface EntryStatsDTO {
+interface EntryStatsDTO {
   entryId: number;
   pv: number;
   uv: number;
 }
 
-export interface CommentDTO {
+interface CommentDTO {
   id: number;
   entryId: number;
   parentId: number | null;
@@ -144,7 +144,7 @@ export interface MomentDTO {
   updatedAt: string;
 }
 
-export interface FriendDTO {
+interface FriendDTO {
   id: number;
   name: string;
   description: string;
@@ -158,7 +158,7 @@ export interface FriendDTO {
   createdAt: string;
 }
 
-export interface ArchiveYearGroup {
+interface ArchiveYearGroup {
   year: string;
   entries: EntrySummaryDTO[];
 }

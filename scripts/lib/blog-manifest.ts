@@ -47,7 +47,7 @@ export const BUNDLED_BLOG_PACKAGE_DIRS = new Set<BlogPackageDir>([
   "plugins/tags",
 ]);
 
-export type PublishExportTarget = string | { types: string; default: string };
+type PublishExportTarget = string | { types: string; default: string };
 
 export interface SourcePackageJson {
   name: string;
@@ -104,7 +104,7 @@ export function normalizeShortCommitSha(value: string | null | undefined): strin
   return trimmed.slice(0, 7).toLowerCase();
 }
 
-export function rewriteExportTarget(srcTarget: string): PublishExportTarget {
+function rewriteExportTarget(srcTarget: string): PublishExportTarget {
   const clean = srcTarget.replace(/^\.\/src\//, "./");
   if (clean.endsWith(".ts") || clean.endsWith(".tsx")) {
     const stem = clean.replace(/\.(ts|tsx)$/, "");
@@ -127,7 +127,7 @@ function rewriteBinMap(
   return out;
 }
 
-export function rewriteDependencies(
+function rewriteDependencies(
   deps: Record<string, string> | undefined,
   workspaceVersions: Record<string, string>,
 ): Record<string, string> | undefined {
