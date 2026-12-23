@@ -55,22 +55,8 @@ export interface MirrorSyncResult {
 }
 
 export interface MirrorMutationHint {
-  scope:
-    | "none"
-    | "entry"
-    | "comment"
-    | "moments"
-    | "friends"
-    | "plugin"
-    | "embed"
-    | "full"
-    | "deps";
+  scope: "full" | "deps";
   tier?: "hot" | "tail" | "full";
-  entryId?: number;
-  entryIds?: number[];
-  pluginId?: string;
-  embedType?: string;
-  embedKey?: string;
   paths?: string[];
   structuralTables?: string[];
 }
@@ -78,8 +64,7 @@ export interface MirrorMutationHint {
 export interface MirrorManifest {
   epoch: number;
   keys: string[];
-  entryKeys: Record<string, string[]>;
-  entryTags?: Record<string, string[]>;
+  entryKeys?: Record<string, string[]>;
   pluginKeys?: Record<string, string[]>;
   hashes?: Record<string, string>;
 }
@@ -113,10 +98,10 @@ export interface MirrorJobPlan {
   pathsToWrite: string[];
   keysToDelete: string[];
   writtenKeys: string[];
+  failedKeys?: string[]; // Accumulated by legacy offset jobs.
   baseKeys: string[];
   prevKeys?: string[];
-  entryKeys: Record<string, string[]>;
-  entryTags?: Record<string, string[]>;
+  entryKeys?: Record<string, string[]>;
   pluginKeys?: Record<string, string[]>;
   prevHashes?: Record<string, string>;
   r2Cache?: R2CacheConfig;
@@ -132,6 +117,7 @@ export interface MirrorChunkReceipt {
   writtenKeys: string[];
   unchangedKeys?: string[];
   failedKeys?: string[];
+  goneKeys?: string[];
   hashes?: Record<string, string>;
   depEntries?: PageInputDepsEntry[];
   processed: number;

@@ -1,25 +1,31 @@
-import { buildEntryPath, type PostPermalinkFormat } from "@openrin/blog-core/contracts";
-import { buildLocalizedPath } from "@openrin/i18n/routing";
+import { buildEntryPath, getPostPermalinkFormatFromSite } from "@openrin/blog-core/contracts";
+import type { PublicSiteConfig } from "@openrin/contracts";
+import type { PublishedEntryRow } from "./types.ts";
 
-const EXACT_FILE_RE =
-  /^(?:robots\.txt|sitemap\.xml|sitemap\.xsl|rss\.xml|atom\.xml|feed\.json|[a-z]{2}(?:-[a-z]{2})?\/(?:rss\.xml|atom\.xml|feed\.json))$/i;
-
+export const MOMENTS_PAGE_SIZE = 20;
 export const FEED_OR_META_PATH_RE =
   /^\/(?:robots\.txt|sitemap\.xml|sitemap\.xsl|rss\.xml|atom\.xml|feed\.json|[a-z]{2}(?:-[a-z]{2})?\/(?:rss\.xml|atom\.xml|feed\.json))$/i;
 
-export function publicPathToR2Key(pathname: string): string {
-  const trimmed = pathname.replace(/^\/+/, "");
-  if (!trimmed) return "index.html";
-  if (trimmed.endsWith("/")) return `${trimmed}index.html`;
-  if (EXACT_FILE_RE.test(trimmed)) return trimmed;
-  return `${trimmed}/index.html`;
+export function normalizeMirrorPath(raw: string): string {
+  const path = raw.trim();
+  if (!path) return "";
+  return `/${path.replace(/^\/+|\/+$/g, "")}`;
+}
+
+export function publicPathToR2Key(path: string): string {
+  const key = normalizeMirrorPath(path).slice(1);
+  if (!key) return "index.html";
+  return FEED_OR_META_PATH_RE.test(`/${key}`) ? key : `${key}/index.html`;
+}
+
+export function r2KeyToPublicPath(key: string): string {
+  return key === "index.html" ? "/" : `/${key.replace(/\/index\.html$/, "")}`;
 }
 
 export function r2KeyToPublicUrl(origin: string, key: string): string {
   const base = origin.replace(/\/+$/, "");
-  if (key === "index.html") return `${base}/`;
-  if (key.endsWith("/index.html")) return `${base}/${key.slice(0, -"/index.html".length)}`;
-  return `${base}/${key}`;
+  const path = r2KeyToPublicPath(key);
+  return `${base}${path}`;
 }
 
 export function r2KeyToPurgeUrls(origin: string, key: string): string[] {
@@ -33,101 +39,88 @@ export function r2KeyToPurgeUrls(origin: string, key: string): string[] {
 }
 
 export function collectPurgeUrls(origin: string, keys: readonly string[]): string[] {
-  const urls = new Set<string>();
-  for (const key of keys) {
-    for (const url of r2KeyToPurgeUrls(origin, key)) {
-      urls.add(url);
-    }
-  }
-  return [...urls];
+  return [...new Set(keys.flatMap((key) => r2KeyToPurgeUrls(origin, key)))];
 }
 
-export const MOMENTS_PAGE_SIZE = 20;
+export function filterKeyGroups(
+  groups: Record<string, string[]> | undefined,
+  keep: (key: string) => boolean,
+) {
+  if (!groups) return;
+  const retained: Record<string, string[]> = {};
+  for (const [id, keys] of Object.entries(groups)) {
+    const live = keys.filter(keep);
+    if (live.length) retained[id] = live;
+  }
+  return Object.keys(retained).length ? retained : undefined;
+}
+
+export function localizedPaths(locales: readonly string[], defaultLocale: string, paths: string[]) {
+  return locales.flatMap((locale) => {
+    if (locale === defaultLocale) return paths;
+    const prefix = `/${locale.toLowerCase()}`;
+    return paths.map((path) => (path === "/" ? prefix : prefix + path));
+  });
+}
+
+function paginated(base: string, count: number, pageSize: number): string[] {
+  const paths = [base || "/"];
+  const pages = Math.ceil(count / Math.max(1, pageSize));
+  for (let page = 2; page <= pages; page++) paths.push(`${base}/page/${page}`);
+  return paths;
+}
 
 export function buildTagPaths(
   locales: readonly string[],
   defaultLocale: string,
   slug: string,
-  totalPosts: number,
+  count: number,
   pageSize: number,
-): string[] {
-  const paths = new Set<string>();
-  const totalPages = Math.max(1, Math.ceil(Math.max(0, totalPosts) / Math.max(1, pageSize)));
-  for (const loc of locales) {
-    const lp = (p: string) => buildLocalizedPath(p, loc as never, defaultLocale as never);
-    paths.add(lp(`/tags/${slug}`));
-    for (let p = 2; p <= totalPages; p += 1) {
-      paths.add(lp(`/tags/${slug}/page/${p}`));
-    }
-  }
-  return [...paths];
+) {
+  return localizedPaths(locales, defaultLocale, paginated(`/tags/${slug}`, count, pageSize));
 }
 
 export function buildMomentsPaths(
   locales: readonly string[],
   defaultLocale: string,
-  totalMoments: number,
+  count: number,
   pageSize = MOMENTS_PAGE_SIZE,
-): string[] {
-  const paths = new Set<string>();
-  const totalPages = Math.max(1, Math.ceil(Math.max(0, totalMoments) / Math.max(1, pageSize)));
-  for (const loc of locales) {
-    const lp = (p: string) => buildLocalizedPath(p, loc as never, defaultLocale as never);
-    paths.add(lp("/moments"));
-    for (let p = 2; p <= totalPages; p += 1) {
-      paths.add(lp(`/moments/page/${p}`));
-    }
-  }
-  return [...paths];
+) {
+  return localizedPaths(locales, defaultLocale, paginated("/moments", count, pageSize));
 }
 
 export function buildCorePaths(
   locales: readonly string[],
   defaultLocale: string,
-  totalListedPosts: number,
+  postCount: number,
   pageSize: number,
-  modules: Record<string, boolean>,
-): string[] {
-  const paths = new Set<string>(["/sitemap.xml", "/sitemap.xsl", "/robots.txt"]);
-  const totalPages = Math.max(1, Math.ceil(totalListedPosts / Math.max(1, pageSize)));
-  for (const loc of locales) {
-    const lp = (p: string) => buildLocalizedPath(p, loc as never, defaultLocale as never);
-    paths.add(lp("/"));
-    for (let p = 2; p <= totalPages; p += 1) paths.add(lp(`/page/${p}`));
-    paths.add(lp("/archive"));
-    paths.add(lp("/tags"));
-    if (modules.categories) paths.add(lp("/categories"));
-    if (modules.moments) paths.add(lp("/moments"));
-    if (modules.friends) paths.add(lp("/friends"));
-    if (modules.search) paths.add(lp("/search"));
-    paths.add(lp("/rss.xml"));
-    paths.add(lp("/atom.xml"));
-    paths.add(lp("/feed.json"));
+  modules: PublicSiteConfig["modules"],
+) {
+  const paths = [...paginated("", postCount, pageSize), "/archive"];
+  if (modules.tags !== false) paths.push("/tags");
+  for (const name of ["categories", "friends", "search"] as const) {
+    if (modules[name]) paths.push(`/${name}`);
   }
-  return [...paths];
+  paths.push("/rss.xml", "/atom.xml", "/feed.json");
+  return [
+    ...localizedPaths(locales, defaultLocale, paths),
+    "/sitemap.xml",
+    "/sitemap.xsl",
+    "/robots.txt",
+  ];
 }
 
-export function entryToLocalizedPaths(
-  entry: {
-    id?: number | null;
-    slug: string;
-    type: "post" | "page";
-    published_at?: string | null;
-    updated_at?: string | null;
-  },
-  locales: readonly string[],
-  defaultLocale: string,
-  permalinkFormat?: PostPermalinkFormat,
-): string[] {
-  const base = buildEntryPath(
+export function entryToLocalizedPaths(entry: PublishedEntryRow, site: PublicSiteConfig) {
+  const { enabledLocales, defaultLocale } = site.i18n;
+  const path = buildEntryPath(
     {
       id: entry.id,
-      slug: entry.slug,
       type: entry.type,
+      slug: entry.slug,
       publishedAt: entry.published_at,
       updatedAt: entry.updated_at,
     },
-    permalinkFormat,
+    getPostPermalinkFormatFromSite(site),
   );
-  return locales.map((loc) => buildLocalizedPath(base, loc as never, defaultLocale as never));
+  return localizedPaths(enabledLocales, defaultLocale, [path]);
 }

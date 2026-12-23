@@ -6,8 +6,8 @@ import * as webHostMod from "@openrin/web-host";
 import { prepareMirrorPlan } from "../mirror/plan.ts";
 import { computeMirrorContentHash, renderPathToR2Detailed } from "../mirror/render.ts";
 import { purgeCloudflareZoneUrls } from "../mirror/storage.ts";
-import { syncMirrorFull, syncMirrorMutation } from "../mirror/sync-direct.ts";
 import { MANIFEST_KEY, MIRROR_DIRTY_KEY } from "../mirror/types.ts";
+import { syncMirrorFull, syncMirrorMutation } from "../server/mirror.ts";
 import { handleMirrorQueueBatch } from "../server/mirror-hooks.ts";
 
 const spies: Array<{ mockRestore: () => void }> = [];
@@ -249,12 +249,15 @@ describe("r2-mirror hash-skip, failure accuracy, category filter & coalescing", 
 
     // syncMirrorMutation also forwards preloadedSite
     seenSiteOpts.length = 0;
-    const mutResult = await syncMirrorMutation(env, "https://blog.example", { scope: "friends" });
-    expect(mutResult.scope).toBe("friends");
+    const mutResult = await syncMirrorMutation(env, "https://blog.example", {
+      scope: "deps",
+      paths: ["/friends"],
+    });
+    expect(mutResult.scope).toBe("deps");
     expect(seenSiteOpts.every((s) => s === fakeSite)).toBe(true);
   });
 
-  test("prepareMirrorPlan entry scope includes all categories on move/delete and handles missing categories table", async () => {
+  test("prepareMirrorPlan full scope includes all categories and handles missing categories table", async () => {
     const fakeSite = {
       cacheEpoch: 2,
       pageSize: 10,
@@ -285,8 +288,7 @@ describe("r2-mirror hash-skip, failure accuracy, category filter & coalescing", 
           if (s._sql.includes("FROM categories")) {
             return { results: [{ slug: "old-cat" }, { slug: "new-cat" }, { slug: "other" }] };
           }
-          if (s._sql.includes("COUNT(*) AS cnt FROM entries")) return { results: [{ cnt: 1 }] };
-          if (s._sql.includes("FROM entries WHERE")) {
+          if (s._sql.includes("FROM entries")) {
             return { results: [{ id: 1, slug: "a", type: "post", listed: 1 }] };
           }
           return { results: [] };
@@ -294,43 +296,15 @@ describe("r2-mirror hash-skip, failure accuracy, category filter & coalescing", 
       },
     } as unknown as D1Database;
 
-    // Moving a post from old-cat -> new-cat must include all category slugs
-    // so unchanged categories are skipped by hash while old-cat is invalidated.
-    const movePlan = await prepareMirrorPlan(
+    const fullPlan = await prepareMirrorPlan(
       { DB: mockDb, SITE_BUCKET: bucket } as unknown as RinEnv,
-      { scope: "entry", entryId: 1 },
+      { scope: "full" },
     );
     expect(executedSql).toContain("SELECT slug FROM categories");
-    expect(executedSql.some((q) => q.includes("affected_cats"))).toBe(false);
     for (const slug of ["old-cat", "new-cat", "other"]) {
-      expect(movePlan!.pathsToWrite).toContain(`/categories/${slug}`);
-      expect(movePlan!.pathsToWrite).toContain(`/zh-cn/categories/${slug}`);
+      expect(fullPlan!.pathsToWrite).toContain(`/categories/${slug}`);
+      expect(fullPlan!.pathsToWrite).toContain(`/zh-cn/categories/${slug}`);
     }
-
-    // Deleting a post (entry row no longer returned) must also include all categories.
-    const deleteSql: string[] = [];
-    const deleteDb = {
-      prepare: (sql: string) => ({ _sql: sql, bind: () => ({ _sql: sql }) }),
-      batch: async (stmts: Array<{ _sql: string }>) => {
-        for (const s of stmts) deleteSql.push(s._sql);
-        return stmts.map((s) => {
-          if (s._sql.includes("FROM categories")) {
-            return { results: [{ slug: "old-cat" }, { slug: "new-cat" }] };
-          }
-          if (s._sql.includes("COUNT(*) AS cnt FROM entries")) return { results: [{ cnt: 0 }] };
-          return { results: [] };
-        });
-      },
-    } as unknown as D1Database;
-    const deletePlan = await prepareMirrorPlan(
-      { DB: deleteDb, SITE_BUCKET: bucket } as unknown as RinEnv,
-      { scope: "entry", entryId: 1 },
-    );
-    expect(deleteSql).toContain("SELECT slug FROM categories");
-    expect(deletePlan!.pathsToWrite).toContain("/categories/old-cat");
-    expect(deletePlan!.pathsToWrite).toContain("/zh-cn/categories/old-cat");
-    expect(deletePlan!.pathsToWrite).toContain("/categories/new-cat");
-    expect(deletePlan!.pathsToWrite).toContain("/zh-cn/categories/new-cat");
 
     // Gracefully handles missing categories table
     const fallbackDb = {
@@ -340,8 +314,7 @@ describe("r2-mirror hash-skip, failure accuracy, category filter & coalescing", 
           throw new Error("no such table: categories");
         }
         return stmts.map((s) => {
-          if (s._sql.includes("COUNT(*) AS cnt FROM entries")) return { results: [{ cnt: 1 }] };
-          if (s._sql.includes("FROM entries WHERE")) {
+          if (s._sql.includes("FROM entries")) {
             return { results: [{ id: 1, slug: "a", type: "post", listed: 1 }] };
           }
           return { results: [] };
@@ -350,7 +323,7 @@ describe("r2-mirror hash-skip, failure accuracy, category filter & coalescing", 
     } as unknown as D1Database;
     const fallbackPlan = await prepareMirrorPlan(
       { DB: fallbackDb, SITE_BUCKET: bucket } as unknown as RinEnv,
-      { scope: "entry", entryId: 1 },
+      { scope: "full" },
     );
     expect(fallbackPlan).not.toBeNull();
     expect(fallbackPlan!.pathsToWrite.some((p) => p.includes("/categories/"))).toBe(false);

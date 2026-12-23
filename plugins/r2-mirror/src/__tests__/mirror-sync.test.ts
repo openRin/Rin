@@ -309,13 +309,15 @@ describe("r2-mirror sync", () => {
           entryKeys: { "1": ["post/hello/index.html"] },
         }),
       );
-      expect(await prepareMirrorPlan(env, { scope: "comment" })).toBeNull();
-      expect(await prepareMirrorPlan(env, { scope: "comment", entryIds: [] })).toBeNull();
-      expect(await prepareMirrorPlan(env, { scope: "entry" })).toBeNull();
-      expect(await prepareMirrorPlan(env, { scope: "plugin" })).toBeNull();
-      const validCommentPlan = await prepareMirrorPlan(env, { scope: "comment", entryId: 1 });
-      expect(validCommentPlan?.scope).toBe("comment");
-      expect(validCommentPlan?.pathsToWrite).toEqual(["/post/hello"]);
+      expect(await prepareMirrorPlan(env, { scope: "deps" })).toBeNull();
+      expect(await prepareMirrorPlan(env, { scope: "deps", paths: [] })).toBeNull();
+      expect(await prepareMirrorPlan(env, { scope: "deps", paths: ["   "] })).toBeNull();
+      const validDepsPlan = await prepareMirrorPlan(env, {
+        scope: "deps",
+        paths: ["/post/hello"],
+      });
+      expect(validDepsPlan?.scope).toBe("deps");
+      expect(validDepsPlan?.pathsToWrite).toEqual(["/post/hello"]);
     }
   });
 
