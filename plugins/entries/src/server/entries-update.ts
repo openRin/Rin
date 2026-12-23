@@ -138,13 +138,13 @@ function planTranslations(
     patch.updated_at = now;
     statements.push(
       prev
-        ? prepUpdate(db, "entry_translations", patch, { id: prev.id })
+        ? prepUpdate(db, "entry_translations", patch, { entry_id: id, id: prev.id })
         : prepInsert(db, "entry_translations", { ...patch, entry_id: id, locale }),
     );
   }
   for (const row of remaining.values()) {
     embedsChanged ||= row.contentMd.includes("[[");
-    statements.push(prepDelete(db, "entry_translations", { id: row.id }));
+    statements.push(prepDelete(db, "entry_translations", { entry_id: id, id: row.id }));
   }
   return {
     statements,

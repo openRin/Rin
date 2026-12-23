@@ -10,7 +10,7 @@ import {
 } from "@openrin/blog-core/fast-reader";
 import type { SupportedLocale } from "@openrin/contracts/lite";
 import { defineSsrPlugin } from "@openrin/plugin-kernel/ssr";
-import { registerTableProvenance } from "@openrin/server/input-provenance";
+import { getActiveReadTraceDeps, registerTableProvenance } from "@openrin/server/input-provenance";
 import type { RinTheme, ThemeSiteViewModel } from "@openrin/theme-sdk";
 import { registerTagsPublicI18n } from "./i18n/public.ts";
 import { tagsEntriesContributor, tagsEntryContributor } from "./server/contributors.ts";
@@ -217,6 +217,8 @@ export default defineSsrPlugin({
           const contributors = matchCtx.getBatchContributors
             ? matchCtx.getBatchContributors("entries")
             : fallbackContributors;
+          const readDeps = getActiveReadTraceDeps(matchCtx.db);
+          const hadEntriesList = readDeps?.has("entries:list") ?? false;
           const batch = await fetchPublishedEntriesBatchFast(matchCtx.db as unknown as D1Database, {
             type: "post",
             tagSlug,
@@ -232,6 +234,14 @@ export default defineSsrPlugin({
           const effectiveLocale = (matchCtx.locale ??
             batch.site.i18n.defaultLocale) as SupportedLocale;
           const { items: entries, total } = batch.mapEntries(effectiveLocale);
+          if (readDeps) {
+            for (const entry of entries) {
+              readDeps.add(`entry:${entry.id}`);
+            }
+            if (!hadEntriesList && total <= pageSize) {
+              readDeps.delete("entries:list");
+            }
+          }
           return {
             data: { entries, total, tagSlug, tagName: batch.tag.name, page, pageSize },
             site: batch.site as unknown as Record<string, unknown>,

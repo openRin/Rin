@@ -7,7 +7,15 @@ export const ENTRIES_TABLE_PROVENANCE_RULES: readonly TableProvenanceRule[] = [
     entityTagPrefix: "entry",
     slugLookupRowIdColumns: ["entry_id", "id"],
     listTag: "entries:list",
-    structuralColumns: ["slug", "status", "type", "listed", "published_at", "locale"],
+    structuralColumns: [
+      "slug",
+      "status",
+      "type",
+      "listed",
+      "published_at",
+      "locale",
+      "category_id",
+    ],
     listVisibleColumns: [
       "slug",
       "status",
@@ -30,7 +38,7 @@ export const ENTRIES_TABLE_PROVENANCE_RULES: readonly TableProvenanceRule[] = [
   },
   {
     table: "entry_translations",
-    entityIdColumns: ["entry_id", "id"],
+    entityIdColumns: ["entry_id"],
     entityTagPrefix: "entry",
     slugLookupRowIdColumns: ["entry_id", "id"],
     listTag: "entries:list",

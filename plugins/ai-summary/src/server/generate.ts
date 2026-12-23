@@ -121,8 +121,10 @@ export async function generateAiSummaryForEntry(
   const isPublished = tr.entry_status === "published";
   const updateStmts: D1PreparedStatement[] = [
     db
-      .prepare("UPDATE entry_translations SET ai_summary = ?, updated_at = ? WHERE id = ?")
-      .bind(summaryText, nowIso, tr.id),
+      .prepare(
+        "UPDATE entry_translations SET ai_summary = ?, updated_at = ? WHERE entry_id = ? AND id = ?",
+      )
+      .bind(summaryText, nowIso, entryId, tr.id),
   ];
   if (isPublished) {
     updateStmts.push(prepareCacheEpochBumpStatement(db, nowIso));

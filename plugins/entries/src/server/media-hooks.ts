@@ -157,10 +157,10 @@ export function registerEntriesMediaRewriteHooks(payload: MediaRewriteUrlsPayloa
       const placeholders = entryIds.map(() => "?").join(", ");
       const trRes = await rawDb
         .prepare(
-          `SELECT id, content_md, rendered_html FROM entry_translations WHERE entry_id IN (${placeholders})`,
+          `SELECT id, entry_id, content_md, rendered_html FROM entry_translations WHERE entry_id IN (${placeholders})`,
         )
         .bind(...entryIds)
-        .all<{ id: number; content_md: string; rendered_html: string }>();
+        .all<{ id: number; entry_id: number; content_md: string; rendered_html: string }>();
 
       for (const tr of trRes.results ?? []) {
         const nextMd = helpers.rewriteMediaUrlsInText(tr.content_md, opts);
@@ -169,9 +169,9 @@ export function registerEntriesMediaRewriteHooks(payload: MediaRewriteUrlsPayloa
           stmts.push(
             rawDb
               .prepare(
-                "UPDATE entry_translations SET content_md = ?, rendered_html = ?, updated_at = ? WHERE id = ?",
+                "UPDATE entry_translations SET content_md = ?, rendered_html = ?, updated_at = ? WHERE entry_id = ? AND id = ?",
               )
-              .bind(nextMd, nextHtml, nowIso, tr.id),
+              .bind(nextMd, nextHtml, nowIso, tr.entry_id, tr.id),
           );
         }
       }
