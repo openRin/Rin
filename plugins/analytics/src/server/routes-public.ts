@@ -1,11 +1,11 @@
-import { Buffer } from "node:buffer";
 import { PUBLIC_ENTRY_VIEWABLE_SQL } from "@openrin/blog-core";
 import type { EntryStatsDTO } from "@openrin/blog-core/contracts";
 import { buildEntryPath, RecordVisitSchema } from "@openrin/blog-core/contracts";
 import type { InferOutput } from "@openrin/contracts";
-import { Router } from "@openrin/contracts/router";
+import { Router, type RouterContext } from "@openrin/contracts/router";
 import { parseLockedEnvIds } from "@openrin/core";
-import type { ServerEnv } from "@openrin/server";
+import type { RinEnv, ServerEnv } from "@openrin/server";
+import { sha256Hex } from "@openrin/server/crypto";
 import { skipD1Bookmark } from "@openrin/server/d1-session";
 import {
   AppError,
@@ -16,43 +16,8 @@ import {
 } from "@openrin/server/errors";
 import { rateLimit } from "@openrin/server/rate-limit";
 import { serverTimingMiddleware } from "@openrin/server/timing";
-import { parseIdParam } from "@openrin/server/utils";
+import { parseIdParam, safeJsonParse } from "@openrin/server/utils";
 import { estimateHllCount, updateHll } from "./hll.ts";
-
-const TEXT_ENCODER = new TextEncoder();
-
-interface PluginHostSnapshotLike {
-  getSnapshot(
-    env: ServerEnv["Bindings"],
-    db?: D1Database,
-  ): Promise<{ states?: Record<string, boolean> }>;
-}
-
-async function readWarmModuleStates(
-  c: { get: (key: never) => unknown; env: ServerEnv["Bindings"] },
-  db: D1Database,
-): Promise<Record<string, boolean> | null> {
-  const host = c.get("pluginHost" as never) as PluginHostSnapshotLike | undefined;
-  if (!host || typeof host.getSnapshot !== "function") return null;
-  try {
-    const snap = await host.getSnapshot(c.env, db);
-    return snap?.states && typeof snap.states === "object" ? snap.states : null;
-  } catch {
-    return null;
-  }
-}
-
-function assertAnalyticsEnabledFromStates(
-  states: Record<string, boolean>,
-  forceEnv?: string,
-): void {
-  if (parseLockedEnvIds(forceEnv).has("analytics")) return;
-  if (states.analytics === false) {
-    throw new AppError("MODULE_DISABLED", 403, "common.moduleDisabled", {
-      params: { featureId: "analytics" },
-    });
-  }
-}
 
 export interface AnalyticsVisitSinkInput {
   pagePath: string;
@@ -65,7 +30,7 @@ export interface AnalyticsVisitSinkInput {
 export interface AnalyticsVisitSink {
   isEnabledFromSettingsJson(rawJson: string | undefined): boolean;
   normalizeRegionKey(request: Request): string;
-  usesR2Spool?(env?: ServerEnv["Bindings"]): boolean;
+  usesR2Spool?(env?: RinEnv): boolean;
   sanitizeRefererUrl?(
     rawReferer: string | null | undefined,
     siteOrigin?: string | null,
@@ -74,128 +39,131 @@ export interface AnalyticsVisitSink {
   prepareVisitStatement(
     db: D1Database,
     input: AnalyticsVisitSinkInput,
-    env?: ServerEnv["Bindings"],
+    env?: RinEnv,
   ): D1PreparedStatement;
-  recordVisit(
-    db: D1Database,
-    input: AnalyticsVisitSinkInput,
-    env?: ServerEnv["Bindings"],
-  ): Promise<void>;
-  maybeCompactInBackground?(env?: ServerEnv["Bindings"]): void;
+  recordVisit(db: D1Database, input: AnalyticsVisitSinkInput, env?: RinEnv): Promise<void>;
+  maybeCompactInBackground?(env?: RinEnv): void;
 }
 
 export type AnalyticsVisitSinkProvider = () => AnalyticsVisitSink | null;
 
-interface SettingRow {
-  value_json: string;
-}
+type Context = RouterContext<ServerEnv>;
+type SettingRow = { value_json: string };
+type VisitResult = EntryStatsDTO | { ok: true };
 
-interface StatReadRow {
-  id: number;
-  pv: number | null;
-  hll_data: string | null;
-}
-
-interface VisitReadRow {
-  status: string;
+interface EntryRow {
   slug: string;
   type: "post" | "page";
   pv: number | null;
   hll_data: string | null;
 }
 
-async function sha256HexPrefix(input: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", TEXT_ENCODER.encode(input));
-  return Buffer.from(digest).toString("hex");
+function moduleDisabled(featureId: string): never {
+  throw new AppError("MODULE_DISABLED", 403, "common.moduleDisabled", { params: { featureId } });
 }
 
-function assertAnalyticsEnabled(rawJson: string | undefined, forceEnv?: string): void {
-  if (parseLockedEnvIds(forceEnv).has("analytics")) return;
-  if (!rawJson) return;
+async function warmModuleStates(c: Context) {
   try {
-    const parsed = JSON.parse(rawJson) as Record<string, unknown>;
-    if (parsed.analytics === false) {
-      throw new AppError("MODULE_DISABLED", 403, "common.moduleDisabled", {
-        params: { featureId: "analytics" },
-      });
-    }
-  } catch (err) {
-    if (err instanceof AppError) throw err;
+    const snapshot = await c.get("pluginHost")?.getSnapshot?.(c.env, c.get("rawDb"));
+    if (typeof snapshot?.states === "object") return snapshot.states;
+  } catch {
+    // An unavailable warm snapshot falls back to D1.
   }
+  return null;
 }
 
-async function runEntryVisitWrite(
-  db: D1Database,
-  entryId: number,
-  nextPv: number,
-  nextHll: string | null,
-  nowIso: string,
+async function readAnalytics(c: Context, entryId?: number, sink: AnalyticsVisitSink | null = null) {
+  const db = c.get("rawDb");
+  const timing = c.get("timing");
+  const warm = await warmModuleStates(c);
+  const forced = parseLockedEnvIds(c.env.RIN_FORCE_PLUGINS);
+  const forceInsights = forced.has("analytics-insights");
+  const moduleQuery = () =>
+    db.prepare("SELECT value_json FROM site_settings WHERE key = 'modules.states' LIMIT 1");
+  const activeSink = (raw?: string) => {
+    if (!sink || forceInsights) return sink;
+    const enabled = warm
+      ? warm["analytics-insights"] !== false
+      : sink.isEnabledFromSettingsJson(raw);
+    return enabled ? sink : null;
+  };
+
+  if (entryId === undefined) {
+    const settings =
+      !warm && sink && !forceInsights ? await moduleQuery().first<SettingRow>() : null;
+    const pageSink = activeSink(settings?.value_json) ?? moduleDisabled("analytics-insights");
+    return { row: null, sink: pageSink };
+  }
+
+  const entryStmt = db
+    .prepare(
+      `SELECT e.slug, e.type, s.pv, s.hll_data FROM entries e
+       LEFT JOIN entry_stats s ON s.entry_id = e.id
+       WHERE e.id = ? AND ${PUBLIC_ENTRY_VIEWABLE_SQL} LIMIT 1`,
+    )
+    .bind(entryId);
+  let row: EntryRow | null | undefined;
+  let raw: string | undefined;
+  if (!warm) {
+    const modStmt = moduleQuery();
+    const [settings, entries] = await timing.time("d1_read", () =>
+      db.batch<SettingRow | EntryRow>([modStmt, entryStmt]),
+    );
+    raw = (settings?.results[0] as SettingRow | undefined)?.value_json;
+    row = entries?.results[0] as EntryRow | undefined;
+  }
+  // Missing or malformed JSON keeps analytics enabled by default.
+  const states = warm ?? safeJsonParse<Record<string, boolean> | null>(raw, null);
+  if (states?.analytics === false && !forced.has("analytics")) moduleDisabled("analytics");
+  if (warm) row = await timing.time("d1_read", () => entryStmt.first<EntryRow>());
+  const visitSink = activeSink(raw);
+  if (!row) throw new AppError("NOT_FOUND", 404, "entries.publishedNotFound");
+  return { row: { ...row, id: entryId }, sink: visitSink };
+}
+
+function stats(row: EntryRow & { id: number }): EntryStatsDTO {
+  return { entryId: row.id, pv: row.pv ?? 0, uv: estimateHllCount(row.hll_data ?? "") };
+}
+
+async function writeEntry(
+  c: Context,
+  input: AnalyticsVisitSinkInput & { entryId: number },
   sink: AnalyticsVisitSink | null,
-  insightInput: { pagePath: string; ip: string; region: string; referer?: string },
-  env: ServerEnv["Bindings"],
-): Promise<void> {
-  const entryStatsStmt =
-    nextHll === null
+  pv: number,
+  hll: string | null,
+) {
+  const db = c.get("rawDb");
+  const now = new Date().toISOString();
+  const entryStats =
+    hll === null
       ? db
           .prepare("UPDATE entry_stats SET pv = pv + 1, updated_at = ? WHERE entry_id = ?")
-          .bind(nowIso, entryId)
+          .bind(now, input.entryId)
       : db
           .prepare(
-            "INSERT INTO entry_stats (entry_id, pv, hll_data, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(entry_id) DO UPDATE SET pv = entry_stats.pv + 1, hll_data = excluded.hll_data, updated_at = excluded.updated_at",
+            `INSERT INTO entry_stats (entry_id, pv, hll_data, updated_at) VALUES (?, ?, ?, ?)
+             ON CONFLICT(entry_id) DO UPDATE SET pv = entry_stats.pv + 1,
+               hll_data = excluded.hll_data, updated_at = excluded.updated_at`,
           )
-          .bind(entryId, nextPv, nextHll, nowIso);
+          .bind(input.entryId, pv, hll, now);
 
-  if (!sink) {
-    await entryStatsStmt.run();
-    return;
-  }
-
-  if (sink.usesR2Spool?.(env)) {
-    const [, spoolErr] = await Promise.all([
-      entryStatsStmt.run(),
-      sink
-        .recordVisit(
-          db,
-          {
-            pagePath: insightInput.pagePath,
-            ip: insightInput.ip,
-            region: insightInput.region,
-            referer: insightInput.referer,
-            entryId,
-          },
-          env,
-        )
-        .then(() => null)
-        .catch((err) => err),
+  if (!sink) return entryStats.run();
+  if (sink.usesR2Spool?.(c.env)) {
+    return Promise.all([
+      entryStats.run(),
+      sink.recordVisit(db, input, c.env).catch((error) => {
+        console.warn("[analytics] R2 spool visit write failed:", error);
+      }),
     ]);
-    if (spoolErr) {
-      console.warn("[analytics] R2 spool visit write failed:", spoolErr);
-    }
-    return;
   }
 
-  const bucketStmt = sink.prepareVisitStatement(
-    db,
-    {
-      pagePath: insightInput.pagePath,
-      ip: insightInput.ip,
-      region: insightInput.region,
-      referer: insightInput.referer,
-      entryId,
-    },
-    env,
-  );
+  const bucket = sink.prepareVisitStatement(db, input, c.env);
   try {
-    await db.batch([bucketStmt, entryStatsStmt]);
+    await db.batch([bucket, entryStats]);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    if (
-      !message.includes("no such table: analytics_events") &&
-      !message.includes("no such table: analytics_buckets")
-    ) {
-      throw error;
-    }
-    await entryStatsStmt.run();
+    if (!/no such table: analytics_(events|buckets)/.test(message)) throw error;
+    await entryStats.run();
   }
 }
 
@@ -204,43 +172,9 @@ export function createPublicAnalyticsRoutes(getVisitSink?: AnalyticsVisitSinkPro
 
   app.get("/stats/:entryId", async (c) => {
     const entryId = parseIdParam(c, "entryId", "analytics.invalidEntryId", { min: 1 });
-
-    const db = c.get("rawDb");
-    const timing = c.get("timing");
-    const warmStates = await readWarmModuleStates(c, db);
-    const entryStmt = db
-      .prepare(
-        "SELECT e.id, s.pv, s.hll_data FROM entries e LEFT JOIN entry_stats s ON s.entry_id = e.id WHERE e.id = ? AND e.status = 'published' AND (e.published_at IS NULL OR e.published_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) LIMIT 1",
-      )
-      .bind(entryId);
-    let row: StatReadRow | undefined;
-    if (warmStates) {
-      assertAnalyticsEnabledFromStates(warmStates, c.env.RIN_FORCE_PLUGINS);
-      row = (await timing.time("d1_read", () => entryStmt.first<StatReadRow>())) ?? undefined;
-    } else {
-      const modStmt = db.prepare(
-        "SELECT value_json FROM site_settings WHERE key = 'modules.states' LIMIT 1",
-      );
-      const [modRes, entryRes] = await timing.time("d1_read", () =>
-        db.batch<SettingRow | StatReadRow>([modStmt, entryStmt]),
-      );
-      assertAnalyticsEnabled(
-        (modRes?.results[0] as SettingRow | undefined)?.value_json,
-        c.env.RIN_FORCE_PLUGINS,
-      );
-      row = entryRes?.results[0] as StatReadRow | undefined;
-    }
-    if (!row) {
-      throw new AppError("NOT_FOUND", 404, "entries.publishedNotFound");
-    }
-
-    const dto: EntryStatsDTO = {
-      entryId,
-      pv: row.pv ?? 0,
-      uv: row.hll_data ? estimateHllCount(row.hll_data) : 0,
-    };
+    const { row } = await readAnalytics(c, entryId);
     c.header("Cache-Control", "no-store");
-    return c.json(dto);
+    return c.json(stats(row!));
   });
 
   app.post(
@@ -249,166 +183,61 @@ export function createPublicAnalyticsRoutes(getVisitSink?: AnalyticsVisitSinkPro
     validateJson(RecordVisitSchema, "analytics.invalidVisitPayload"),
     async (c) => {
       skipD1Bookmark(c);
-      const db = c.get("rawDb");
       const timing = c.get("timing");
-      const {
-        entryId,
-        path,
-        referer: bodyReferer,
-      } = c.req.valid<InferOutput<typeof RecordVisitSchema>>("json");
+      const { entryId, path, referer } = c.req.valid<InferOutput<typeof RecordVisitSchema>>("json");
       const ip =
         c.req.header("cf-connecting-ip") ??
         c.req.header("x-forwarded-for")?.split(",")[0]?.trim() ??
         "anon";
       const sink = getVisitSink?.() ?? null;
-      const region = sink ? sink.normalizeRegionKey(c.req.raw) : "unknown";
-      const siteOrigin = c.env.SITE_ORIGIN || new URL(c.req.url).origin;
-      const rawReferer = bodyReferer?.trim() || c.req.header("referer") || "";
-      const resolveSafeReferer = (targetPath: string) =>
-        sink?.sanitizeRefererUrl ? sink.sanitizeRefererUrl(rawReferer, siteOrigin, targetPath) : "";
+      const region = sink?.normalizeRegionKey(c.req.raw) ?? "unknown";
+      const origin = c.env.SITE_ORIGIN || new URL(c.req.url).origin;
+      const rawReferer = referer?.trim() || c.req.header("referer") || "";
+      const { row, sink: activeSink } = await readAnalytics(c, entryId, sink);
+      const pagePath = path ?? (row ? buildEntryPath(row) : "/");
+      const visitInput = (): AnalyticsVisitSinkInput => ({
+        pagePath,
+        ip,
+        region,
+        referer: sink?.sanitizeRefererUrl?.(rawReferer, origin, pagePath) ?? "",
+      });
 
-      if (entryId === undefined) {
-        const warmStates = await readWarmModuleStates(c, db);
-        const insightsForced = parseLockedEnvIds(c.env.RIN_FORCE_PLUGINS).has("analytics-insights");
-        let insightsEnabled = false;
-        if (sink) {
-          if (insightsForced) {
-            insightsEnabled = true;
-          } else if (warmStates) {
-            insightsEnabled = warmStates["analytics-insights"] !== false;
-          } else {
-            const modRow = await db
-              .prepare("SELECT value_json FROM site_settings WHERE key = 'modules.states' LIMIT 1")
-              .first<SettingRow>();
-            insightsEnabled = sink.isEnabledFromSettingsJson(modRow?.value_json);
-          }
-        }
-        if (!sink || !insightsEnabled) {
-          throw new AppError("MODULE_DISABLED", 403, "common.moduleDisabled", {
-            params: { featureId: "analytics-insights" },
-          });
-        }
-        const visitPath = path || "/";
+      const saveVisit = async (write: () => Promise<unknown>, result: VisitResult) => {
         try {
-          await timing.time("d1_write", () =>
-            sink.recordVisit(
-              db,
-              {
-                pagePath: visitPath,
-                ip,
-                region,
-                referer: resolveSafeReferer(visitPath),
-              },
-              c.env,
-            ),
-          );
-        } catch (err) {
-          if (isD1ReadOnlyOrQuotaError(err)) {
-            console.warn(
-              "[analytics] Skipping page visit write due to D1 read-only/quota limit:",
-              err,
-            );
-            c.header("Cache-Control", "no-store");
-            c.header("X-Rin-Degraded", "d1-write-quota");
-            return c.json({ ok: true, degraded: true });
-          }
-          throw err;
-        }
-        sink.maybeCompactInBackground?.(c.env);
-        c.header("Cache-Control", "no-store");
-        return c.json({ ok: true });
-      }
-
-      const warmStates = await readWarmModuleStates(c, db);
-      const entryStmt = db
-        .prepare(
-          `SELECT e.status, e.slug, e.type, s.pv, s.hll_data FROM entries e LEFT JOIN entry_stats s ON s.entry_id = e.id WHERE e.id = ? AND ${PUBLIC_ENTRY_VIEWABLE_SQL} LIMIT 1`,
-        )
-        .bind(entryId);
-      let row: VisitReadRow | undefined;
-      let activeSink: AnalyticsVisitSink | null = null;
-      const insightsForced = parseLockedEnvIds(c.env.RIN_FORCE_PLUGINS).has("analytics-insights");
-      if (warmStates) {
-        assertAnalyticsEnabledFromStates(warmStates, c.env.RIN_FORCE_PLUGINS);
-        row = (await timing.time("d1_read", () => entryStmt.first<VisitReadRow>())) ?? undefined;
-        activeSink =
-          sink && (insightsForced || warmStates["analytics-insights"] !== false) ? sink : null;
-      } else {
-        const modStmt = db.prepare(
-          "SELECT value_json FROM site_settings WHERE key = 'modules.states' LIMIT 1",
-        );
-        const [modRes, entryRes] = await timing.time("d1_read", () =>
-          db.batch<SettingRow | VisitReadRow>([modStmt, entryStmt]),
-        );
-        const rawModulesJson = (modRes?.results[0] as SettingRow | undefined)?.value_json;
-        assertAnalyticsEnabled(rawModulesJson, c.env.RIN_FORCE_PLUGINS);
-        row = entryRes?.results[0] as VisitReadRow | undefined;
-        activeSink =
-          sink && (insightsForced || sink.isEnabledFromSettingsJson(rawModulesJson)) ? sink : null;
-      }
-
-      if (!row) {
-        throw new AppError("NOT_FOUND", 404, "entries.publishedNotFound");
-      }
-
-      const ua = c.req.header("user-agent") ?? "";
-      const day = new Date().toISOString().slice(0, 10);
-      const visitorHash = await timing.time("visitor_hash", () =>
-        sha256HexPrefix(`${ip}|${ua}|${day}`),
-      );
-
-      const endHll = timing.start("hll");
-      const nextPv = (row.pv ?? 0) + 1;
-      const hllUpdate = updateHll(row.hll_data ?? "", visitorHash);
-      const uv = hllUpdate.estimate;
-      const hllToWrite =
-        !hllUpdate.changed && row.pv !== null && row.hll_data ? null : hllUpdate.hll;
-      endHll();
-      const nowIso = new Date().toISOString();
-      const pagePath = path || buildEntryPath({ id: entryId, slug: row.slug, type: row.type });
-
-      try {
-        await timing.time("d1_write", () =>
-          runEntryVisitWrite(
-            db,
-            entryId,
-            nextPv,
-            hllToWrite,
-            nowIso,
-            activeSink,
-            { pagePath, ip, region, referer: resolveSafeReferer(pagePath) },
-            c.env,
-          ),
-        );
-      } catch (err) {
-        if (isD1ReadOnlyOrQuotaError(err)) {
+          await timing.time("d1_write", write);
+        } catch (error) {
+          if (!isD1ReadOnlyOrQuotaError(error)) throw error;
+          const kind = row ? "entry" : "page";
           console.warn(
-            "[analytics] Skipping entry visit write due to D1 read-only/quota limit:",
-            err,
+            `[analytics] Skipping ${kind} visit write due to D1 read-only/quota limit:`,
+            error,
           );
           c.header("Cache-Control", "no-store");
           c.header("X-Rin-Degraded", "d1-write-quota");
-          return c.json({
-            entryId,
-            pv: row.pv ?? 0,
-            uv: row.hll_data ? estimateHllCount(row.hll_data) : 0,
-            degraded: true,
-          });
+          return c.json({ ...(row ? stats(row) : result), degraded: true });
         }
-        throw err;
-      }
-      activeSink?.maybeCompactInBackground?.(c.env);
-
-      const dto: EntryStatsDTO = {
-        entryId,
-        pv: nextPv,
-        uv,
+        activeSink?.maybeCompactInBackground?.(c.env);
+        c.header("Cache-Control", "no-store");
+        return c.json(result);
       };
-      c.header("Cache-Control", "no-store");
-      return c.json(dto);
+
+      if (!row) {
+        const record = () => activeSink.recordVisit(c.get("rawDb"), visitInput(), c.env);
+        return saveVisit(record, { ok: true });
+      }
+      const ua = c.req.header("user-agent") ?? "";
+      const day = new Date().toISOString().slice(0, 10);
+      const hash = await timing.time("visitor_hash", () => sha256Hex(`${ip}|${ua}|${day}`));
+      const endHll = timing.start("hll");
+      const pv = (row.pv ?? 0) + 1;
+      const { changed, hll, estimate } = updateHll(row.hll_data ?? "", hash);
+      const nextHll = !changed && row.pv !== null && row.hll_data ? null : hll;
+      endHll();
+      const record = () =>
+        writeEntry(c, { ...visitInput(), entryId: row.id }, activeSink, pv, nextHll);
+      return saveVisit(record, { entryId: row.id, pv, uv: estimate });
     },
   );
-
   return app;
 }
 
