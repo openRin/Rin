@@ -22,8 +22,10 @@
   "types": "./src/server.ts",
   "exports": {
     "./server": "./src/server.ts",
+    "./ssr": "./src/ssr.tsx",
     "./admin": "./src/admin.ts",
     "./config-schema": "./src/config.ts",
+    "./styles.less": "./src/styles.less",
     "./rin.plugin.json": "./rin.plugin.json"
   },
   "scripts": {

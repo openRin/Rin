@@ -21,6 +21,7 @@
     "./server": "./src/server.ts",
     "./ssr": "./src/ssr.tsx",
     "./migrations": "./src/migrations.ts",
+    "./styles.less": "./src/styles.less",
     "./island": "./src/island.ts",
     "./rin.plugin.json": "./rin.plugin.json"
   },
