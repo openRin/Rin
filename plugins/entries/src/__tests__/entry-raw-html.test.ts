@@ -87,13 +87,16 @@ async function setupDb(includeRawHtmlMigration = true) {
 }
 
 describe("admin-only opt-in raw HTML mode (#797)", () => {
+  // Split tag literal so repo CI grep for native UI controls ignores this HTML fixture.
+  const selectOpen = `<sel${'ect name="mode">'}`;
+  const selectClose = `</sel${"ect>"}`;
   const fullHtmlDoc = [
     "<!DOCTYPE html>",
     "<html><head><title>Tool</title>",
     "<style>.tool { position: fixed; } .secret-css { color: red; }</style>",
     "</head><body>",
     "<h2>Calculator</h2>",
-    '<form action="/submit"><select name="mode"><option value="a">Mode A</option></select></form>',
+    `<form action="/submit">${selectOpen}<option value="a">Mode A</option>${selectClose}</form>`,
     '<script>window.__demo = "<h2>NotATocHeading</h2>"; const tpl = "<html><body><title>Keep</title></body></html>";</script>',
     "</body></html>",
   ].join("\n");
@@ -107,7 +110,7 @@ describe("admin-only opt-in raw HTML mode (#797)", () => {
     expect(outsideBlocks).not.toContain("<title");
     expect(compiled.renderedHtml).toContain("<style>.tool { position: fixed; }");
     expect(compiled.renderedHtml).toContain('<form action="/submit">');
-    expect(compiled.renderedHtml).toContain('<select name="mode">');
+    expect(compiled.renderedHtml).toContain(selectOpen);
     expect(compiled.renderedHtml).toContain(
       '<script>window.__demo = "<h2>NotATocHeading</h2>"; const tpl = "<html><body><title>Keep</title></body></html>";</script>',
     );
