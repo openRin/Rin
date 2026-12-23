@@ -2,7 +2,7 @@ export const DASHBOARD_JS = `(() => {
   const SVG_NS = "http://www.w3.org/2000/svg";
   const THEME_KEY = "rin-bench-theme";
   const LOCALE_KEY = "rin-bench-locale";
-  const state = { history: null, tab: "core", sizeMode: "gzip", yScale: "smart", compareMode: "prev", selected: null, locale: "en", errorStatus: null, errorMessage: null };
+  const state = { history: null, tab: "core", sizeMode: "gzip", yScale: "smart", compareMode: "prev", healthView: "overview", selected: null, locale: "en", errorStatus: null, errorMessage: null };
   const mq = window.matchMedia("(prefers-color-scheme: dark)");
 
   const el = (tag, cls, text) => {
@@ -206,6 +206,33 @@ export const DASHBOARD_JS = `(() => {
   const findD1 = (e, name) => (e?.report?.d1 || []).find((d) => d.name === name) || null;
   const findLatency = (e, name) => (e?.report?.latency || []).find((l) => l.name === name) || null;
   const findBudget = (e, name) => (e?.report?.budget?.resources || []).find((r) => "budget/" + r.id === name || r.id === name) || null;
+  const HEALTH_METRICS = [
+    { id: "health/src_loc", unit: "lines", higherIsBetter: false, get: (ch) => ch?.summary?.srcLoc },
+    { id: "health/test_loc", unit: "lines", higherIsBetter: true, get: (ch) => ch?.summary?.testLoc },
+    { id: "health/test_src_ratio", unit: "ratio", higherIsBetter: true, get: (ch) => ch?.summary?.testSrcRatio },
+    { id: "health/jscpd_dup_pct", unit: "pct", higherIsBetter: false, get: (ch) => ch?.jscpd?.available ? ch.jscpd.percentage : undefined },
+    { id: "health/jscpd_clones", unit: "count", higherIsBetter: false, get: (ch) => ch?.jscpd?.available ? ch.jscpd.clones : undefined },
+    { id: "health/knip_total", unit: "count", higherIsBetter: false, get: (ch) => ch?.knip?.available ? ch.knip.totalIssues : undefined },
+    { id: "health/knip_unused_files", unit: "count", higherIsBetter: false, get: (ch) => ch?.knip?.available ? ch.knip.unusedFiles : undefined },
+    { id: "health/knip_unused_exports", unit: "count", higherIsBetter: false, get: (ch) => ch?.knip?.available ? (ch.knip.unusedExports + ch.knip.unusedTypes) : undefined },
+    { id: "health/knip_unused_deps", unit: "count", higherIsBetter: false, get: (ch) => ch?.knip?.available ? (ch.knip.unusedDeps + ch.knip.unlistedDeps) : undefined },
+  ];
+  const findHealthMetric = (e, name) => {
+    const def = HEALTH_METRICS.find((m) => m.id === name);
+    if (!def || !e?.report?.codeHealth) return null;
+    const val = def.get(e.report.codeHealth);
+    return typeof val === "number" && Number.isFinite(val) ? { id: def.id, val, unit: def.unit, higherIsBetter: def.higherIsBetter } : null;
+  };
+  const fmtHealthVal = (v, unit) => {
+    if (unit === "ratio") return v.toFixed(3) + "×";
+    if (unit === "pct") return v.toFixed(2) + "%";
+    return Math.round(v).toLocaleString("en-US");
+  };
+  const fmtHealthDelta = (v, unit) => {
+    if (unit === "ratio") return v.toFixed(3) + "×";
+    if (unit === "pct") return v.toFixed(2) + "pp";
+    return Math.round(v).toLocaleString("en-US");
+  };
 
   function metricLabel(name) {
     const entry = METRICS_I18N[name];
@@ -216,6 +243,7 @@ export const DASHBOARD_JS = `(() => {
     if (state.tab === "d1") return "d1";
     if (state.tab === "latency") return "latency";
     if (state.tab === "budget") return "budget";
+    if (state.tab === "health") return "health";
     return "bundle";
   }
 
@@ -254,7 +282,7 @@ export const DASHBOARD_JS = `(() => {
       const step = Math.max(1, Math.ceil(targetMax / n));
       return { min: 0, max: step * n, step, ticks: Array.from({ length: n + 1 }, (_, i) => i * step), truncated: false };
     }
-    if (kind === "budget") {
+    if (kind === "budget" || kind === "health") {
       const rawMax = dataMax > 0 ? dataMax * 1.15 : 10;
       const rawMin = yMode === "smart" && dataMin > 0 && dataMax - dataMin < dataMax * 0.4 ? Math.max(0, dataMin - (dataMax - dataMin) * 0.5) : 0;
       let step = niceStep((rawMax - rawMin) / n);
@@ -301,7 +329,7 @@ export const DASHBOARD_JS = `(() => {
     };
   }
 
-  function classifyDelta(curr, prev, kind) {
+  function classifyDelta(curr, prev, kind, unit) {
     if (prev === null || prev === undefined) return { status: "baseline", delta: 0, pct: null };
     const delta = curr - prev;
     const pct = prev > 0 ? (delta / prev) * 100 : null;
@@ -309,27 +337,31 @@ export const DASHBOARD_JS = `(() => {
     const absPct = pct !== null ? Math.abs(pct) : Number.POSITIVE_INFINITY;
     const unchanged = kind === "d1"
       ? delta === 0
-      : kind === "budget"
-        ? (absDelta < 0.01 || (absPct < 1))
-        : kind === "bundle"
-          ? absDelta < SCALE_CFG.bundleDeadbandAbs || (absDelta < SCALE_CFG.bundleDeadbandSoftAbs && absPct < SCALE_CFG.bundleDeadbandSoftPct)
-          : absDelta < SCALE_CFG.latencyDeadbandAbsNs || absPct < SCALE_CFG.latencyDeadbandPct;
+      : kind === "health"
+        ? (unit === "ratio" ? absDelta < SCALE_CFG.healthRatioDeadband : unit === "pct" ? absDelta < SCALE_CFG.healthPctDeadband : delta === 0)
+        : kind === "budget"
+          ? (absDelta < 0.01 || (absPct < 1))
+          : kind === "bundle"
+            ? absDelta < SCALE_CFG.bundleDeadbandAbs || (absDelta < SCALE_CFG.bundleDeadbandSoftAbs && absPct < SCALE_CFG.bundleDeadbandSoftPct)
+            : absDelta < SCALE_CFG.latencyDeadbandAbsNs || absPct < SCALE_CFG.latencyDeadbandPct;
     if (unchanged) return { status: "unchanged", delta, pct };
     return { status: delta > 0 ? "up" : "down", delta, pct };
   }
 
-  function makeDeltaPill(curr, prev, fmtDelta, kind, baselineSha) {
-    const res = classifyDelta(curr, prev, kind);
+  function makeDeltaPill(curr, prev, fmtDelta, kind, baselineSha, higherIsBetter = false, unit) {
+    const res = classifyDelta(curr, prev, kind, unit);
     if (res.status === "baseline") return el("span", "delta-pill", t("kpi.baseline"));
     const sign = res.delta > 0 ? "+" : res.delta < 0 ? "-" : "±";
-    const rawText = sign + fmtDelta(Math.abs(res.delta)) + (res.pct !== null ? " (" + sign + Math.abs(res.pct).toFixed(1) + "%)" : "");
+    const pctPart = kind === "health" && (unit === "pct" || unit === "ratio") ? "" : (res.pct !== null ? " (" + sign + Math.abs(res.pct).toFixed(1) + "%)" : "");
+    const rawText = sign + fmtDelta(Math.abs(res.delta)) + pctPart;
     const vsNote = baselineSha ? " · " + t("compare.vsSha", { sha: baselineSha }) : "";
     if (res.status === "unchanged") {
       const node = el("span", "delta-pill neutral", "—");
       node.setAttribute("title", t("compare.unchanged", { raw: rawText }) + vsNote);
       return node;
     }
-    const cls = res.status === "up" ? "delta-pill up-bad" : "delta-pill down-good";
+    const isGood = higherIsBetter ? res.status === "up" : res.status === "down";
+    const cls = isGood ? "delta-pill down-good" : "delta-pill up-bad";
     const node = el("span", cls, rawText);
     if (baselineSha) node.setAttribute("title", t("compare.vsSha", { sha: baselineSha }));
     return node;
@@ -371,6 +403,10 @@ export const DASHBOARD_JS = `(() => {
         const r = findBudget(e, metricName);
         return r ? { entry: e, val: r.dailyUsage, unit: r.unit, limit: r.dailyLimit } : null;
       }
+      if (state.tab === "health") {
+        const h = findHealthMetric(e, metricName);
+        return h ? { entry: e, val: h.val, unit: h.unit } : null;
+      }
       const l = findLatency(e, metricName);
       return l ? { entry: e, val: l.stats.median, low: l.stats.p25, high: l.stats.p75, p95: l.stats.p95 } : null;
     }).filter(Boolean);
@@ -380,6 +416,7 @@ export const DASHBOARD_JS = `(() => {
     if (state.tab === "core" || state.tab === "plugins") return fmtKiB(val);
     if (state.tab === "d1") return String(val) + " " + t("table.rtUnit");
     if (state.tab === "budget") return fmtResourceVal(val, unit || "rows");
+    if (state.tab === "health") return fmtHealthVal(val, unit || "count");
     return fmtMs(val);
   }
 
@@ -399,7 +436,7 @@ export const DASHBOARD_JS = `(() => {
     const kind = currentKind();
     if (series.length === 0) {
       hintEl.textContent = "";
-      wrap.append(el("div", "empty-state", t(state.tab === "budget" ? "emptyBudget" : "emptyMetric")));
+      wrap.append(el("div", "empty-state", t(state.tab === "budget" ? "emptyBudget" : state.tab === "health" ? "emptyHealth" : "emptyMetric")));
       return;
     }
 
@@ -413,6 +450,11 @@ export const DASHBOARD_JS = `(() => {
     const fmtTick = (val) => {
       if (kind === "d1") return String(Math.round(val));
       if (kind === "budget") return fmtResourceVal(val, unit || "rows");
+      if (kind === "health") {
+        if (unit === "ratio") return val.toFixed(2) + "×";
+        if (unit === "pct") return val.toFixed(1).replace(/\\.0$/, "") + "%";
+        return Math.round(val).toLocaleString("en-US");
+      }
       if (kind === "bundle") {
         const k = val / 1024;
         return (k >= 100 ? k.toFixed(0) : k >= 10 ? k.toFixed(1).replace(/\\.0$/, "") : k.toFixed(2).replace(/\\.?0+$/, "")) + " KiB";
@@ -498,12 +540,190 @@ export const DASHBOARD_JS = `(() => {
     });
   }
 
+  function makeGitHubFileLink(repo, filePath, startLine, endLine) {
+    const a = el("a", "file-link mono", startLine ? filePath + ":" + startLine + (endLine && endLine !== startLine ? "-" + endLine : "") : filePath);
+    const hash = startLine ? "#L" + startLine + (endLine && endLine !== startLine ? "-L" + endLine : "") : "";
+    a.setAttribute("href", "https://github.com/" + repo + "/blob/main/" + filePath + hash);
+    a.setAttribute("target", "_blank");
+    a.setAttribute("rel", "noopener noreferrer");
+    return a;
+  }
+
+  function renderHealthTable(entries, baseline, thead, tbody, headRow) {
+    const last = entries[entries.length - 1];
+    const ch = last?.report?.codeHealth;
+    const repo = getRepo();
+    const tableHint = document.getElementById("table-hint");
+    if (tableHint) {
+      tableHint.textContent = state.healthView === "hotspots" ? t("table.hotspotHint") : state.healthView === "redundancy" ? t("table.redundancyHint") : t("table.clickHint");
+    }
+    if (!ch) {
+      headRow.append(el("th", "", t("table.metric")));
+      thead.append(headRow);
+      const emptyTr = el("tr");
+      const emptyTd = el("td", "empty-state", t("emptyHealth"));
+      emptyTd.setAttribute("colspan", "1");
+      emptyTr.append(emptyTd);
+      tbody.append(emptyTr);
+      state.selected = null;
+      renderChart(entries, null);
+      return;
+    }
+
+    if (!HEALTH_METRICS.some((m) => m.id === state.selected)) state.selected = "health/src_loc";
+
+    if (state.healthView === "hotspots") {
+      headRow.append(
+        el("th", "", t("table.file")),
+        el("th", "bar-cell", t("table.share")),
+        el("th", "num", t("table.score")),
+        el("th", "num", t("table.churn30d")),
+        el("th", "num", t("table.loc")),
+        el("th", "num", t("table.branches")),
+      );
+      thead.append(headRow);
+      const list = ch.hotspots || [];
+      if (list.length === 0) {
+        const tr = el("tr");
+        const td = el("td", "empty-state", t("table.noFindings"));
+        td.setAttribute("colspan", "6");
+        tr.append(td);
+        tbody.append(tr);
+      } else {
+        const maxScore = Math.max(1, ...list.map((h) => h.score));
+        for (const h of list) {
+          const tr = el("tr");
+          const fileTd = el("td", "metric-name");
+          fileTd.append(makeGitHubFileLink(repo, h.file));
+          const bc = el("td", "bar-cell");
+          const track = el("div", "bar-track");
+          const fill = el("div", "bar-fill");
+          fill.style.width = Math.max(3, (h.score / maxScore) * 100).toFixed(1) + "%";
+          track.append(fill); bc.append(track);
+          tr.append(fileTd, bc, el("td", "num", h.score.toLocaleString("en-US")), el("td", "num", String(h.churn)), el("td", "num", h.loc.toLocaleString("en-US")), el("td", "num", String(h.branches)));
+          tbody.append(tr);
+        }
+      }
+      renderChart(entries, state.selected);
+      return;
+    }
+
+    if (state.healthView === "redundancy") {
+      headRow.append(
+        el("th", "", t("table.item")),
+        el("th", "", t("table.details")),
+        el("th", "num", t("table.count")),
+      );
+      thead.append(headRow);
+      const appendSectionRow = (label) => {
+        const sr = el("tr", "section-divider-row");
+        const sd = el("td", "", label);
+        sd.setAttribute("colspan", "3");
+        sr.append(sd);
+        tbody.append(sr);
+      };
+      appendSectionRow(t("table.knipBreakdown"));
+      if (!ch.knip.available) {
+        const tr = el("tr");
+        const td = el("td", "empty-state", t("table.toolUnavailable", { reason: ch.knip.error || "unknown" }));
+        td.setAttribute("colspan", "3");
+        tr.append(td);
+        tbody.append(tr);
+      } else {
+        const cats = [
+          ["files", ch.knip.unusedFiles],
+          ["exports", ch.knip.unusedExports],
+          ["types", ch.knip.unusedTypes],
+          ["deps", ch.knip.unusedDeps],
+          ["unlisted", ch.knip.unlistedDeps],
+          ["duplicates", ch.knip.duplicates],
+        ];
+        for (const [label, count] of cats) {
+          const tr = el("tr");
+          tr.append(el("td", "mono", label), el("td", "card-hint", "knip"), el("td", "num", String(count)));
+          tbody.append(tr);
+        }
+        if ((ch.knip.topFiles || []).length > 0) {
+          appendSectionRow(t("table.knipTopFiles"));
+          for (const f of ch.knip.topFiles) {
+            const tr = el("tr");
+            const fileTd = el("td", "metric-name");
+            fileTd.append(makeGitHubFileLink(repo, f.file));
+            tr.append(fileTd, el("td", "card-hint mono", (f.kinds || []).join(", ")), el("td", "num", String(f.issues)));
+            tbody.append(tr);
+          }
+        }
+      }
+      appendSectionRow(t("table.jscpdBreakdown"));
+      if (!ch.jscpd.available) {
+        const tr = el("tr");
+        const td = el("td", "empty-state", t("table.toolUnavailable", { reason: ch.jscpd.error || "unknown" }));
+        td.setAttribute("colspan", "3");
+        tr.append(td);
+        tbody.append(tr);
+      } else if ((ch.jscpd.topClones || []).length === 0) {
+        const tr = el("tr");
+        const td = el("td", "empty-state", t("table.noFindings"));
+        td.setAttribute("colspan", "3");
+        tr.append(td);
+        tbody.append(tr);
+      } else {
+        for (const c of ch.jscpd.topClones) {
+          const tr = el("tr");
+          const pairTd = el("td", "metric-name");
+          pairTd.append(makeGitHubFileLink(repo, c.firstFile, c.firstStartLine, c.firstEndLine));
+          const secondTd = el("td", "metric-name");
+          secondTd.append(makeGitHubFileLink(repo, c.secondFile, c.secondStartLine, c.secondEndLine));
+          tr.append(pairTd, secondTd, el("td", "num", t("table.linesUnit", { n: c.lines })));
+          tbody.append(tr);
+        }
+      }
+      renderChart(entries, state.selected);
+      return;
+    }
+
+    headRow.append(
+      el("th", "", t("table.metric")),
+      el("th", "num", t("table.value")),
+      el("th", "num", t("table.delta")),
+    );
+    thead.append(headRow);
+    const rows = HEALTH_METRICS.map((def) => {
+      const curr = findHealthMetric(last, def.id);
+      const prev = findHealthMetric(baseline, def.id);
+      return curr ? { name: def.id, val: curr.val, unit: curr.unit, higherIsBetter: curr.higherIsBetter, prevVal: prev?.val } : null;
+    }).filter(Boolean);
+    if (!rows.some((r) => r.name === state.selected)) state.selected = rows[0]?.name || null;
+    for (const r of rows) {
+      const tr = el("tr", "metric-row" + (r.name === state.selected ? " selected" : ""));
+      const nameCell = el("td", "metric-name");
+      const wrap = el("div", "metric-cell-wrap");
+      const human = metricLabel(r.name);
+      wrap.append(el("span", "metric-label", human));
+      if (human !== r.name) wrap.append(el("span", "metric-id", r.name));
+      nameCell.append(wrap);
+      const dt = el("td", "num");
+      dt.append(makeDeltaPill(r.val, r.prevVal, (n) => fmtHealthDelta(n, r.unit), "health", baseline?.shortSha, r.higherIsBetter, r.unit));
+      tr.append(nameCell, el("td", "num", fmtHealthVal(r.val, r.unit)), dt);
+      tr.addEventListener("click", () => { state.selected = r.name; renderAll(); });
+      tbody.append(tr);
+    }
+    renderChart(entries, state.selected);
+  }
+
   function renderTable(entries, baseline) {
     const thead = document.getElementById("metric-thead");
     const tbody = document.getElementById("metric-tbody");
     thead.replaceChildren(); tbody.replaceChildren();
     const last = entries[entries.length - 1];
     const headRow = el("tr");
+
+    if (state.tab === "health") {
+      renderHealthTable(entries, baseline, thead, tbody, headRow);
+      return;
+    }
+    const tableHint = document.getElementById("table-hint");
+    if (tableHint) tableHint.textContent = t("table.clickHint");
 
     let rows = [];
     if (state.tab === "core" || state.tab === "plugins") {
@@ -632,6 +852,13 @@ export const DASHBOARD_JS = `(() => {
     document.querySelectorAll("[data-yscale]").forEach((b) => b.classList.toggle("active", b.dataset.yscale === state.yScale));
     document.getElementById("size-mode-wrap").style.display = state.tab === "core" || state.tab === "plugins" ? "inline-flex" : "none";
     document.getElementById("y-scale-wrap").style.display = state.tab === "d1" ? "none" : "inline-flex";
+    const healthViewWrap = document.getElementById("health-view-wrap");
+    if (healthViewWrap) {
+      healthViewWrap.hidden = state.tab !== "health";
+      healthViewWrap.querySelectorAll("[data-health-view]").forEach((b) => {
+        b.classList.toggle("active", b.dataset.healthView === state.healthView);
+      });
+    }
     renderKpis(entries, baseline);
     renderTable(entries, baseline);
   }
@@ -643,6 +870,7 @@ export const DASHBOARD_JS = `(() => {
     document.querySelectorAll("[data-mode]").forEach((btn) => btn.addEventListener("click", () => { state.sizeMode = btn.dataset.mode; renderAll(); }));
     document.querySelectorAll("[data-yscale]").forEach((btn) => btn.addEventListener("click", () => { state.yScale = btn.dataset.yscale; renderAll(); }));
     document.querySelectorAll("[data-compare]").forEach((btn) => btn.addEventListener("click", () => { state.compareMode = btn.dataset.compare; renderAll(); }));
+    document.querySelectorAll("[data-health-view]").forEach((btn) => btn.addEventListener("click", () => { state.healthView = btn.dataset.healthView; renderAll(); }));
     const res = await fetch("./data/history.json", { cache: "no-store" });
     if (!res.ok) {
       state.errorStatus = res.status;

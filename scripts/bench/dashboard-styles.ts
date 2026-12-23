@@ -328,12 +328,30 @@ html.dark .classic-header-glow {
 .status-pill.ok { background: var(--good-soft); color: var(--good); }
 .status-pill.warn { background: var(--warn-soft); color: var(--warn); }
 .status-pill.critical { background: var(--danger-soft); color: var(--danger); }
-.compare-toggle[hidden] { display: none; }
+.compare-toggle[hidden], .mode-toggle[hidden] { display: none; }
 .chart-controls {
   display: flex;
   align-items: center;
   gap: 0.5rem;
   flex-wrap: wrap;
+}
+.file-link {
+  color: var(--classic-text);
+  font-size: 0.75rem;
+  text-decoration: none;
+  word-break: break-all;
+}
+.file-link:hover {
+  color: var(--classic-theme);
+  text-decoration: underline;
+}
+tbody tr.section-divider-row td {
+  padding: 0.55rem 1.125rem;
+  font-size: 0.72rem;
+  font-weight: 650;
+  color: var(--classic-text-muted);
+  background: var(--classic-surface-muted);
+  letter-spacing: 0.02em;
 }
 .metric-cell-wrap {
   display: flex;

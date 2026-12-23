@@ -25,7 +25,8 @@
     "blog:build": "bun scripts/publish-blog.ts build",
     "blog:verify": "bun scripts/publish-blog.ts verify",
     "blog:publish": "bun scripts/publish-blog.ts publish",
-    "bench": "bun run scripts/bench/run.ts"
+    "bench": "bun run scripts/bench/run.ts",
+    "bench:health": "bun run scripts/bench/run.ts --only=health --format=markdown"
   },
   "dependencies": {
     "@openrin/admin-app": "1.2.8",
@@ -52,6 +53,8 @@
     "@openrin/cli": "1.2.8",
     "@types/bun": "latest",
     "@vitejs/plugin-vue": "^6.1.1",
+    "jscpd": "^5.4.4",
+    "knip": "^6.57.0",
     "turbo": "^2.11.14",
     "typescript": "7.1.1-rc",
     "vite": "^8.4.4",

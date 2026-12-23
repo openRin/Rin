@@ -90,12 +90,76 @@ export interface FreeTierBudgetReport {
   readonly d1TableMultipliers: Readonly<Record<string, number>>;
 }
 
+export interface CodeHealthSummary {
+  readonly srcFiles: number;
+  readonly srcLoc: number;
+  readonly testFiles: number;
+  readonly testLoc: number;
+  readonly testSrcRatio: number;
+  readonly churnWindowDays: number;
+}
+
+export interface CodeHealthHotspot {
+  readonly file: string;
+  readonly score: number;
+  readonly churn: number;
+  readonly loc: number;
+  readonly branches: number;
+}
+
+export interface KnipTopFile {
+  readonly file: string;
+  readonly issues: number;
+  readonly kinds: readonly string[];
+}
+
+export interface KnipSummary {
+  readonly available: boolean;
+  readonly error?: string;
+  readonly totalIssues: number;
+  readonly unusedFiles: number;
+  readonly unusedExports: number;
+  readonly unusedTypes: number;
+  readonly unusedDeps: number;
+  readonly unlistedDeps: number;
+  readonly duplicates: number;
+  readonly topFiles: readonly KnipTopFile[];
+}
+
+export interface JscpdCloneSummary {
+  readonly firstFile: string;
+  readonly firstStartLine: number;
+  readonly firstEndLine: number;
+  readonly secondFile: string;
+  readonly secondStartLine: number;
+  readonly secondEndLine: number;
+  readonly lines: number;
+}
+
+export interface JscpdSummary {
+  readonly available: boolean;
+  readonly error?: string;
+  readonly clones: number;
+  readonly duplicatedLines: number;
+  readonly totalLines: number;
+  readonly percentage: number;
+  readonly topClones: readonly JscpdCloneSummary[];
+}
+
+export interface CodeHealthReport {
+  readonly summary: CodeHealthSummary;
+  readonly hotspots: readonly CodeHealthHotspot[];
+  readonly knip: KnipSummary;
+  readonly jscpd: JscpdSummary;
+}
+
 export interface BenchReport {
   readonly generatedAt: string;
   readonly bundles: readonly BundleSizeEntry[];
   readonly d1: readonly D1MetricEntry[];
   readonly latency: readonly LatencyMetricEntry[];
   readonly budget?: FreeTierBudgetReport;
+  readonly codeHealth?: CodeHealthReport;
 }
 
 export interface BenchSnapshot {
@@ -245,6 +309,85 @@ export function toMarkdownSummary(report: BenchReport): string {
         );
       }
       lines.push("");
+      lines.push("</details>");
+      lines.push("");
+    }
+  }
+
+  if (report.codeHealth) {
+    const ch = report.codeHealth;
+    const s = ch.summary;
+    lines.push("### Code Health & Entropy");
+    lines.push("| Metric | Value |");
+    lines.push("| --- | ---: |");
+    lines.push(`| Source LOC (${s.srcFiles} files) | ${s.srcLoc.toLocaleString("en-US")} |`);
+    lines.push(`| Test LOC (${s.testFiles} files) | ${s.testLoc.toLocaleString("en-US")} |`);
+    lines.push(`| Test / Source Ratio | ${s.testSrcRatio.toFixed(3)}× |`);
+    if (ch.jscpd.available) {
+      lines.push(`| jscpd Duplication % | ${ch.jscpd.percentage.toFixed(2)}% |`);
+      lines.push(
+        `| jscpd Clones | ${ch.jscpd.clones.toLocaleString("en-US")} (${ch.jscpd.duplicatedLines.toLocaleString("en-US")} lines) |`,
+      );
+    } else {
+      lines.push(`| jscpd | unavailable (${ch.jscpd.error ?? "unknown"}) |`);
+    }
+    if (ch.knip.available) {
+      lines.push(`| knip Total Issues | ${ch.knip.totalIssues.toLocaleString("en-US")} |`);
+      lines.push(`| knip Unused Files | ${ch.knip.unusedFiles.toLocaleString("en-US")} |`);
+      lines.push(
+        `| knip Unused Exports & Types | ${(ch.knip.unusedExports + ch.knip.unusedTypes).toLocaleString("en-US")} |`,
+      );
+      lines.push(
+        `| knip Unused / Unlisted Deps | ${(ch.knip.unusedDeps + ch.knip.unlistedDeps).toLocaleString("en-US")} |`,
+      );
+    } else {
+      lines.push(`| knip | unavailable (${ch.knip.error ?? "unknown"}) |`);
+    }
+    lines.push("");
+
+    if (ch.hotspots.length > 0) {
+      lines.push(
+        `<details><summary>Top ${ch.hotspots.length} Churn × LOC Hotspots (${s.churnWindowDays}d)</summary>`,
+      );
+      lines.push("");
+      lines.push("| File | Score | Churn | LOC | Branches |");
+      lines.push("| --- | ---: | ---: | ---: | ---: |");
+      for (const h of ch.hotspots) {
+        lines.push(
+          `| \`${h.file}\` | ${h.score.toLocaleString("en-US")} | ${h.churn} | ${h.loc} | ${h.branches} |`,
+        );
+      }
+      lines.push("");
+      lines.push("</details>");
+      lines.push("");
+    }
+
+    if (
+      (ch.knip.available && ch.knip.topFiles.length > 0) ||
+      (ch.jscpd.available && ch.jscpd.topClones.length > 0)
+    ) {
+      lines.push("<details><summary>Top knip & jscpd Findings</summary>");
+      lines.push("");
+      if (ch.knip.available && ch.knip.topFiles.length > 0) {
+        lines.push("#### knip Top Files");
+        lines.push("| File | Issues | Kinds |");
+        lines.push("| --- | ---: | --- |");
+        for (const f of ch.knip.topFiles) {
+          lines.push(`| \`${f.file}\` | ${f.issues} | ${f.kinds.join(", ")} |`);
+        }
+        lines.push("");
+      }
+      if (ch.jscpd.available && ch.jscpd.topClones.length > 0) {
+        lines.push("#### jscpd Top Clones");
+        lines.push("| First | Second | Lines |");
+        lines.push("| --- | --- | ---: |");
+        for (const c of ch.jscpd.topClones) {
+          lines.push(
+            `| \`${c.firstFile}:${c.firstStartLine}-${c.firstEndLine}\` | \`${c.secondFile}:${c.secondStartLine}-${c.secondEndLine}\` | ${c.lines} |`,
+          );
+        }
+        lines.push("");
+      }
       lines.push("</details>");
       lines.push("");
     }

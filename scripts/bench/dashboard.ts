@@ -67,6 +67,7 @@ function buildIndexHtml(repo: string, pluginCount: number): string {
           <button class="tab-btn" type="button" data-tab="d1" data-i18n="tabs.d1">${en.tabs.d1}</button>
           <button class="tab-btn" type="button" data-tab="latency" data-i18n="tabs.latency">${en.tabs.latency}</button>
           <button class="tab-btn" type="button" data-tab="budget" data-i18n="tabs.budget">${en.tabs.budget}</button>
+          <button class="tab-btn" type="button" data-tab="health" data-i18n="tabs.health">${en.tabs.health}</button>
         </nav>
 
         <div class="classic-header-right">
@@ -134,8 +135,15 @@ function buildIndexHtml(repo: string, pluginCount: number): string {
 
       <section class="card classic-shadow classic-show">
         <div class="card-header">
-          <h2 class="card-title" data-i18n="table.latestSnapshot">${en.table.latestSnapshot}</h2>
-          <span class="card-hint" data-i18n="table.clickHint">${en.table.clickHint}</span>
+          <div class="card-header-left">
+            <h2 class="card-title" data-i18n="table.latestSnapshot">${en.table.latestSnapshot}</h2>
+            <span id="table-hint" class="card-hint" data-i18n="table.clickHint">${en.table.clickHint}</span>
+          </div>
+          <div id="health-view-wrap" class="mode-toggle" data-i18n-aria="healthView.label" aria-label="${en.healthView.label}" hidden>
+            <button class="mode-btn active" type="button" data-health-view="overview" data-i18n="healthView.overview">${en.healthView.overview}</button>
+            <button class="mode-btn" type="button" data-health-view="hotspots" data-i18n="healthView.hotspots">${en.healthView.hotspots}</button>
+            <button class="mode-btn" type="button" data-health-view="redundancy" data-i18n="healthView.redundancy">${en.healthView.redundancy}</button>
+          </div>
         </div>
         <div class="table-scroll">
           <table>

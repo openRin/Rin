@@ -1,4 +1,4 @@
-export type MetricKind = "bundle" | "d1" | "latency";
+export type MetricKind = "bundle" | "d1" | "latency" | "budget" | "health";
 export type YScaleMode = "smart" | "zero";
 export type DeltaStatus = "baseline" | "unchanged" | "up" | "down";
 
@@ -28,6 +28,8 @@ export const SCALE_CONFIG = {
   bundleDeadbandSoftPct: 0.5,
   latencyDeadbandAbsNs: 50_000,
   latencyDeadbandPct: 5,
+  healthRatioDeadband: 0.005,
+  healthPctDeadband: 0.05,
 } as const;
 
 export function niceStep(rawStep: number): number {
@@ -64,6 +66,31 @@ export function computeYAxisRange(
       step,
       ticks: Array.from({ length: n + 1 }, (_, i) => i * step),
       truncated: false,
+    };
+  }
+
+  if (kind === "budget" || kind === "health") {
+    const rawMax = dataMax > 0 ? dataMax * 1.15 : 10;
+    const rawMin =
+      yMode === "smart" && dataMin > 0 && dataMax - dataMin < dataMax * 0.4
+        ? Math.max(0, dataMin - (dataMax - dataMin) * 0.5)
+        : 0;
+    let step = niceStep((rawMax - rawMin) / n);
+    const minV =
+      yMode === "zero" || rawMin <= rawMax * SCALE_CONFIG.snapZeroRatio
+        ? 0
+        : Math.max(0, Math.floor(rawMin / step) * step);
+    let maxV = minV + step * n;
+    while (maxV < dataMax) {
+      step = niceStep(step * 1.25);
+      maxV = minV + step * n;
+    }
+    return {
+      min: minV,
+      max: maxV,
+      step,
+      ticks: Array.from({ length: n + 1 }, (_, i) => minV + i * step),
+      truncated: minV > 0,
     };
   }
 
@@ -128,8 +155,10 @@ export function classifyDelta(
   const absPct = pct !== null ? Math.abs(pct) : Number.POSITIVE_INFINITY;
 
   let unchanged = false;
-  if (kind === "d1") {
+  if (kind === "d1" || kind === "health") {
     unchanged = delta === 0;
+  } else if (kind === "budget") {
+    unchanged = absDelta < 0.01 || absPct < 1;
   } else if (kind === "bundle") {
     unchanged =
       absDelta < SCALE_CONFIG.bundleDeadbandAbs ||
