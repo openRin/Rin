@@ -36,6 +36,9 @@ const props = defineProps<{
   entrySlug?: string;
   entryId?: number | null;
   locale?: string;
+  allowRawHtml?: boolean;
+  rawHtmlPreviewNotice?: string;
+  rawHtmlTitle?: string;
   embedPreviewFetcher?: EmbedPreviewFetcher;
 }>();
 
@@ -49,8 +52,9 @@ const textareaRef = ref<HTMLTextAreaElement | null>(null);
 const previewRef = ref<HTMLElement | null>(null);
 const viewMode = ref<"split" | "edit" | "preview">(window.innerWidth < 768 ? "edit" : "split");
 const previewHtml = ref("");
+const rawPreviewSrcdoc = ref("");
 const { run: runPreviewEnhancements } = useProsePreview(previewRef, {
-  isEnabled: () => viewMode.value !== "edit",
+  isEnabled: () => viewMode.value !== "edit" && !props.allowRawHtml,
 });
 const isFullscreen = ref(false);
 const { ensureMediaVariantsLoaded, mergeUploadedAsset, rewriteHtml } =
@@ -111,12 +115,26 @@ function applyPreviewPatch(html: string) {
   }
 }
 
+function buildRawPreviewDoc(source: string): string {
+  const trimmed = source.trim();
+  if (!trimmed) return "";
+  if (/^(?:<!doctype\b|<html\b)/i.test(trimmed)) return source;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;padding:16px;font-family:system-ui,-apple-system,sans-serif;line-height:1.6}</style></head><body>${source}</body></html>`;
+}
+
 function triggerPreview(source: string) {
   if (viewMode.value === "edit") {
     previewDirty = true;
     return;
   }
   if (source === lastCompiledSource && !previewDirty) {
+    return;
+  }
+  if (props.allowRawHtml) {
+    rawPreviewSrcdoc.value = buildRawPreviewDoc(source);
+    lastCompiledSource = source;
+    lastScheduledSource = source;
+    previewDirty = false;
     return;
   }
   const compiled = renderMarkdownEdgeSync(source, { allowStyleBlocks: true });
@@ -376,6 +394,20 @@ watch(
 );
 
 watch(
+  () => props.allowRawHtml,
+  () => {
+    previewDirty = true;
+    lastCompiledSource = null;
+    if (viewMode.value !== "edit") {
+      triggerPreview(props.modelValue);
+      if (!props.allowRawHtml) {
+        void nextTick().then(() => applyPreviewPatch(renderedPreviewHtml.value));
+      }
+    }
+  },
+);
+
+watch(
   () => props.locale,
   () => {
     const el = previewRef.value;
@@ -478,7 +510,20 @@ onBeforeUnmount(() => {
         @paste="handlePaste"
         @drop="handleDrop"
       />
+      <div v-if="props.allowRawHtml" v-show="viewMode !== 'edit'" class="admin-editor-raw-preview">
+        <div v-if="props.rawHtmlPreviewNotice" class="admin-editor-raw-preview-note">
+          {{ props.rawHtmlPreviewNotice }}
+        </div>
+        <iframe
+          class="admin-editor-raw-preview-frame"
+          sandbox="allow-scripts allow-forms"
+          referrerpolicy="no-referrer"
+          :title="props.rawHtmlTitle || 'Raw HTML'"
+          :srcdoc="rawPreviewSrcdoc"
+        />
+      </div>
       <div
+        v-else
         v-show="viewMode !== 'edit'"
         ref="previewRef"
         class="admin-editor-preview rin-prose"

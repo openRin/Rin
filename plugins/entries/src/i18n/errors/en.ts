@@ -13,6 +13,9 @@ export const entriesServerErrors = {
   "entries.notOwner": "You do not own this entry",
   "entries.invalidPassword": "Incorrect password",
   "entries.invalidUnlockPayload": "Invalid unlock request",
+  "entries.rawHtmlAdminOnly": "Only site administrators can enable or edit raw HTML entries",
+  "entries.rawHtmlMigrationRequired":
+    "Database migration 0017_entry_raw_html.sql is required before enabling raw HTML mode",
   "ai.invalidTranslatePayload": "Invalid translation payload",
   "ai.insufficientTranslatePermission": "Insufficient permissions to use AI translation",
   "ai.localesMustDiffer": "Source and target locales must differ",

@@ -27,6 +27,8 @@ const {
   status,
   pinned,
   listed,
+  allowRawHtml,
+  isAdminUser,
   coverImage,
   tagsText,
   categoryId,
@@ -107,6 +109,8 @@ useTopbarPublicLink(() =>
             :visibility-label="visibilityBadgeLabel"
             :is-protected="(hasPassword && !clearPassword) || password.length > 0"
             :protected-label="t('adminEditor.passwordProtectedBadge')"
+            :is-raw-html="allowRawHtml"
+            :raw-html-label="t('adminEditor.rawHtmlBadge')"
           />
           <RinButton variant="secondary" size="sm" @click="settingsDialogOpen = true">
             <SlidersHorizontal :size="14" />
@@ -182,6 +186,9 @@ useTopbarPublicLink(() =>
           :entry-slug="slug"
           :entry-id="entryId"
           :locale="activeLocale"
+          :allow-raw-html="allowRawHtml"
+          :raw-html-preview-notice="t('adminEditor.rawHtmlPreviewNotice')"
+          :raw-html-title="t('adminEditor.rawHtmlBadge')"
           :embed-preview-fetcher="fetchEntryEmbedPreviews"
           @update:model-value="currentTranslation.contentMd = $event"
         />
@@ -198,10 +205,12 @@ useTopbarPublicLink(() =>
         v-model:cover-image="coverImage"
         v-model:pinned="pinned"
         v-model:listed="listed"
+        v-model:allow-raw-html="allowRawHtml"
         v-model:password="password"
         v-model:clear-password="clearPassword"
         v-model:password-hint="passwordHint"
         :has-password="hasPassword"
+        :can-allow-raw-html="isAdminUser"
         :type-options="typeOptions"
         :status-options="statusOptions"
         :path-preview="entryPathPreview"

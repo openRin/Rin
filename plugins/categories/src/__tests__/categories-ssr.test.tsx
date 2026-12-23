@@ -37,6 +37,7 @@ function createCategoryTestDb() {
     "0011_entry_password.sql",
     "0012_entry_pinned_at.sql",
     "0013_entries_discovery_perf_indexes.sql",
+    "0017_entry_raw_html.sql",
   ]) {
     sqlite.exec(readFileSync(resolve(import.meta.dir, `../../../../migrations/${file}`), "utf8"));
   }

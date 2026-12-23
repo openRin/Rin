@@ -12,6 +12,7 @@ declare module "@openrin/db" {
       pinned: number;
       pinned_at?: string | null;
       listed: number;
+      allow_raw_html?: number;
       password_hash: string | null;
       password_hint: string | null;
       published_at: string | null;

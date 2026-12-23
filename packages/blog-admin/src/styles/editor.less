@@ -177,6 +177,31 @@
   color: var(--rin-text-muted);
 }
 
+.admin-editor-raw-preview {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  background: var(--rin-surface);
+}
+
+.admin-editor-raw-preview-note {
+  flex-shrink: 0;
+  padding: 0.45rem 0.875rem;
+  border-bottom: 1px solid var(--rin-border);
+  font-size: 0.75rem;
+  color: var(--rin-text-muted);
+}
+
+.admin-editor-raw-preview-frame {
+  flex: 1 1 0%;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+  background: #fff;
+}
+
 @media (max-width: 767px) {
   .admin-editor-box {
     height: clamp(420px, calc(100dvh - 14.5rem), 760px);

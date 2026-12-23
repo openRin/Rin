@@ -64,7 +64,7 @@ function createFixture() {
     PRAGMA foreign_keys = ON;
     CREATE TABLE users (id INTEGER PRIMARY KEY, display_name TEXT NOT NULL);
     CREATE TABLE site_settings (key TEXT PRIMARY KEY, value_json TEXT NOT NULL, is_public INTEGER DEFAULT 0, updated_at TEXT);
-    CREATE TABLE entries (id INTEGER PRIMARY KEY, slug TEXT NOT NULL, type TEXT NOT NULL, status TEXT NOT NULL, author_id INTEGER NOT NULL, updated_at TEXT NOT NULL);
+    CREATE TABLE entries (id INTEGER PRIMARY KEY, slug TEXT NOT NULL, type TEXT NOT NULL, status TEXT NOT NULL, author_id INTEGER NOT NULL, allow_raw_html INTEGER DEFAULT 0 NOT NULL, updated_at TEXT NOT NULL);
     CREATE TABLE entry_translations (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       entry_id INTEGER NOT NULL REFERENCES entries(id) ON DELETE CASCADE,

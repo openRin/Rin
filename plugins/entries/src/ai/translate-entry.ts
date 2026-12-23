@@ -4,14 +4,20 @@ import {
   syncEntryEmbeds,
 } from "@openrin/blog-core";
 import { BLOG_SETTING_KEYS } from "@openrin/blog-core/contracts";
-import type { I18nSettings, SupportedLocale } from "@openrin/contracts";
-import { DEFAULT_I18N_SETTINGS, prepareCacheEpochBumpStatement, SETTING_KEYS } from "@openrin/core";
+import type { I18nSettings, SupportedLocale, UserDTO } from "@openrin/contracts";
+import {
+  DEFAULT_I18N_SETTINGS,
+  isAdmin,
+  prepareCacheEpochBumpStatement,
+  SETTING_KEYS,
+} from "@openrin/core";
 import type { TableRow } from "@openrin/db";
 import { prepInsert, prepUpdate } from "@openrin/db";
 import { renderMarkdownEdgeFallback } from "@openrin/markdown/edge";
 import type { RinEnv } from "@openrin/server";
 import { DEFAULT_AI_CONFIG, type StoredAiConfig } from "@openrin/server/settings-store";
 import { safeJsonParse } from "@openrin/server/utils";
+import { compileRawHtmlEntry } from "../server/raw-html-compile.ts";
 import {
   isBatchTranslateJobRunning,
   prepareRecordBatchOutcomeStatement,
@@ -39,6 +45,7 @@ export interface TranslateEntryOptions {
   env?: RinEnv;
   jobId?: string;
   skipFailureRecord?: boolean;
+  actorRole?: UserDTO["role"];
 }
 
 export async function translateEntryToLocale(
@@ -88,6 +95,14 @@ export async function translateEntryToLocale(
   const entry = (entryRes?.results?.[0] ?? null) as TableRow<"entries"> | null;
   if (!entry) {
     return finishEarly("skipped", { ok: false, skipped: true });
+  }
+  const allowRawHtml = Boolean(entry.allow_raw_html);
+  if (allowRawHtml && options?.actorRole && !isAdmin(options.actorRole)) {
+    return finishEarly("skipped", {
+      ok: false,
+      skipped: true,
+      reason: "entries.rawHtmlAdminOnly",
+    });
   }
 
   const translations = (trRes?.results ?? []) as TableRow<"entry_translations">[];
@@ -142,7 +157,9 @@ export async function translateEntryToLocale(
   const nextSummary = translated.summary ?? "";
   const nextAiSummary = translated.aiSummary?.trim() || null;
   const nextContentMd = translated.contentMd?.trim() ? translated.contentMd : source.content_md;
-  const compiled = await renderMarkdownEdgeFallback(nextContentMd, { allowStyleBlocks: true });
+  const compiled = allowRawHtml
+    ? compileRawHtmlEntry(nextContentMd)
+    : await renderMarkdownEdgeFallback(nextContentMd, { allowStyleBlocks: true });
   if (options?.jobId && !(await isBatchTranslateJobRunning(db, options.jobId))) {
     return { ok: false, skipped: true, reason: "cancelled" };
   }

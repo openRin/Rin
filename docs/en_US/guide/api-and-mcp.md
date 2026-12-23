@@ -77,7 +77,7 @@ Rin exposes **26 built-in MCP tools** (1 platform core tool + 25 blog plugin too
 
 To keep responses compact for AI clients, list tools paginate by default (`limit=20, offset=0`), and `get_entry`, `list_moments`, and `list_media` omit heavy fields such as `renderedHtml`, `references`, and `variants` unless you pass `includeRenderedHtml: true`, `includeReferences: true`, or `includeVariants: true`.
 
-When authoring technical articles with `create_entry` or `update_entry`, AI clients can embed interactive ```` ```html live title="..." height="320" ```` visualizers styled with host `--rin-*` theme variables and `window.rin` (see [User Handbook](./user-handbook.md)).
+When authoring technical articles with `create_entry` or `update_entry`, AI clients can embed interactive ```` ```html live title="..." height="320" ```` visualizers styled with host `--rin-*` theme variables and `window.rin` (see [User Handbook](./user-handbook.md)). Only `admin` tokens may pass `allowRawHtml: true` on an entry to bypass body HTML sanitization (defaults to `false`).
 
 > [!TIP]
 > Building a plugin? Register custom MCP tools via `ctx.inject(["mcp"], ...)`—see [Feature Modules & Server](../plugins/module-development.md).

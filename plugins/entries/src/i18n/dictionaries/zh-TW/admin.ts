@@ -104,6 +104,12 @@ export const entriesAdmin = {
     passwordClearNotice: "儲存後將移除此文章的密碼保護。",
     passwordHintLabel: "密碼提示（可選）",
     passwordHintPlaceholder: "顯示在密碼輸入頁的提示資訊（可選）",
+    rawHtmlSection: "原始 HTML 模式（僅管理員）",
+    rawHtmlBadge: "原始 HTML",
+    rawHtmlToggle: "允許未過濾的 HTML、CSS 與 JavaScript",
+    rawHtmlWarning:
+      "僅在內容完全可信時開啟。腳本將在站點同源下執行，且僅站點管理員可建立或編輯此類內容。互動式圖解建議優先使用 ```html live 沙箱元件。",
+    rawHtmlPreviewNotice: "已啟用隔離沙箱預覽（禁止存取同源工作階段）。",
     titleLabel: "標題（{{locale}}）",
     summaryLabel: "摘要（{{locale}}）",
     savedRendered: "已儲存",

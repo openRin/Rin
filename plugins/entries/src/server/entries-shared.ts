@@ -77,6 +77,7 @@ export function mapEntryBaseFields(row: TableRow<"entries">) {
     status: row.status as "draft" | "published" | "archived",
     pinned: Boolean(row.pinned),
     listed: Boolean(row.listed),
+    allowRawHtml: Boolean(row.allow_raw_html),
     hasPassword: Boolean(row.password_hash),
     passwordHint: row.password_hint ?? null,
     coverImage: row.cover_image,

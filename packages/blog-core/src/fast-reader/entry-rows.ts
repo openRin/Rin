@@ -94,6 +94,7 @@ export interface RawEntryListRow {
   status: string;
   pinned: number | boolean;
   listed: number | boolean;
+  allow_raw_html?: number;
   cover_image: string | null;
   password_hash?: string | null;
   password_hint?: string | null;
@@ -119,6 +120,15 @@ export function isMissingPinnedAtColumnError(err: unknown): boolean {
   return (
     err instanceof Error &&
     /(?:no such column:\s*(?:e\.|pe\.)?pinned_at|no column named pinned_at)/i.test(err.message)
+  );
+}
+
+export function isMissingAllowRawHtmlColumnError(err: unknown): boolean {
+  return (
+    err instanceof Error &&
+    /(?:no such column:\s*(?:e\.|pe\.)?allow_raw_html|no column named allow_raw_html)/i.test(
+      err.message,
+    )
   );
 }
 

@@ -24,7 +24,8 @@
    - Public visitors only see the hint and password form—protected HTML is never leaked in SSR output.
    - Submitting unlocks via `POST /api/v1/entries/:slug/unlock` (rate-limited to 10 attempts / 60s per IP and slug). Authors and admins auto-unlock when signed in.
 3. **Upgrade older rendered HTML**: After renderer updates, scan and batch-rerender outdated translations (`stale-renders/rerender`) under **Settings → Reading**.
-4. **Notifications**: Publishing a draft emits `entry.published` (4 built-in locale templates).
+4. **Raw HTML mode (admin-only)**: By default all posts and pages run through strict HTML/CSS sanitization (allowing safe `<style>` blocks while stripping `<script>`, `on*`, and untrusted form tags). Site administrators can explicitly enable `allowRawHtml` per entry to render fully trusted HTML/CSS/JS verbatim (the editor preview runs inside an isolated `sandbox="allow-scripts allow-forms"` iframe without `allow-same-origin`, syndication feeds remain sanitized, non-admins cannot enable/edit/restore raw HTML entries, and importers always leave it off). For interactive diagrams, prefer fenced ```` ```html live ```` widgets.
+5. **Notifications**: Publishing a draft emits `entry.published` (4 built-in locale templates).
 
 <details>
 <summary>Developer Reference (HTTP API, MCP, Migrations & Events)</summary>
@@ -78,6 +79,8 @@
   - `entries_admin_order_idx`: `(pinned DESC, pinned_at DESC, updated_at DESC, id DESC)`
   - `entries_admin_type_status_order_idx`: `(type, status, pinned DESC, pinned_at DESC, updated_at DESC, id DESC)`
   - `entry_translations_entry_order_idx`: `(entry_id, sort_order, id, locale)`
+- `0005_entry_embeds.sql`: Creates `entry_embeds` lookup table.
+- `0006_entry_raw_html.sql`: Adds `allow_raw_html` to `entries` (default `0`).
 
 ### SSR & Lifecycle Events (`@openrin/blog-core/events`)
 

@@ -26,6 +26,11 @@ const ENTRY_WRITE_PROPS = {
   status: { type: "string", enum: ["draft", "published", "archived"] },
   pinned: { type: "boolean" },
   listed: { type: "boolean" },
+  allowRawHtml: {
+    type: "boolean",
+    description:
+      "Admin-only: render raw unsanitized HTML/CSS/JS on public pages (XSS risk; disabled by default).",
+  },
   coverImage: { type: ["string", "null"] },
   password: { type: ["string", "null"], description: "Optional access password for the entry." },
   passwordHint: {
@@ -108,6 +113,7 @@ interface EntryWriteDefaults {
   status: string;
   pinned: boolean;
   listed: boolean;
+  allowRawHtml?: boolean;
   coverImage: string | null;
   publishedAt: string | null;
   tagSlugs: string[];
@@ -124,6 +130,11 @@ function buildEntryWriteBody(
     status: str(args.status) ?? defaults.status,
     pinned: bool(args.pinned) ?? defaults.pinned,
     listed: bool(args.listed) ?? defaults.listed,
+    ...(args.allowRawHtml !== undefined
+      ? { allowRawHtml: bool(args.allowRawHtml) ?? false }
+      : defaults.allowRawHtml !== undefined
+        ? { allowRawHtml: defaults.allowRawHtml }
+        : {}),
     coverImage:
       args.coverImage === undefined
         ? defaults.coverImage

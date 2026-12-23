@@ -86,6 +86,11 @@ WHERE e.status = 'published' AND e.listed = 1
 );
 CREATE INDEX IF NOT EXISTS idx_entry_embeds_lookup ON entry_embeds (embed_type, embed_key, entry_id);`,
   },
+  {
+    name: "0006_entry_raw_html.sql",
+    ownedTables: ["entries"],
+    sql: `ALTER TABLE entries ADD COLUMN allow_raw_html INTEGER DEFAULT 0 NOT NULL;`,
+  },
 ];
 
 export default ENTRIES_MIGRATIONS;
