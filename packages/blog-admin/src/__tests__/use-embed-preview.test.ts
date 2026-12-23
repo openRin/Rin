@@ -117,7 +117,7 @@ const VOID_TAGS = new Set(["img", "br", "hr", "source", "input", "meta", "link",
 function parseMiniHtml(html: string): FakeNode[] {
   const root = makeFakeElement("fragment");
   const stack: FakeNode[] = [root];
-  const tokenRe = /<\/?([a-zA-Z0-9-]+)([^>]*)>|([^<]+)/g;
+  const tokenRe = /<\/?([a-zA-Z0-9-]+)((?:"[^"]*"|'[^']*'|[^"'>])*)>|([^<]+)/g;
   const attrRe = /([a-zA-Z0-9_:-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
 
   for (let match = tokenRe.exec(html); match !== null; match = tokenRe.exec(html)) {
@@ -217,8 +217,8 @@ describe("useEmbedPreview", () => {
         "<script>alert(1)</script>",
         "<style>body{display:none}</style>",
         '<iframe src="https://evil.test"></iframe>',
-        '<svg onload="alert(1)"><circle /></svg>',
-        '<img src="https://ok.example/a.png" onerror="alert(1)" style="color:red" alt="cover" />',
+        '<svg onload="alert(1)" viewBox="0 0 24 24"><script>alert(1)</script><foreignObject><img onerror="alert(1)"></foreignObject><animate attributeName="href" to="javascript:alert(1)" /><use href="https://evil.test/s.svg#i" /><path d="M1 1" onclick="alert(1)" fill="url(https://evil.test/x)" /><circle cx="12" cy="12" r="5" /></svg>',
+        '<img src="https://ok.example/a.png" onerror="alert(1)" style="color:red; position:fixed; background:url(https://evil.test/a.png)" alt="cover" />',
         '<a href="javascript:alert(1)" data-onclick="bad" rel="noopener">bad</a>',
         '<a href="//evil.test/path">proto</a>',
         '<a href="/downloads/kit">good</a>',
@@ -241,10 +241,29 @@ describe("useEmbedPreview", () => {
     expect(tags).not.toContain("script");
     expect(tags).not.toContain("style");
     expect(tags).not.toContain("iframe");
-    expect(tags).not.toContain("svg");
+    expect(tags).not.toContain("foreignobject");
+    expect(tags).not.toContain("animate");
+    expect(tags).not.toContain("use");
     expect(tags).not.toContain("blink");
+    expect(tags).toContain("svg");
+    expect(tags).toContain("path");
+    expect(tags).toContain("circle");
     expect(tags).toContain("img");
     expect(tags).toContain("section");
+
+    const svg = allEls.find((n) => n.tagName === "SVG")!;
+    expect(svg.getAttribute("viewBox")).toBe("0 0 24 24");
+    expect(svg.getAttribute("onload")).toBeNull();
+
+    const path = allEls.find((n) => n.tagName === "PATH")!;
+    expect(path.getAttribute("d")).toBe("M1 1");
+    expect(path.getAttribute("onclick")).toBeNull();
+    expect(path.getAttribute("fill")).toBeNull();
+
+    const circle = allEls.find((n) => n.tagName === "CIRCLE")!;
+    expect(circle.getAttribute("cx")).toBe("12");
+    expect(circle.getAttribute("cy")).toBe("12");
+    expect(circle.getAttribute("r")).toBe("5");
 
     const img = allEls.find((n) => n.tagName === "IMG")!;
     expect(img.getAttribute("src")).toBe("https://ok.example/a.png");
@@ -259,22 +278,158 @@ describe("useEmbedPreview", () => {
     expect(links[1]!.getAttribute("href")).toBeNull();
     expect(links[2]!.getAttribute("href")).toBe("/downloads/kit");
 
-    // Verify direct sanitizeEmbedFragment handles unsafe srcset and data: URLs.
+    // Verify direct sanitizeEmbedFragment handles unsafe srcset, data: URLs, and escaped/dangerous styles.
     const fragDirect = makeFakeElement("fragment");
     fragDirect.replaceChildren(
       ...parseMiniHtml(
-        '<img srcset="https://ok.example/1.png 1x, data:image/svg+xml,<svg/> 2x" src="data:text/html,hi" />',
+        [
+          '<img srcset="https://ok.example/1.png 1x, data:image/svg+xml,<svg/> 2x" src="data:text/html,hi" />',
+          '<span style="color: red; position: fixed; width: 45%; --dl-brand: #059669">ok</span>',
+          '<span style="background: \\75rl(https://evil.test/x)">escaped</span>',
+          '<span style="width: expression(alert(1))">expr</span>',
+        ].join(""),
       ),
     );
-    sanitizeEmbedFragment(fragDirect as unknown as ParentNode);
     const sanitizedImg = fragDirect.childNodes[0]!;
+    expect(sanitizedImg.getAttribute("src")).toBe("data:text/html,hi");
+    expect(sanitizedImg.getAttribute("srcset")).toContain("data:image/svg+xml");
+    sanitizeEmbedFragment(fragDirect as unknown as ParentNode);
     expect(sanitizedImg.getAttribute("src")).toBeNull();
     expect(sanitizedImg.getAttribute("srcset")).toBeNull();
+    expect(fragDirect.childNodes[1]!.getAttribute("style")).toBe(
+      "color: red; width: 45%; --dl-brand: #059669",
+    );
+    expect(fragDirect.childNodes[2]!.getAttribute("style")).toBeNull();
+    expect(fragDirect.childNodes[3]!.getAttribute("style")).toBeNull();
 
     mountReadOnlyEmbed(el as unknown as HTMLElement, "zh-CN|download:gone", null, "Not found");
     expect(el.dataset.rinEmbedState).toBe("missing");
     expect(el.dataset.rinEmbedMissing).toBe("Not found");
     expect(el.children.length).toBe(0);
+  });
+
+  test("preserves plugin-downloads icons, brand badge style, and copy button", () => {
+    const el = makeFakeElement("div", { rinEmbed: "download", rinEmbedKey: "starter" });
+    mountReadOnlyEmbed(
+      el as unknown as HTMLElement,
+      "zh-CN|download:starter",
+      [
+        '<section class="rin-download-card">',
+        '<span class="rin-download-counter"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4" /></svg><span>1428</span></span>',
+        '<div class="rin-download-extract"><button type="button" class="rin-download-copy-btn" aria-label="Copy"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect width="14" height="14" x="8" y="8" rx="2" ry="2" /></svg><span>Copy</span></button></div>',
+        '<a href="https://example.com/pkg" class="rin-download-mirror-link">',
+        '<span class="rin-download-provider-badge" data-provider="aliyun" style="--dl-brand: #059669" aria-hidden="true">',
+        '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" class="rin-download-provider-svg" aria-hidden="true"><path d="M1 1" fill-rule="evenodd" clip-rule="evenodd" /></svg>',
+        "</span>",
+        "<span>Aliyun</span></a></section>",
+      ].join(""),
+      "Missing",
+    );
+
+    const allEls = collectElements(el.children[0]!.children[0]!);
+    expect(allEls.filter((n) => n.tagName === "SVG").length).toBe(3);
+
+    const badge = allEls.find((n) => n.getAttribute("class") === "rin-download-provider-badge")!;
+    expect(badge.getAttribute("style")).toBe("--dl-brand: #059669");
+
+    const providerSvg = allEls.find(
+      (n) => n.getAttribute("class") === "rin-download-provider-svg",
+    )!;
+    expect(providerSvg.getAttribute("xmlns")).toBe("http://www.w3.org/2000/svg");
+    expect(providerSvg.getAttribute("viewBox")).toBe("0 0 24 24");
+    const providerPath = providerSvg.childNodes[0]!;
+    expect(providerPath.getAttribute("fill-rule")).toBe("evenodd");
+    expect(providerPath.getAttribute("clip-rule")).toBe("evenodd");
+
+    const copyBtn = allEls.find((n) => n.tagName === "BUTTON")!;
+    expect(copyBtn.getAttribute("type")).toBe("button");
+    expect(copyBtn.getAttribute("class")).toBe("rin-download-copy-btn");
+    expect(collectElements(copyBtn).some((n) => n.tagName === "SVG")).toBe(true);
+  });
+
+  test("preserves plugin-polls form structure, option controls, bars, and submit button", () => {
+    const el = makeFakeElement("div", { rinEmbed: "poll", rinEmbedKey: "q1" });
+    mountReadOnlyEmbed(
+      el as unknown as HTMLElement,
+      "zh-CN|poll:q1",
+      [
+        '<section class="rin-poll-card">',
+        '<form class="rin-poll-form" action="https://evil.test" method="post">',
+        '<label class="rin-poll-option" for="opt-1">',
+        '<span class="rin-poll-bar" style="width:45%" aria-hidden="true"></span>',
+        '<input id="opt-1" type="radio" name="rin-poll-1" value="1" checked disabled />',
+        '<span class="rin-poll-metric" hidden>45%</span>',
+        "</label>",
+        '<button type="submit" class="rin-poll-submit">Vote</button>',
+        "</form></section>",
+      ].join(""),
+      "Missing",
+    );
+
+    const allEls = collectElements(el.children[0]!.children[0]!);
+    const form = allEls.find((n) => n.tagName === "FORM")!;
+    expect(form.getAttribute("class")).toBe("rin-poll-form");
+    expect(form.getAttribute("action")).toBeNull();
+    expect(form.getAttribute("method")).toBeNull();
+
+    const label = allEls.find((n) => n.tagName === "LABEL")!;
+    expect(label.getAttribute("for")).toBe("opt-1");
+
+    const bar = allEls.find((n) => n.getAttribute("class") === "rin-poll-bar")!;
+    expect(bar.getAttribute("style")).toBe("width: 45%");
+
+    const input = allEls.find((n) => n.tagName === "INPUT")!;
+    expect(input.getAttribute("type")).toBe("radio");
+    expect(input.getAttribute("checked")).toBe("");
+    expect(input.getAttribute("disabled")).toBe("");
+
+    const metric = allEls.find((n) => n.getAttribute("class") === "rin-poll-metric")!;
+    expect(metric.getAttribute("hidden")).toBe("");
+
+    const submit = allEls.find((n) => n.tagName === "BUTTON")!;
+    expect(submit.getAttribute("type")).toBe("submit");
+  });
+
+  test("drops unsafe inputs, dangerous button attrs, stray SVG children, and bad xmlns", () => {
+    const frag = makeFakeElement("fragment");
+    frag.replaceChildren(
+      ...parseMiniHtml(
+        [
+          '<input type="password" name="pw" />',
+          '<input type="file" />',
+          '<input type="text" value="hi" />',
+          '<button type="bogus" formaction="https://evil.test" onclick="x">go</button>',
+          '<path d="M0 0" />',
+          '<svg xmlns="http://evil.test" viewBox="0 0 24 24"><defs><clipPath id="c"><rect width="10" height="10" /></clipPath></defs><g clip-path="url(#c)"><circle cx="5" cy="5" r="2" /></g><g fill="url(https://evil.test/p)"></g></svg>',
+          '<svg viewBox="0 0 24 24"><div><span>nested</span><path d="M1 2" /></div></svg>',
+        ].join(""),
+      ),
+    );
+
+    sanitizeEmbedFragment(frag as unknown as ParentNode);
+    const allEls = collectElements(frag);
+    const tags = allEls.map((n) => n.tagName.toLowerCase());
+    expect(tags).not.toContain("input");
+    expect(tags).not.toContain("div");
+    expect(tags).not.toContain("span");
+
+    const btn = allEls.find((n) => n.tagName === "BUTTON")!;
+    expect(btn.getAttribute("type")).toBeNull();
+    expect(btn.getAttribute("formaction")).toBeNull();
+    expect(btn.getAttribute("onclick")).toBeNull();
+
+    const svgs = allEls.filter((n) => n.tagName === "SVG");
+    expect(svgs.length).toBe(2);
+    expect(svgs[0]!.getAttribute("xmlns")).toBeNull();
+
+    const groups = allEls.filter((n) => n.tagName === "G");
+    expect(groups[0]!.getAttribute("clip-path")).toBe("url(#c)");
+    expect(groups[1]!.getAttribute("fill")).toBeNull();
+
+    // Only the two paths inside <svg> survive; the stray top-level <path> is removed.
+    const paths = allEls.filter((n) => n.tagName === "PATH");
+    expect(paths.length).toBe(1);
+    expect(paths[0]!.getAttribute("d")).toBe("M1 2");
   });
 
   test("hydrate is a no-op when fetcher is omitted", () => {
