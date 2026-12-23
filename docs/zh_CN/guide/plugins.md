@@ -108,6 +108,8 @@ RIN_BUILTIN_PLUGINS="admin-console,auth,entries,media,renderer-jsx,themes,module
 | `openRin/plugin-polls` | 文章互动投票（`slots.afterProse` + `/polls`），支持单选/多选、截止时间、SHA-256 去重与静态镜像实时注水 |
 | `openRin/plugin-downloads` | 资源下载面板（`slots.afterProse` + `/downloads`），支持多镜像链接、一键复制提取码、实时下载计数与静态镜像实时注水 |
 | `openRin/plugin-showcase` | 产品展示与落地页（`/apps` + `/apps/:slug`），支持可选首页接管、多平台下载矢量按钮、截图灯箱、JSON Feed 1.1（`_openrin_product`）导出与 `showcase:after-content` 联动插槽 |
+| `openRin/plugin-custom-fields` | 文章自定义字段（全局 Schema + 可选单篇临时 KV），通过 `pluginMeta` 原子保存并支持受保护文章自动隐藏 |
+| `openRin/plugin-comment-meta` | 评论者属地、操作系统与浏览器展示（前台绝不暴露 IP），后台可选三档 IP 留存策略、GDPR 风险提示与一键清理 |
 
 ## 开发自定义插件或主题
 

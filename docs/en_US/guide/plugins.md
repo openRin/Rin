@@ -108,6 +108,8 @@ Blog domain plugins under `plugins/*` in `openRin/Rin` (`entries` is locked):
 | `openRin/plugin-polls` | Article-embedded (`slots.afterProse`) and standalone `/polls` voting with single/multi choice, SHA-256 dedup, and R2 mirror hydration |
 | `openRin/plugin-downloads` | Article-embedded (`slots.afterProse`) and standalone `/downloads` download panels with multi-mirror links, copyable extract codes, live click counts, and R2 mirror hydration |
 | `openRin/plugin-showcase` | Product galleries (`/apps`) and landing pages (`/apps/:slug`) with optional homepage takeover, multi-platform vector download buttons, screenshot lightbox, JSON Feed 1.1 (`_openrin_product`) export, and `showcase:after-content` slot |
+| `openRin/plugin-custom-fields` | Structured global schema and optional per-entry ad-hoc key-value custom fields, synced atomically via `pluginMeta` and hidden on protected entries |
+| `openRin/plugin-comment-meta` | Commenter coarse geo-location, OS, and browser display (never exposing IPs publicly), with optional admin IP retention modes, GDPR notice, and one-click IP purge |
 
 ## Building Your Own Plugin or Theme
 
