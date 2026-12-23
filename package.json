@@ -1,6 +1,6 @@
 {
   "name": "rin",
-  "version": "1.2.9",
+  "version": "1.2.10-dev",
   "packageManager": "bun@1.4.5",
   "private": true,
   "type": "module",
