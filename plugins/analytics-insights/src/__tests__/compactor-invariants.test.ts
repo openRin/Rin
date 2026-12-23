@@ -466,6 +466,7 @@ describe("Track 1: compactor spec and invariants", () => {
     expect(state.lastPrunedRows).toBe(
       capRes.prunedExpired + capRes.foldedTailRows + capRes.prunedOverflowRows,
     );
+    expect(capRes.storage.lastPrunedRows).toBe(state.lastPrunedRows);
     expect(state.storageBytes).toBe(capRes.storage.estimatedBytes);
     expect(state.tierCounts).toEqual(capRes.storage.tiers);
   });
