@@ -11,7 +11,6 @@ export const r2MirrorAdmin = {
       "Public pages served via R2 Mirror may return 404 until the initial build finishes.",
     mirrorNoticeSyncNow: "Sync Now",
     mirrorNoticeScheduledFullTitle: "Site-wide cache refresh scheduled",
-    mirrorNoticeScheduledTailTitle: "Derived pages cache refresh scheduled",
     mirrorNoticeScheduledDesc:
       "Recent changes will sync automatically after the quiet window. Click Refresh Now to apply immediately.",
     mirrorNoticeRunNow: "Refresh Now",

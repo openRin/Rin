@@ -10,7 +10,6 @@ export const r2MirrorAdmin = {
     mirrorNoticeInitDesc: "首次建置完成前，經由 R2 Mirror 託管的公開頁面可能會暫時回傳 404。",
     mirrorNoticeSyncNow: "立即同步",
     mirrorNoticeScheduledFullTitle: "已排程全站靜態快取重新整理",
-    mirrorNoticeScheduledTailTitle: "已排程歸檔與訂閱快取重新整理",
     mirrorNoticeScheduledDesc:
       "最近的變更會在靜默視窗結束後自動同步，也可點擊立即重新整理馬上生效。",
     mirrorNoticeRunNow: "立即重新整理",

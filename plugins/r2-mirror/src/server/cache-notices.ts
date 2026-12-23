@@ -5,7 +5,14 @@ import { resolveMirrorBucket, resolveTaskQueue } from "@openrin/server/bindings"
 import { findActiveJobByDedupeKey } from "@openrin/server/task-manager";
 import { readMirrorStatusSnapshot } from "../mirror/storage.ts";
 import { hasRecentFailedMirrorFullJob } from "../mirror/task-job-sync.ts";
-import { enqueueMirrorFullDebounced } from "./mirror-dispatch.ts";
+import { adminSync, enqueueMirrorFullDebounced, fullSync } from "./mirror-dispatch.ts";
+
+const cacheNotice = { pluginId: "r2-mirror", detailTab: "cache" } as const;
+const syncAction = {
+  endpoint: `${adminSync.pathname}?background=1`,
+  method: "POST",
+  kind: "sync",
+} as const;
 
 export async function collectMirrorCacheNotices(input: {
   db: D1Database;
@@ -14,109 +21,76 @@ export async function collectMirrorCacheNotices(input: {
   activeJobs?: readonly BackgroundJobDTO[];
   notices: CacheNoticeDTO[];
 }): Promise<void> {
-  const mirror = resolveMirrorBucket(input.env);
+  const { db, env, origin, activeJobs, notices } = input;
+  const mirror = resolveMirrorBucket(env);
   if (!mirror) return;
 
-  const providedActive = input.activeJobs;
-  const [activeFull, activeTail] = providedActive
-    ? [
-        providedActive.find((j) => j.dedupeKey === "mirror:full") ?? null,
-        providedActive.find((j) => j.dedupeKey === "mirror:tail") ?? null,
-      ]
-    : await Promise.all([
-        findActiveJobByDedupeKey(input.db, "mirror:full"),
-        findActiveJobByDedupeKey(input.db, "mirror:tail"),
-      ]);
-  const [snapshot, siteInitialized] = await Promise.all([
-    readMirrorStatusSnapshot(mirror.bucket, {
-      prefix: mirror.bindingName,
-      bypassCache: !activeFull,
-    }),
-    readSetting<boolean>(input.db, SETTING_KEYS.SITE_INITIALIZED, false),
-  ]);
-
+  const active = activeJobs
+    ? activeJobs.find((job) => job.dedupeKey === "mirror:full")
+    : await findActiveJobByDedupeKey(db, "mirror:full");
+  const snapshot = await readMirrorStatusSnapshot(mirror.bucket, {
+    prefix: mirror.bindingName,
+    bypassCache: !active,
+  });
   if (!snapshot.initialized) {
-    const recentFailed = activeFull ? false : await hasRecentFailedMirrorFullJob(input.db);
-    if (siteInitialized && !activeFull && !recentFailed && resolveTaskQueue(input.env)) {
-      await enqueueMirrorFullDebounced(input.env, input.origin, "admin:auto-bootstrap", {
+    if (
+      !active &&
+      resolveTaskQueue(env) &&
+      (await readSetting<boolean>(db, SETTING_KEYS.SITE_INITIALIZED, false)) &&
+      !(await hasRecentFailedMirrorFullJob(db))
+    ) {
+      await enqueueMirrorFullDebounced(env, origin, "admin:auto-bootstrap", {
+        ...adminSync,
         immediate: true,
         supersedeActive: false,
-        pathname: "/api/v1/admin/mirror/sync",
-        method: "POST",
       }).catch((err) => console.warn("[mirror] auto-bootstrap failed:", err));
     }
-    const progressJob = activeFull ?? (await findActiveJobByDedupeKey(input.db, "mirror:full"));
-    input.notices.push({
-      id: "r2-mirror:uninitialized",
-      pluginId: "r2-mirror",
+    const job = active ?? (await findActiveJobByDedupeKey(db, "mirror:full"));
+    const notice: CacheNoticeDTO = {
+      ...cacheNotice,
       tone: "warning",
+      id: "r2-mirror:uninitialized",
       blocking: true,
       title: "adminSettings.mirrorNoticeInitTitle",
       description: "adminSettings.mirrorNoticeInitDesc",
-      ...(progressJob
-        ? {
-            progress: {
-              completed: progressJob.completed + progressJob.skipped + progressJob.failed,
-              total: progressJob.total,
-              phase: progressJob.phase || "full",
-              indeterminate: progressJob.status !== "running" || progressJob.total <= 1,
-            },
-          }
-        : {
-            action: {
-              label: "adminSettings.mirrorNoticeSyncNow",
-              endpoint: "/api/v1/admin/mirror/sync?background=1",
-              method: "POST",
-              kind: "sync",
-            },
-          }),
-      detailTab: "cache",
-    });
+    };
+    if (job) {
+      notice.progress = {
+        completed: job.completed + job.skipped + job.failed,
+        total: job.total,
+        phase: job.phase || "full",
+        indeterminate: job.status !== "running" || job.total <= 1,
+      };
+    } else {
+      notice.action = { ...syncAction, label: "adminSettings.mirrorNoticeSyncNow" };
+    }
+    notices.push(notice);
     return;
   }
-
-  const scheduled =
-    activeFull?.status === "scheduled"
-      ? activeFull
-      : activeTail?.status === "scheduled"
-        ? activeTail
-        : null;
-  if (scheduled) {
-    input.notices.push({
-      id: `r2-mirror:scheduled:${scheduled.id}`,
-      pluginId: "r2-mirror",
+  if (active?.status === "scheduled") {
+    notices.push({
+      ...cacheNotice,
       tone: "info",
-      title:
-        scheduled.dedupeKey === "mirror:full"
-          ? "adminSettings.mirrorNoticeScheduledFullTitle"
-          : "adminSettings.mirrorNoticeScheduledTailTitle",
+      id: `r2-mirror:scheduled:${active.id}`,
+      title: "adminSettings.mirrorNoticeScheduledFullTitle",
       description: "adminSettings.mirrorNoticeScheduledDesc",
-      runAfter: scheduled.runAfter,
+      runAfter: active.runAfter,
       action: {
         label: "adminSettings.mirrorNoticeRunNow",
-        endpoint: `/api/v1/admin/tasks/${encodeURIComponent(scheduled.id)}/run-now`,
+        endpoint: `/api/v1/admin/tasks/${encodeURIComponent(active.id)}/run-now`,
         method: "POST",
         kind: "run-now",
       },
-      detailTab: "cache",
     });
-    return;
   }
-
-  if (snapshot.needsRebuild && !activeFull) {
-    input.notices.push({
-      id: "r2-mirror:needs-rebuild",
-      pluginId: "r2-mirror",
+  if (snapshot.needsRebuild && !active) {
+    notices.push({
+      ...cacheNotice,
       tone: "warning",
+      id: "r2-mirror:needs-rebuild",
       title: "adminSettings.mirrorNoticeStaleTitle",
       description: "adminSettings.mirrorNoticeStaleDesc",
-      action: {
-        label: "adminSettings.mirrorRebuildNow",
-        endpoint: "/api/v1/admin/mirror/sync?background=1",
-        method: "POST",
-        kind: "sync",
-      },
-      detailTab: "cache",
+      action: { ...syncAction, label: "adminSettings.mirrorRebuildNow" },
     });
   }
 }
@@ -126,34 +100,19 @@ export async function handleMirrorRunNow(input: {
   job: BackgroundJobDTO;
   origin: string;
 }): Promise<boolean> {
-  if (input.job.type !== "mirror:sync") return false;
-  const queue = resolveTaskQueue(input.env);
-  if (!queue) return false;
-  const meta = input.job.meta ?? {};
-  const isFull = input.job.dedupeKey === "mirror:full" || meta.scope === "full";
-  const rawPaths = Array.isArray(meta.paths) ? meta.paths : [];
-  const paths = rawPaths.filter((p): p is string => typeof p === "string" && Boolean(p));
-  const data =
-    !isFull && paths.length > 0
-      ? {
-          origin: input.origin,
-          pathname: "/api/v1/admin/mirror/sync",
-          method: "POST",
-          scope: "deps" as const,
-          paths,
-        }
-      : {
-          origin: input.origin,
-          pathname: "/api/v1/admin/mirror/sync",
-          method: "POST",
-          scope: "full" as const,
-          tier: "full" as const,
-          trackProgress: true,
-        };
+  const { env, job, origin } = input;
+  const queue = resolveTaskQueue(env);
+  if (job.type !== "mirror:sync" || !queue) return false;
+  const { id, generation, dedupeKey } = job;
+  const meta = job.meta ?? {};
+  const raw = Array.isArray(meta.paths) ? meta.paths : [];
+  const paths = raw.filter((path): path is string => typeof path === "string" && Boolean(path));
+  const full = dedupeKey === "mirror:full" || meta.scope === "full" || !paths.length;
+  const scope = full ? fullSync : { scope: "deps", paths };
   await queue.binding.send({
     type: "mirror:sync",
-    data,
-    _job: { id: input.job.id, generation: input.job.generation, managed: true },
+    data: { origin, ...adminSync, ...scope },
+    _job: { id, generation, managed: true },
   });
   return true;
 }
