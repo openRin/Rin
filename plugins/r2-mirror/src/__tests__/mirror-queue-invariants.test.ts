@@ -582,7 +582,7 @@ describe("mirror-queue invariants (Spec)", () => {
     expect(m2.ack).toHaveBeenCalledTimes(1);
   });
 
-  test("[provisional] deps sequence A, B, A currently self-absorbs primary A (old bug candidate)", async () => {
+  test("Deps sequence A, B, A preserves active primary A and only completes absorbed B", async () => {
     const h = setup();
     h.liveJobsById([makeJob({ id: "j-a", generation: 1 }), makeJob({ id: "j-b", generation: 2 })]);
     const n1 = makeMessage({
@@ -601,9 +601,8 @@ describe("mirror-queue invariants (Spec)", () => {
       taskJobId: "j-a",
       taskGeneration: 1,
     });
-    // Current buggy behavior finishes both j-a (the active primary!) and j-b.
-    // Clean compaction should filter out group.taskJobId (j-a) from absorbedJobs.
-    expect(h.finishSpy.mock.calls.map((c) => c[1])).toEqual(["j-a", "j-b"]);
+    // Active primary j-a must NOT be marked completed before chunked rendering finishes.
+    expect(h.finishSpy.mock.calls.map((c) => c[1])).toEqual(["j-b"]);
     for (const m of [n1, n2, n3]) expect(m.ack).toHaveBeenCalledTimes(1);
   });
 
