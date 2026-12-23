@@ -107,6 +107,23 @@ export interface CodeHealthHotspot {
   readonly branches: number;
 }
 
+export interface CodeHealthSubsystem {
+  readonly subsystem: string;
+  readonly files: number;
+  readonly tinyFiles: number;
+  readonly loc: number;
+  readonly branches: number;
+  readonly churn: number;
+  readonly score: number;
+}
+
+export interface CrossPluginPattern {
+  readonly pattern: string;
+  readonly count: number;
+  readonly totalLoc: number;
+  readonly files: readonly string[];
+}
+
 export interface KnipTopFile {
   readonly file: string;
   readonly issues: number;
@@ -149,6 +166,8 @@ export interface JscpdSummary {
 export interface CodeHealthReport {
   readonly summary: CodeHealthSummary;
   readonly hotspots: readonly CodeHealthHotspot[];
+  readonly subsystems?: readonly CodeHealthSubsystem[];
+  readonly crossPluginPatterns?: readonly CrossPluginPattern[];
   readonly knip: KnipSummary;
   readonly jscpd: JscpdSummary;
 }
@@ -355,6 +374,43 @@ export function toMarkdownSummary(report: BenchReport): string {
       for (const h of ch.hotspots) {
         lines.push(
           `| \`${h.file}\` | ${h.score.toLocaleString("en-US")} | ${h.churn} | ${h.loc} | ${h.branches} |`,
+        );
+      }
+      lines.push("");
+      lines.push("</details>");
+      lines.push("");
+    }
+
+    if (ch.subsystems && ch.subsystems.length > 0) {
+      lines.push(
+        `<details><summary>Top ${ch.subsystems.length} High-Entropy Subsystems (L2 Targets)</summary>`,
+      );
+      lines.push("");
+      lines.push("| Subsystem | Score | Files (<80L) | LOC | Branches | Churn |");
+      lines.push("| --- | ---: | ---: | ---: | ---: | ---: |");
+      for (const sub of ch.subsystems) {
+        lines.push(
+          `| \`${sub.subsystem}\` | ${sub.score.toLocaleString("en-US")} | ${sub.files} (${sub.tinyFiles}) | ${sub.loc.toLocaleString("en-US")} | ${sub.branches.toLocaleString("en-US")} | ${sub.churn} |`,
+        );
+      }
+      lines.push("");
+      lines.push("</details>");
+      lines.push("");
+    }
+
+    if (ch.crossPluginPatterns && ch.crossPluginPatterns.length > 0) {
+      lines.push(
+        `<details><summary>Top ${ch.crossPluginPatterns.length} Cross-Plugin Boilerplate Clusters (L3 Targets)</summary>`,
+      );
+      lines.push("");
+      lines.push("| Pattern | Files | Total LOC | Sample |");
+      lines.push("| --- | ---: | ---: | --- |");
+      for (const pat of ch.crossPluginPatterns) {
+        const shown = pat.files.slice(0, 3).map((f) => `\`${f}\``);
+        const extra = pat.count - shown.length;
+        const sample = extra > 0 ? `${shown.join(", ")} (+${extra})` : shown.join(", ");
+        lines.push(
+          `| \`${pat.pattern}\` | ${pat.count} | ${pat.totalLoc.toLocaleString("en-US")} | ${sample} |`,
         );
       }
       lines.push("");

@@ -4,7 +4,9 @@ import { join, relative } from "node:path";
 import type {
   CodeHealthHotspot,
   CodeHealthReport,
+  CodeHealthSubsystem,
   CodeHealthSummary,
+  CrossPluginPattern,
   JscpdCloneSummary,
   JscpdSummary,
   KnipSummary,
@@ -13,6 +15,13 @@ import type {
 
 const DEFAULT_CHURN_WINDOW_DAYS = 30;
 const HOTSPOT_LIMIT = 10;
+const SUBSYSTEM_LIMIT = 10;
+const SUBSYSTEM_MIN_FILES = 3;
+const SUBSYSTEM_MIN_LOC = 400;
+const SUBSYSTEM_TINY_FILE_LOC = 80;
+const CROSS_PLUGIN_PATTERN_LIMIT = 10;
+const CROSS_PLUGIN_MIN_COUNT = 3;
+const CROSS_PLUGIN_MIN_LOC = 60;
 const KNIP_TOP_FILES_LIMIT = 10;
 const JSCPD_TOP_CLONES_LIMIT = 10;
 const HOTSPOT_MIN_LOC = 100;
@@ -22,6 +31,9 @@ const TRACKED_PREFIX_RE = /^(packages|plugins|scripts|tests)\//;
 const EXCLUDED_PATH_RE = /(^|\/)(node_modules|dist|\.rin|\.turbo|migrations)\/|\.d\.ts$/;
 const TEST_PATH_RE = /(\.test\.|\.spec\.|\/__tests__\/|^tests\/|\/tests\/|\/test\/)/;
 const HOTSPOT_EXCLUDE_RE = /^scripts\/bench\/dashboard-.*\.ts$/;
+const SUBSYSTEM_RE = /^((?:packages|plugins)\/[^/]+\/src)\/(?:([^/]+)\/)?/;
+const CROSS_PLUGIN_FILE_RE = /^plugins\/[^/]+\/(src\/.+)$/;
+const CROSS_PLUGIN_EXCLUDE_RE = /(^|\/)i18n\/(dictionaries|errors)\//;
 const BRANCH_TOKEN_RE = /if\s*\(|\belse\s|\bswitch\s|\bcase\s|\s\?\s|\bcatch\s|&&|\|\|/g;
 
 export type SourcePathKind = "src" | "test" | "ignore";
@@ -69,6 +81,91 @@ export function computeHotspots(
     rows.push({ file: f.file, score, churn, loc: f.loc, branches: f.branches });
   }
   rows.sort((a, b) => b.score - a.score || b.loc - a.loc || a.file.localeCompare(b.file));
+  return rows.slice(0, limit);
+}
+
+export function computeSubsystems(
+  files: ReadonlyArray<{ file: string; loc: number; branches: number }>,
+  churnByFile: ReadonlyMap<string, number>,
+  limit = SUBSYSTEM_LIMIT,
+): CodeHealthSubsystem[] {
+  const buckets = new Map<
+    string,
+    { files: number; tinyFiles: number; loc: number; branches: number; churn: number }
+  >();
+  for (const f of files) {
+    if (classifySourcePath(f.file) !== "src") continue;
+    const match = SUBSYSTEM_RE.exec(f.file);
+    if (!match) continue;
+    const subsystem = match[2] ? `${match[1]}/${match[2]}` : match[1]!;
+    let bucket = buckets.get(subsystem);
+    if (!bucket) {
+      bucket = { files: 0, tinyFiles: 0, loc: 0, branches: 0, churn: 0 };
+      buckets.set(subsystem, bucket);
+    }
+    bucket.files += 1;
+    if (f.loc < SUBSYSTEM_TINY_FILE_LOC) bucket.tinyFiles += 1;
+    bucket.loc += f.loc;
+    bucket.branches += f.branches;
+    bucket.churn += churnByFile.get(f.file) ?? 0;
+  }
+
+  const rows: CodeHealthSubsystem[] = [];
+  for (const [subsystem, b] of buckets) {
+    if (b.files < SUBSYSTEM_MIN_FILES || b.loc < SUBSYSTEM_MIN_LOC) continue;
+    const score = Math.round(
+      b.loc *
+        (1 + b.branches / Math.max(b.loc, 1)) *
+        (1 + b.tinyFiles / Math.max(b.files, 1)) *
+        Math.log2(b.files + 1),
+    );
+    rows.push({
+      subsystem,
+      files: b.files,
+      tinyFiles: b.tinyFiles,
+      loc: b.loc,
+      branches: b.branches,
+      churn: b.churn,
+      score,
+    });
+  }
+  rows.sort((a, b) => b.score - a.score || b.loc - a.loc || a.subsystem.localeCompare(b.subsystem));
+  return rows.slice(0, limit);
+}
+
+export function computeCrossPluginPatterns(
+  files: ReadonlyArray<{ file: string; loc: number }>,
+  limit = CROSS_PLUGIN_PATTERN_LIMIT,
+): CrossPluginPattern[] {
+  const buckets = new Map<string, { totalLoc: number; files: string[] }>();
+  for (const f of files) {
+    if (classifySourcePath(f.file) !== "src") continue;
+    const match = CROSS_PLUGIN_FILE_RE.exec(f.file);
+    if (!match) continue;
+    const pattern = match[1]!;
+    if (CROSS_PLUGIN_EXCLUDE_RE.test(pattern)) continue;
+    let bucket = buckets.get(pattern);
+    if (!bucket) {
+      bucket = { totalLoc: 0, files: [] };
+      buckets.set(pattern, bucket);
+    }
+    bucket.totalLoc += f.loc;
+    bucket.files.push(f.file);
+  }
+
+  const rows: CrossPluginPattern[] = [];
+  for (const [pattern, b] of buckets) {
+    if (b.files.length < CROSS_PLUGIN_MIN_COUNT || b.totalLoc < CROSS_PLUGIN_MIN_LOC) continue;
+    rows.push({
+      pattern,
+      count: b.files.length,
+      totalLoc: b.totalLoc,
+      files: [...b.files].sort(),
+    });
+  }
+  rows.sort(
+    (a, b) => b.totalLoc - a.totalLoc || b.count - a.count || a.pattern.localeCompare(b.pattern),
+  );
   return rows.slice(0, limit);
 }
 
@@ -412,6 +509,8 @@ export async function measureCodeHealth(
 
   const churnByFile = collectChurnMap(rinRoot, churnWindowDays);
   const hotspots = computeHotspots(srcMetrics, churnByFile, HOTSPOT_LIMIT);
+  const subsystems = computeSubsystems(srcMetrics, churnByFile, SUBSYSTEM_LIMIT);
+  const crossPluginPatterns = computeCrossPluginPatterns(srcMetrics, CROSS_PLUGIN_PATTERN_LIMIT);
 
   const knip: KnipSummary = opts?.skipTools
     ? {
@@ -443,6 +542,8 @@ export async function measureCodeHealth(
   return {
     summary,
     hotspots,
+    subsystems,
+    crossPluginPatterns,
     knip,
     jscpd,
   };

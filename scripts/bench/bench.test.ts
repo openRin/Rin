@@ -12,7 +12,9 @@ import {
 } from "./bundle-sizes.ts";
 import {
   classifySourcePath,
+  computeCrossPluginPatterns,
   computeHotspots,
+  computeSubsystems,
   countBranches,
   measureCodeHealth,
   parseJscpdJson,
@@ -634,6 +636,113 @@ describe("bench helpers", () => {
     expect(jscpd.topClones[0]?.lines).toBe(20);
   });
 
+  test("computeSubsystems ranks high-entropy L2 targets and filters small groups", () => {
+    const files = [
+      // Qualifies: 3 files, 450 LOC, 1 tiny (<80L), churn 7
+      { file: "plugins/alpha/src/mirror/a.ts", loc: 200, branches: 40 },
+      { file: "plugins/alpha/src/mirror/b.ts", loc: 200, branches: 20 },
+      { file: "plugins/alpha/src/mirror/tiny.ts", loc: 50, branches: 5 },
+      // Qualifies: directly under src/ (no subdir), 3 files, 420 LOC, 0 tiny
+      { file: "packages/core/src/a.ts", loc: 140, branches: 10 },
+      { file: "packages/core/src/b.ts", loc: 140, branches: 10 },
+      { file: "packages/core/src/c.ts", loc: 140, branches: 10 },
+      // Filtered out: only 2 files
+      { file: "plugins/beta/src/small/a.ts", loc: 300, branches: 10 },
+      { file: "plugins/beta/src/small/b.ts", loc: 300, branches: 10 },
+      // Filtered out: < 400 LOC
+      { file: "plugins/gamma/src/low/a.ts", loc: 100, branches: 10 },
+      { file: "plugins/gamma/src/low/b.ts", loc: 100, branches: 10 },
+      { file: "plugins/gamma/src/low/c.ts", loc: 100, branches: 10 },
+      // Ignored: scripts/ and test files
+      { file: "scripts/bench/a.ts", loc: 300, branches: 20 },
+      { file: "scripts/bench/b.ts", loc: 300, branches: 20 },
+      { file: "scripts/bench/c.ts", loc: 300, branches: 20 },
+      { file: "plugins/gamma/src/low/a.test.ts", loc: 500, branches: 50 },
+    ];
+    const churn = new Map([
+      ["plugins/alpha/src/mirror/a.ts", 5],
+      ["plugins/alpha/src/mirror/tiny.ts", 2],
+      ["packages/core/src/a.ts", 1],
+    ]);
+
+    const result = computeSubsystems(files, churn);
+    expect(result.map((r) => r.subsystem)).toEqual([
+      "plugins/alpha/src/mirror",
+      "packages/core/src",
+    ]);
+    expect(result[0]).toEqual({
+      subsystem: "plugins/alpha/src/mirror",
+      files: 3,
+      tinyFiles: 1,
+      loc: 450,
+      branches: 65,
+      churn: 7,
+      score: Math.round(450 * (1 + 65 / 450) * (1 + 1 / 3) * Math.log2(4)),
+    });
+    expect(result[1]?.tinyFiles).toBe(0);
+    expect(result[1]?.churn).toBe(1);
+    expect(computeSubsystems(files, churn, 1)).toHaveLength(1);
+  });
+
+  test("computeCrossPluginPatterns clusters shared plugin suffixes and excludes i18n dictionaries/errors", () => {
+    const files = [
+      // Qualifies: 4 plugins, 120 LOC
+      { file: "plugins/delta/src/i18n/index.ts", loc: 30 },
+      { file: "plugins/alpha/src/i18n/index.ts", loc: 30 },
+      { file: "plugins/charlie/src/i18n/index.ts", loc: 30 },
+      { file: "plugins/bravo/src/i18n/index.ts", loc: 30 },
+      // Qualifies: 3 plugins, 90 LOC
+      { file: "plugins/a/src/i18n/server-errors.ts", loc: 30 },
+      { file: "plugins/b/src/i18n/server-errors.ts", loc: 30 },
+      { file: "plugins/c/src/i18n/server-errors.ts", loc: 30 },
+      // Excluded: i18n/dictionaries/ and i18n/errors/
+      { file: "plugins/a/src/i18n/dictionaries/en.ts", loc: 100 },
+      { file: "plugins/b/src/i18n/dictionaries/en.ts", loc: 100 },
+      { file: "plugins/c/src/i18n/dictionaries/en.ts", loc: 100 },
+      { file: "plugins/a/src/i18n/errors/en.ts", loc: 80 },
+      { file: "plugins/b/src/i18n/errors/en.ts", loc: 80 },
+      { file: "plugins/c/src/i18n/errors/en.ts", loc: 80 },
+      // Filtered out: < 60 LOC
+      { file: "plugins/a/src/lib/tiny.ts", loc: 15 },
+      { file: "plugins/b/src/lib/tiny.ts", loc: 15 },
+      { file: "plugins/c/src/lib/tiny.ts", loc: 15 },
+      // Filtered out: < 3 files
+      { file: "plugins/a/src/lib/pair.ts", loc: 50 },
+      { file: "plugins/b/src/lib/pair.ts", loc: 50 },
+      // Ignored: packages/ and test files
+      { file: "packages/a/src/i18n/index.ts", loc: 50 },
+      { file: "plugins/a/src/i18n/index.test.ts", loc: 50 },
+      { file: "plugins/b/src/i18n/index.test.ts", loc: 50 },
+      { file: "plugins/c/src/i18n/index.test.ts", loc: 50 },
+    ];
+
+    const result = computeCrossPluginPatterns(files);
+    expect(result).toEqual([
+      {
+        pattern: "src/i18n/index.ts",
+        count: 4,
+        totalLoc: 120,
+        files: [
+          "plugins/alpha/src/i18n/index.ts",
+          "plugins/bravo/src/i18n/index.ts",
+          "plugins/charlie/src/i18n/index.ts",
+          "plugins/delta/src/i18n/index.ts",
+        ],
+      },
+      {
+        pattern: "src/i18n/server-errors.ts",
+        count: 3,
+        totalLoc: 90,
+        files: [
+          "plugins/a/src/i18n/server-errors.ts",
+          "plugins/b/src/i18n/server-errors.ts",
+          "plugins/c/src/i18n/server-errors.ts",
+        ],
+      },
+    ]);
+    expect(computeCrossPluginPatterns(files, 1)).toHaveLength(1);
+  });
+
   test("compareReports, renderPrComment, and buildDashboardSite support codeHealth snapshots", () => {
     const makeHealth = (
       srcLoc: number,
@@ -656,6 +765,30 @@ describe("bench helpers", () => {
           churn: 22,
           loc: 796,
           branches: 118,
+        },
+      ],
+      subsystems: [
+        {
+          subsystem: "plugins/r2-mirror/src/mirror",
+          files: 12,
+          tinyFiles: 3,
+          loc: 2400,
+          branches: 320,
+          churn: 45,
+          score: 12580,
+        },
+      ],
+      crossPluginPatterns: [
+        {
+          pattern: "src/i18n/index.ts",
+          count: 4,
+          totalLoc: 180,
+          files: [
+            "plugins/a/src/i18n/index.ts",
+            "plugins/b/src/i18n/index.ts",
+            "plugins/c/src/i18n/index.ts",
+            "plugins/d/src/i18n/index.ts",
+          ],
         },
       ],
       knip: {
@@ -700,6 +833,11 @@ describe("bench helpers", () => {
     const md = toMarkdownSummary(curr);
     expect(md).toContain("### Code Health & Entropy");
     expect(md).toContain("plugins/r2-mirror/src/mirror/plan.ts");
+    expect(md).toContain("Top 1 High-Entropy Subsystems (L2 Targets)");
+    expect(md).toContain("12 (3)");
+    expect(md).toContain("Top 1 Cross-Plugin Boilerplate Clusters (L3 Targets)");
+    expect(md).toContain("`src/i18n/index.ts`");
+    expect(md).toContain("(+1)");
 
     const comment = renderPrComment(
       curr,
@@ -748,6 +886,10 @@ describe("bench helpers", () => {
     expect(report.summary.testSrcRatio).toBeGreaterThan(0);
     expect(report.hotspots.length).toBeGreaterThan(0);
     expect(report.hotspots.length).toBeLessThanOrEqual(10);
+    expect(report.subsystems?.length ?? 0).toBeGreaterThan(0);
+    expect(report.subsystems?.length ?? 0).toBeLessThanOrEqual(10);
+    expect(report.crossPluginPatterns?.length ?? 0).toBeGreaterThan(0);
+    expect(report.crossPluginPatterns?.length ?? 0).toBeLessThanOrEqual(10);
     expect(report.knip.available).toBe(true);
     expect(report.jscpd.available).toBe(true);
     expect(report.jscpd.totalLines).toBeGreaterThan(0);
