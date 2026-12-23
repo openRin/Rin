@@ -6,6 +6,7 @@ import { Kernel } from "@openrin/plugin-kernel";
 import { type RinEnv, Router } from "@openrin/server";
 import { D1_SKIP_BOOKMARK_HEADER } from "@openrin/server/d1-session";
 import { handleAppError } from "@openrin/server/errors";
+import { PAGE_INPUT_DEPS_R2_KEY } from "@openrin/server/input-provenance";
 import {
   createBackgroundJob,
   findActiveJobByDedupeKey,
@@ -138,7 +139,11 @@ function createMemoryR2(initial?: Record<string, string>, operations?: string[])
       operations?.push(`delete:${key}`);
       stored.delete(key);
     },
-    head: async () => null,
+    head: async (key: string) => {
+      operations?.push(`head:${key}`);
+      const val = stored.get(key);
+      return val === undefined ? null : ({ key, size: val.length } as unknown as R2Object);
+    },
     list: async () => ({ objects: [], truncated: false, delimitedPrefixes: [] }),
   } as unknown as R2Bucket;
   return { bucket, stored };
@@ -1955,68 +1960,106 @@ describe("Track 1: Spec & Invariants", () => {
   });
 });
 
-describe("Track 2: [provisional] characterization", () => {
-  // Stage 1 baseline: pin current behavior on main before Stage 2 lands the unindexed fallbacks.
-  // Both cases return hasIndex=false from lookupAffectedPages and currently drop the mutation.
-  // When Stage 2 lands the planned unindexed-fallback fixes, update these to expect escalation
-  // to mirror:full (or public fallback) instead of a silent drop.
-  test("current unindexed drop: missing page_input_deps table drops mutatedTags without dispatching", async () => {
-    const h = createHarness({ withDepsTable: false });
-    await dispatchQueueProvenance(h.env, ORIGIN, ["entry:1", "table:entries"], []);
-    expect(h.sent).toHaveLength(0);
-    expect(jobCount(h.sqlite)).toBe(0);
-    expect(await findActiveJobByDedupeKey(h.db, "mirror:full")).toBeNull();
-    expect(await findActiveJobByDedupeKey(h.db, "mirror:queue:deps")).toBeNull();
+describe("Track 1 (Promoted): Unindexed provenance fallbacks & mirror:tail removal", () => {
+  test("dispatchQueueProvenance escalates missing or empty index with public tags to mirror:full, ignoring private-only tags", async () => {
+    const missing = createHarness({ withDepsTable: false });
+    await dispatchQueueProvenance(missing.env, ORIGIN, ["entry:1", "table:entries"], []);
+    expect(missing.sent).toHaveLength(1);
+    const missingFull = await findActiveJobByDedupeKey(missing.db, "mirror:full");
+    expect(missingFull?.status).toBe("scheduled");
+    expect(missingFull?.meta.reason).toBe("queue:unindexed");
+
+    const empty = createHarness();
+    await dispatchQueueProvenance(empty.env, ORIGIN, ["entry:1", "entry:2"], []);
+    expect(empty.sent).toHaveLength(1);
+    const emptyFull = await findActiveJobByDedupeKey(empty.db, "mirror:full");
+    expect(emptyFull?.status).toBe("scheduled");
+    expect(emptyFull?.meta.reason).toBe("queue:unindexed");
+
+    const priv = createHarness();
+    await dispatchQueueProvenance(priv.env, ORIGIN, ["table:sessions", "setting:ai.key"], []);
+    expect(priv.sent).toHaveLength(0);
+    expect(await findActiveJobByDedupeKey(priv.db, "mirror:full")).toBeNull();
   });
 
-  test("current unindexed drop: empty page_input_deps table (hasIndex=false) drops mutatedTags without dispatching", async () => {
-    const h = createHarness();
-    await dispatchQueueProvenance(h.env, ORIGIN, ["entry:1", "entry:2"], []);
-    expect(h.sent).toHaveLength(0);
-    expect(jobCount(h.sqlite)).toBe(0);
-    expect(await findActiveJobByDedupeKey(h.db, "mirror:full")).toBeNull();
-    expect(await findActiveJobByDedupeKey(h.db, "mirror:queue:deps")).toBeNull();
+  test("handleMirrorAfterApiMutation escalates unindexed public mutations to mirror:full only when deps index is absent", async () => {
+    const absent = createHarness();
+    const outAbsent = await callAfterMutation(absent.env, {
+      pathname: "/api/v1/admin/entries/7",
+      method: "PUT",
+      mutatedTags: ["entry:7"],
+      affectedPaths: [],
+    });
+    expect(outAbsent.headers.get("X-Rin-Task-Queued")).toBe("1");
+    const absentFull = await findActiveJobByDedupeKey(absent.db, "mirror:full");
+    expect(absentFull?.status).toBe("scheduled");
+    expect(absentFull?.meta.reason).toBe("PUT /api/v1/admin/entries/7 (unindexed)");
+
+    // Index exists -> no unindexed escalation
+    const indexed = createHarness({
+      initialR2: { [PAGE_INPUT_DEPS_R2_KEY]: JSON.stringify({ version: 1, byPath: {} }) },
+    });
+    const outIndexed = await callAfterMutation(indexed.env, {
+      mutatedTags: ["entry:7"],
+      affectedPaths: [],
+    });
+    expect(outIndexed.headers.get("X-Rin-Task-Queued")).toBeNull();
+    expect(indexed.sent).toHaveLength(0);
+
+    // Private-only tags -> no escalation even when index absent
+    const priv = createHarness();
+    const outPriv = await callAfterMutation(priv.env, {
+      mutatedTags: ["table:sessions"],
+      affectedPaths: [],
+    });
+    expect(outPriv.headers.get("X-Rin-Task-Queued")).toBeNull();
+    expect(priv.sent).toHaveLength(0);
+
+    // Defer header suppresses unindexed fallback
+    const deferred = createHarness();
+    const deferRes = new Response("{}", {
+      status: 200,
+      headers: { "X-Rin-Task-Defer-Mirror": "1" },
+    });
+    const outDeferred = await callAfterMutation(deferred.env, {
+      mutatedTags: ["entry:7"],
+      affectedPaths: [],
+      response: deferRes,
+    });
+    expect(outDeferred.headers.get("X-Rin-Task-Queued")).toBeNull();
+    expect(deferred.sent).toHaveLength(0);
   });
 
-  test("collectMirrorCacheNotices currently also checks mirror:tail for scheduled notices", async () => {
+  test("collectMirrorCacheNotices ignores scheduled mirror:tail jobs and issues 0 mirror:tail queries", async () => {
     const h = createHarness({ initialR2: summaryR2() });
-    const runAfter = new Date(Date.now() + 90_000).toISOString();
-    const tailJob = (await createBackgroundJob(h.db, {
+    await createBackgroundJob(h.db, {
       type: "mirror:sync",
       pluginId: "r2-mirror",
       title: "adminSettings.mirrorTaskTail",
       dedupeKey: "mirror:tail",
       status: "scheduled",
-      runAfter,
+      runAfter: new Date(Date.now() + 90_000).toISOString(),
       total: 1,
-    }))!;
+    });
+
+    const boundArgs: unknown[] = [];
+    const origPrepare = h.db.prepare.bind(h.db);
+    let queryCount = 0;
+    useSpy(h.db, "prepare").mockImplementation((sql: string) => {
+      queryCount += 1;
+      const stmt = origPrepare(sql);
+      const origBind = stmt.bind.bind(stmt);
+      stmt.bind = (...args: unknown[]) => {
+        boundArgs.push(...args);
+        return origBind(...args);
+      };
+      return stmt;
+    });
 
     const notices: CacheNoticeDTO[] = [];
     await collectMirrorCacheNotices({ db: h.db, env: h.env, origin: ORIGIN, notices });
-    expect(notices).toHaveLength(1);
-    expect(notices[0]!.id).toBe(`r2-mirror:scheduled:${tailJob.id}`);
-    expect(notices[0]!.title).toBe("adminSettings.mirrorNoticeScheduledTailTitle");
-    expect(notices[0]!.description).toBe("adminSettings.mirrorNoticeScheduledDesc");
-    expect(notices[0]!.runAfter).toBe(runAfter);
-    expect(notices[0]!.action?.kind).toBe("run-now");
-    expect(notices[0]!.action?.endpoint).toContain(encodeURIComponent(tailJob.id));
-
-    const fullJob = makeJob({
-      id: "full-scheduled",
-      dedupeKey: "mirror:full",
-      status: "scheduled",
-      runAfter: new Date(Date.now() + 30_000).toISOString(),
-    });
-    const both: CacheNoticeDTO[] = [];
-    await collectMirrorCacheNotices({
-      db: h.db,
-      env: h.env,
-      origin: ORIGIN,
-      activeJobs: [fullJob, tailJob],
-      notices: both,
-    });
-    expect(both).toHaveLength(1);
-    expect(both[0]!.id).toBe("r2-mirror:scheduled:full-scheduled");
-    expect(both[0]!.title).toBe("adminSettings.mirrorNoticeScheduledFullTitle");
+    expect(notices).toEqual([]);
+    expect(queryCount).toBe(1);
+    expect(boundArgs).not.toContain("mirror:tail");
   });
 });
