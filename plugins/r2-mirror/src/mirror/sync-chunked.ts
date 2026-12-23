@@ -53,6 +53,7 @@ interface DispatchResult extends Partial<MirrorSyncResult> {
 }
 
 const empty = { written: 0, deleted: 0, purged: 0, durationMs: 0 };
+const TEXT_ENCODER = new TextEncoder();
 
 async function renderInline(
   bucket: R2Bucket,
@@ -166,10 +167,9 @@ async function dispatchPlan(
   const queue = resolveTaskQueue(env);
   if (!queue) throw new Error("TASK_QUEUE is required for chunked mirror sync");
   const chunks = chunkValues(plan.pathsToWrite, batchSize);
-  const { preloadedSite: site, ...storedPlan } = plan;
-  const encoder = new TextEncoder();
+  const { preloadedSite: site, depsByPath: _depsByPath, ...storedPlan } = plan;
   const preloadedSite =
-    site && encoder.encode(JSON.stringify(site)).byteLength <= 32_768 ? site : undefined;
+    site && TEXT_ENCODER.encode(JSON.stringify(site)).byteLength <= 32_768 ? site : undefined;
   const r2Cache = plan.r2Cache ?? (await readMirrorR2CacheConfig(resolveMirrorDb(env, d1Bookmark)));
   const jobId = crypto.randomUUID();
   const info = {
@@ -207,7 +207,7 @@ async function dispatchPlan(
     };
     if (
       preloadedSite &&
-      encoder.encode(
+      TEXT_ENCODER.encode(
         JSON.stringify({ type: "mirror:render-batch", data: { ...data, preloadedSite } }),
       ).length < 120_000
     ) {

@@ -13,7 +13,7 @@ import {
 } from "./paths.ts";
 import { pluginInventory } from "./plugin-inventory.ts";
 import {
-  readDepsState,
+  readDepsSnapshot,
   readMirrorManifest,
   readMirrorR2CacheConfig,
   resolveMirrorDb,
@@ -42,6 +42,37 @@ export interface PreparedMirrorPlan
   scope: MirrorMutationHint["scope"];
   entryKeys: Record<string, string[]>;
   preloadedSite?: PublicSiteConfig;
+  depsByPath?: Record<string, string[]>;
+}
+
+function lookupDirectTargetsInSnapshot(
+  byPath: Record<string, string[]>,
+  targets: readonly string[],
+  limit: number,
+): { paths: string[]; overflow: boolean; complete: boolean } {
+  const cleanTags = [...new Set(targets.map((t) => t.trim()).filter(Boolean))];
+  if (cleanTags.length === 0) return { paths: [], overflow: false, complete: true };
+  const tagSet = new Set(cleanTags);
+  const matchedSet = new Set<string>();
+  const directHitTags = new Set<string>();
+  for (const [path, pathTags] of Object.entries(byPath)) {
+    let hit = false;
+    for (const tag of pathTags) {
+      if (tagSet.has(tag)) {
+        directHitTags.add(tag);
+        hit = true;
+      }
+    }
+    if (hit) {
+      matchedSet.add(path);
+      if (matchedSet.size > limit) return { paths: [], overflow: true, complete: true };
+    }
+  }
+  return {
+    paths: [...matchedSet],
+    overflow: false,
+    complete: directHitTags.size === cleanTags.length,
+  };
 }
 
 export function chunkValues<T>(values: readonly T[], size: number): T[][] {
@@ -163,13 +194,20 @@ export async function prepareMirrorPlan(
   const db = resolveMirrorDb(env, d1Bookmark);
   const deps = hint.scope === "deps" && !hint.structuralTables?.length;
   // A preceding publisher can add readers between API lookup and execution.
-  const [previous, site, r2Cache, latest, indexed] = await Promise.all([
+  const [previous, site, r2Cache, depsSnap] = await Promise.all([
     readMirrorManifest(mirror.bucket),
     fetchSiteContextFast(db),
     deps ? readMirrorR2CacheConfig(db) : undefined,
-    hint.targets?.length ? lookupAffectedPages(db, hint.targets, 200, mirror.bucket) : undefined,
-    readDepsState(mirror.bucket),
+    readDepsSnapshot(mirror.bucket),
   ]);
+  const indexed = depsSnap.state;
+  let latest: Awaited<ReturnType<typeof lookupAffectedPages>> | undefined;
+  if (depsSnap.state === "valid" && hint.targets?.length) {
+    const direct = lookupDirectTargetsInSnapshot(depsSnap.byPath, hint.targets, 200);
+    latest = direct.complete
+      ? { paths: direct.paths, overflow: direct.overflow, hasIndex: true }
+      : await lookupAffectedPages(db, hint.targets, 200, mirror.bucket);
+  }
   const effective: MirrorMutationHint =
     (latest?.overflow || indexed !== "valid" || !previous?.keys.length) && site.initialized
       ? { scope: "full" }
@@ -192,6 +230,7 @@ export async function prepareMirrorPlan(
         prevHashes: previous.hashes,
         pluginKeys: previous.pluginKeys,
         entryKeys: previous.entryKeys ?? {},
+        ...(depsSnap.state === "valid" ? { depsByPath: depsSnap.byPath } : {}),
       };
     }
     if (!site.initialized) return null;
@@ -199,6 +238,7 @@ export async function prepareMirrorPlan(
   if (hint.scope !== "full" && !site.initialized) return null;
   const size = Math.max(1, Math.trunc(options?.entriesChunkSize ?? MIRROR_FULL_ENTRIES_CHUNK_SIZE));
   const plan = await planInventory(env, db, site, previous, effective, size, r2Cache);
+  if (depsSnap.state === "valid") plan.depsByPath = depsSnap.byPath;
   if (indexed !== "valid") plan.resetDeps = true;
   return plan;
 }

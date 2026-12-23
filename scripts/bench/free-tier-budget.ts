@@ -781,6 +781,7 @@ interface RawScenarioSample {
   r2ClassB: number;
   queueOps: number;
   cpuNs: number;
+  queueCpuNs: number;
 }
 
 async function runScenario(
@@ -791,10 +792,14 @@ async function runScenario(
   r2: ReturnType<typeof createInstrumentedR2>,
   queue: ReturnType<typeof createInstrumentedQueue>,
   fn: (i: number) => Promise<void>,
-  warmup = 1,
+  warmupOrOptions: number | { warmup?: number; after?: (i: number) => Promise<void> } = 1,
 ): Promise<FreeTierScenarioEntry> {
+  const warmup =
+    typeof warmupOrOptions === "number" ? warmupOrOptions : (warmupOrOptions.warmup ?? 1);
+  const after = typeof warmupOrOptions === "number" ? undefined : warmupOrOptions.after;
   for (let i = 0; i < warmup; i += 1) {
     await fn(-1 - i);
+    if (after) await after(-1 - i);
   }
   const samples: RawScenarioSample[] = [];
   for (let i = 0; i < iterations; i += 1) {
@@ -804,6 +809,12 @@ async function runScenario(
     const t0 = Bun.nanoseconds();
     await fn(i);
     const cpuNs = Bun.nanoseconds() - t0;
+    let queueCpuNs = 0;
+    if (after) {
+      const qt0 = Bun.nanoseconds();
+      await after(i);
+      queueCpuNs = Bun.nanoseconds() - qt0;
+    }
     samples.push({
       d1RowsWritten: d1.rowsWritten,
       d1RowsRead: d1.rowsRead,
@@ -811,11 +822,13 @@ async function runScenario(
       r2ClassB: r2.classBOps,
       queueOps: queue.queueOps,
       cpuNs,
+      queueCpuNs,
     });
   }
   const avg = (pick: (s: RawScenarioSample) => number) =>
     samples.reduce((acc, s) => acc + pick(s), 0) / samples.length;
   const cpuStats = computeLatencyStats(samples.map((s) => s.cpuNs));
+  const queueCpuStats = after ? computeLatencyStats(samples.map((s) => s.queueCpuNs)) : undefined;
 
   const d1RowsWrittenPerOp = avg((s) => s.d1RowsWritten);
   const d1RowsReadPerOp = avg((s) => s.d1RowsRead);
@@ -833,6 +846,7 @@ async function runScenario(
     queueOpsPerOp: Math.round(queueOpsPerOp * 100) / 100,
     cpuMedianMs: Math.round((cpuStats.median / 1e6) * 100) / 100,
     cpuP95Ms: Math.round((cpuStats.p95 / 1e6) * 100) / 100,
+    ...(queueCpuStats ? { queueCpuP95Ms: Math.round((queueCpuStats.p95 / 1e6) * 100) / 100 } : {}),
     dailyD1RowsWritten: d1RowsWrittenPerOp * dailyCount,
     dailyD1RowsRead: d1RowsReadPerOp * dailyCount,
     dailyR2ClassAOps: r2ClassAPerOp * dailyCount,
@@ -893,21 +907,30 @@ export async function measureFreeTierBudget(
 
   // 2. Dynamic SSR / public API reads through full Worker fetch middleware
   scenarios.push(
-    await runScenario("dynamic_ssr_api_read", 100, 5, d1, r2, queue, async (i) => {
-      const idx = Math.abs(i) % 5;
-      if (idx === 0) await workerFetchOk("/");
-      else if (idx === 1) await workerFetchOk("/post/budget-post-1");
-      else if (idx === 2) await workerFetchOk("/api/v1/site");
-      else if (idx === 3) await workerFetchOk("/api/v1/entries?limit=20");
-      else {
-        await workerFetchOk("/api/v1/search?q=cloudflare", {
-          headers: { "cf-connecting-ip": `2001:db8::${(Math.abs(i) + 100).toString(16)}` },
-        });
-      }
-    }),
+    await runScenario(
+      "dynamic_ssr_api_read",
+      100,
+      15,
+      d1,
+      r2,
+      queue,
+      async (i) => {
+        const idx = Math.abs(i) % 5;
+        if (idx === 0) await workerFetchOk("/");
+        else if (idx === 1) await workerFetchOk("/post/budget-post-1");
+        else if (idx === 2) await workerFetchOk("/api/v1/site");
+        else if (idx === 3) await workerFetchOk("/api/v1/entries?limit=20");
+        else {
+          await workerFetchOk("/api/v1/search?q=cloudflare", {
+            headers: { "cf-connecting-ip": `2001:db8::${(Math.abs(i) + 100).toString(16)}` },
+          });
+        }
+      },
+      5,
+    ),
   );
 
-  // 3. Analytics visit beacon (2,000/day) through full Worker fetch + queue drain
+  // 3. Analytics visit beacon (2,000/day) through full Worker fetch; drain async queue outside HTTP CPU timer
   scenarios.push(
     await runScenario(
       "analytics_visit_beacon",
@@ -927,44 +950,63 @@ export async function measureFreeTierBudget(
           },
           body: JSON.stringify({ entryId, path: `/post/budget-post-${entryId}` }),
         });
-        await drainQueue();
       },
+      { warmup: 2, after: drainQueue },
     ),
   );
 
-  // 4. Guest comment creation (15/day) through full Worker fetch + queue drain
+  // 4. Guest comment creation (15/day) through full Worker fetch; drain async queue outside HTTP CPU timer
   scenarios.push(
-    await runScenario("guest_comment_create", 15, 3, d1, r2, queue, async (i) => {
-      const seq = Math.abs(i) + 100;
-      await workerFetchOk("/api/v1/comments", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "cf-connecting-ip": `203.0.113.${seq % 250}`,
-        },
-        body: JSON.stringify({
-          entryId: 1,
-          guestName: `Visitor ${seq}`,
-          guestEmail: `visitor${seq}@example.com`,
-          content: `Benchmark comment ${seq}`,
-        }),
-      });
-      await drainQueue();
-    }),
+    await runScenario(
+      "guest_comment_create",
+      15,
+      8,
+      d1,
+      r2,
+      queue,
+      async (i) => {
+        const seq = Math.abs(i) + 100;
+        await workerFetchOk("/api/v1/comments", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "cf-connecting-ip": `203.0.113.${seq % 250}`,
+          },
+          body: JSON.stringify({
+            entryId: 1,
+            guestName: `Visitor ${seq}`,
+            guestEmail: `visitor${seq}@example.com`,
+            content: `Benchmark comment ${seq}`,
+          }),
+        });
+      },
+      { warmup: 2, after: drainQueue },
+    ),
   );
 
   // 5. Admin dashboard read (30/day) through full Worker fetch
   scenarios.push(
-    await runScenario("admin_dashboard_read", 30, 3, d1, r2, queue, async (i) => {
-      const idx = Math.abs(i) % 3;
-      if (idx === 0) {
-        await workerFetchOk("/api/v1/admin/analytics/overview", { headers: authHeaders });
-      } else if (idx === 1) {
-        await workerFetchOk("/api/v1/plugins/analytics-insights/storage", { headers: authHeaders });
-      } else {
-        await workerFetchOk("/api/v1/admin/tasks", { headers: authHeaders });
-      }
-    }),
+    await runScenario(
+      "admin_dashboard_read",
+      30,
+      9,
+      d1,
+      r2,
+      queue,
+      async (i) => {
+        const idx = Math.abs(i) % 3;
+        if (idx === 0) {
+          await workerFetchOk("/api/v1/admin/analytics/overview", { headers: authHeaders });
+        } else if (idx === 1) {
+          await workerFetchOk("/api/v1/plugins/analytics-insights/storage", {
+            headers: authHeaders,
+          });
+        } else {
+          await workerFetchOk("/api/v1/admin/tasks", { headers: authHeaders });
+        }
+      },
+      3,
+    ),
   );
 
   function assertFreshFeeds(expected: string) {

@@ -16,7 +16,7 @@ import {
 import type { ThemeSiteViewModel } from "@openrin/theme-sdk";
 import { registerCommentsPublicI18n } from "./i18n/public.ts";
 import { COMMENTS_SETTING_PROVENANCE_RULES, COMMENTS_TABLE_PROVENANCE } from "./provenance.ts";
-import { resolveCommentAvatar } from "./server/gravatar.ts";
+import { normalizeGravatarBaseUrl, resolveCommentAvatar } from "./server/gravatar.ts";
 import { parseCommentsConfigJson } from "./server/settings.ts";
 import { StaticComments } from "./ssr/StaticComments.tsx";
 
@@ -77,13 +77,22 @@ export const commentsSsrPlugin = defineSsrPlugin({
               parseCommentsConfigJson(cfgRow?.value_json),
               readDeps,
             );
+            const avatarCfg = rows.length
+              ? {
+                  gravatarEnabled: commentsCfg.gravatarEnabled,
+                  gravatarBaseUrl:
+                    commentsCfg.gravatarEnabled === false
+                      ? undefined
+                      : normalizeGravatarBaseUrl(commentsCfg.gravatarBaseUrl),
+                }
+              : commentsCfg;
             state.comments = rows.map(
               (r): CommentDTO => ({
                 id: r.id,
                 entryId: r.entry_id,
                 parentId: r.parent_id ?? null,
                 authorName: r.user_display_name ?? (r.guest_name || "Guest"),
-                authorAvatar: resolveCommentAvatar(r.user_avatar, r.guest_email, commentsCfg),
+                authorAvatar: resolveCommentAvatar(r.user_avatar, r.guest_email, avatarCfg),
                 authorWebsite: r.guest_website || null,
                 isRegisteredUser: Boolean(r.user_id),
                 content: r.content,
