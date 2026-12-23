@@ -1413,11 +1413,16 @@ describe("mountCommentsIsland black-box invariants", () => {
     h.fields.content.value = "Will hit network error";
     await h.submitForm();
 
-    // [suspect] Baseline catch block calls turnstileHandle.reset() but did not clear turnstileToken = "".
     expect(widget.reset).toHaveBeenCalledTimes(1);
     expect(h.toastSpy).toHaveBeenCalledWith("Socket disconnected", "error");
     expect(h.fields.submitBtn.disabled).toBe(false);
     expect(h.fields.submitBtn.textContent).toBe(t("comments.submit"));
+
+    // Fixed old bug: network error must clear turnstileToken so retrying without a fresh token is blocked.
+    h.toastSpy.mockClear();
+    await h.submitForm();
+    expect(h.toastSpy).toHaveBeenLastCalledWith(t("comments.turnstileRequired"), "error");
+    expect(h.requests.filter((req) => req.url === "/api/v1/comments")).toHaveLength(1);
   });
 
   test("(9) submit ignores whitespace-only content without toast or fetch", async () => {

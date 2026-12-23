@@ -5,32 +5,12 @@ import { Send } from "lucide";
 import { loadCommentsPublicTranslator } from "./i18n/island-async.ts";
 import { createCommentDrawer, incrementCommentsCount } from "./island/comment-drawer.ts";
 import { viewportHeight } from "./island/comment-drawer-dom.ts";
-import {
-  bindCommentsDelegation,
-  createCommentHighlighter,
-  parseCommentHashId,
-} from "./island/comment-highlight.ts";
+import * as navigation from "./island/comment-highlight.ts";
 import { createCommentPopover } from "./island/comment-popover.ts";
-import {
-  type CommentSortOrder,
-  loadCommentSortOrder,
-  saveCommentSortOrder,
-  sortCommentList,
-  updateSortButton,
-} from "./island/comment-sort.ts";
-import {
-  clearCommentDraft,
-  draftTargetKey,
-  loadCommentDraft,
-  readLegacyGuestProfile,
-  saveCommentDraft,
-} from "./island/draft-storage.ts";
+import * as sort from "./island/comment-sort.ts";
+import * as drafts from "./island/draft-storage.ts";
 import { loadGuestProfile, saveGuestProfile } from "./island/guest-profile-storage.ts";
-import {
-  appendCommentToThread,
-  renderCommentIdentity,
-  resolveCommentsTimeZone,
-} from "./island/island-dom.ts";
+import * as thread from "./island/island-dom.ts";
 import { pruneApprovedPendingComments, savePendingComment } from "./island/pending-storage.ts";
 
 export interface CommentsIslandProps {
@@ -39,346 +19,236 @@ export interface CommentsIslandProps {
   turnstileSiteKey?: string;
 }
 
-export async function mountCommentsIsland(
-  root: HTMLElement,
-  props: CommentsIslandProps,
-): Promise<void> {
-  const t = await loadCommentsPublicTranslator(props.locale);
-  const { scrollAndHighlight } = createCommentHighlighter();
-  const commentsRoot = document.querySelector<HTMLElement>("[data-rin-comments-root]");
-  const siteTimeZone = resolveCommentsTimeZone(
-    commentsRoot?.dataset.rinTimezone ? commentsRoot : root,
-  );
+type Reply = { id: number; authorName: string };
+type PostResult = { comment?: CommentDTO; error?: { message?: string } };
 
-  let currentSort: CommentSortOrder = loadCommentSortOrder();
-  const applySortOrder = (order: CommentSortOrder, persist = false) => {
-    currentSort = order;
-    if (persist) saveCommentSortOrder(order);
+export async function mountCommentsIsland(root: HTMLElement, props: CommentsIslandProps) {
+  const { entryId, locale, turnstileSiteKey } = props;
+  const t = await loadCommentsPublicTranslator(locale);
+  const { scrollAndHighlight } = navigation.createCommentHighlighter();
+  const section = document.querySelector<HTMLElement>("[data-rin-comments-root]");
+  const timezone = thread.resolveCommentsTimeZone(section?.dataset.rinTimezone ? section : root);
+  const appendOptions = { scroll: false, timezone };
+  const pendingOptions = { ...appendOptions, pending: true };
+
+  let order = sort.loadCommentSortOrder();
+  function applySort() {
     const list = document.querySelector<HTMLOListElement>("[data-rin-static-comments]");
-    if (list) sortCommentList(list, order);
-    const btn = document.querySelector<HTMLElement>("[data-rin-comments-sort-btn]");
-    if (btn) updateSortButton(btn, order, t);
-  };
-  if (currentSort === "oldest") {
-    applySortOrder("oldest");
+    const button = document.querySelector<HTMLElement>("[data-rin-comments-sort-btn]");
+    if (list) sort.sortCommentList(list, order);
+    if (button) sort.updateSortButton(button, order, t);
   }
+  if (order === "oldest") applySort();
 
-  const restorePendingComments = () => {
-    const remaining = pruneApprovedPendingComments(props.entryId, (id) => {
-      const existing = document.getElementById(`comment-${id}`);
-      return Boolean(existing && existing.dataset.rinCommentPending !== "true");
+  function restorePending() {
+    const remaining = pruneApprovedPendingComments(entryId, (id) => {
+      const item = document.getElementById(`comment-${id}`);
+      return Boolean(item && item.dataset.rinCommentPending !== "true");
     });
-    for (const item of remaining) {
-      appendCommentToThread(item.comment, t, item.replyToName, {
-        pending: true,
-        scroll: false,
-        timezone: siteTimeZone,
-      });
+    for (const { comment, replyToName } of remaining) {
+      thread.appendCommentToThread(comment, t, replyToName, pendingOptions);
     }
-  };
-  restorePendingComments();
+  }
+  restorePending();
 
-  let currentUser: UserDTO | null = null;
-  let authResolved = false;
-  let authCheckPromise: Promise<void> | null = null;
-  let openSeq = 0;
-  let submitting = false;
-  let replyTo: { id: number; authorName: string } | null = null;
-  let activeDraftParentId: number | null = null;
+  const saved = loadGuestProfile();
+  const legacy = Object.values(saved).some(Boolean) ? null : drafts.readLegacyGuestProfile(entryId);
+  if (legacy) saveGuestProfile(legacy);
+  const { guestName, guestEmail, guestWebsite } = legacy ?? saved;
+  const saveProfile = () => saveGuestProfile(profile());
+  const guestField = { class: "rin-input", onInput: saveProfile };
+  const input = (name: string, value: string, attrs: Record<string, unknown>) =>
+    el("input", { ...guestField, name, autocomplete: name, ...attrs, value });
+  const nameInput = input("author", guestName, { autocomplete: "name", required: true });
+  const emailInput = input("email", guestEmail, { type: "email" });
+  const websiteInput = input("url", guestWebsite, { type: "url", placeholder: "https://" });
+  const profile = () => ({
+    guestName: nameInput.value.trim(),
+    guestEmail: emailInput.value.trim(),
+    guestWebsite: websiteInput.value.trim(),
+  });
+
+  let reply: Reply | undefined;
+  const placeholder = t("comments.contentPlaceholder");
+  const textarea = { class: "rin-textarea", rows: 4, required: true };
+  const editor = el("textarea", { ...textarea, placeholder, "aria-label": placeholder });
+  const saveDraft = () => drafts.saveCommentDraft(entryId, reply?.id ?? null, editor.value);
+  editor.addEventListener("input", saveDraft);
+
+  let user: UserDTO | null = null;
+  let widget: ReturnType<typeof createTurnstileWidget> | undefined;
   let turnstileToken = "";
-
-  const makeInput = (className: string, attrs: Record<string, string | number | boolean>) =>
-    el("input", { class: className, ...attrs });
-  const nameInput = makeInput("rin-input", {
-    name: "author",
-    autocomplete: "name",
-    required: true,
-  }) as HTMLInputElement;
-  const emailInput = makeInput("rin-input", {
-    type: "email",
-    name: "email",
-    autocomplete: "email",
-  }) as HTMLInputElement;
-  const websiteInput = makeInput("rin-input", {
-    type: "url",
-    name: "url",
-    autocomplete: "url",
-    placeholder: "https://",
-  }) as HTMLInputElement;
-  const contentInput = el("textarea", {
-    class: "rin-textarea",
-    rows: 4,
-    required: true,
-    "aria-label": t("comments.contentPlaceholder"),
-    placeholder: t("comments.contentPlaceholder"),
-  });
-
-  const saveProfile = () =>
-    saveGuestProfile({
-      guestName: nameInput.value,
-      guestEmail: emailInput.value,
-      guestWebsite: websiteInput.value,
-    });
-
-  const guestProfile = loadGuestProfile();
-  nameInput.value = guestProfile.guestName;
-  emailInput.value = guestProfile.guestEmail;
-  websiteInput.value = guestProfile.guestWebsite;
-  if (!guestProfile.guestName && !guestProfile.guestEmail && !guestProfile.guestWebsite) {
-    const legacy = readLegacyGuestProfile(props.entryId);
-    if (legacy) {
-      nameInput.value = legacy.guestName;
-      emailInput.value = legacy.guestEmail;
-      websiteInput.value = legacy.guestWebsite;
-      saveProfile();
-    }
-  }
-
-  const persistCurrentDraft = () =>
-    saveCommentDraft(props.entryId, activeDraftParentId, contentInput.value);
-
-  for (const input of [nameInput, emailInput, websiteInput]) {
-    input.addEventListener("input", saveProfile);
-  }
-  contentInput.addEventListener("input", persistCurrentDraft);
-
-  const identitySlot = el("div", { class: "rin-column", dataset: { gap: "3" } });
-  const turnstileSlot = el("div");
-  let turnstileHandle: ReturnType<typeof createTurnstileWidget> | null = null;
-
-  function renderIdentity() {
-    renderCommentIdentity(identitySlot, currentUser, { nameInput, emailInput, websiteInput }, t);
-    const needsTurnstile = Boolean(props.turnstileSiteKey) && currentUser?.role !== "admin";
-    if (needsTurnstile && !turnstileHandle && props.turnstileSiteKey) {
-      turnstileHandle = createTurnstileWidget(props.turnstileSiteKey, (token) => {
-        turnstileToken = token;
-      });
-      turnstileSlot.replaceChildren(turnstileHandle.element);
-    } else if (!needsTurnstile) {
-      turnstileHandle?.destroy();
-      turnstileHandle = null;
-      turnstileSlot.replaceChildren();
-    }
-  }
-
-  const submitLabel = el("span", null, t("comments.submit"));
-  const submitBtn = el(
-    "button",
-    { type: "submit", class: "rin-button", dataset: { variant: "primary", size: "sm" } },
-    lucideSvg(Send, 14),
-    submitLabel,
-  );
-  const cancelBtn = el(
-    "button",
-    {
-      type: "button",
-      class: "rin-button",
-      dataset: { variant: "secondary", size: "sm" },
-      onClick: () => popover.close({ restoreFocus: true }),
-    },
-    t("common.cancel"),
-  );
-
-  const resetTurnstile = () => {
+  const siteKey = () => (user?.role === "admin" ? undefined : turnstileSiteKey);
+  const column = { class: "rin-column", dataset: { gap: "3" } };
+  const identity = el("div", column);
+  const challenge = el("div");
+  function resetTurnstile() {
     turnstileToken = "";
-    turnstileHandle?.reset();
-  };
-  const setSubmitting = (busy: boolean) => {
-    submitting = busy;
-    submitBtn.disabled = busy;
-    submitLabel.textContent = t(busy ? "comments.submitting" : "comments.submit");
-  };
-
-  const form = el(
-    "form",
-    {
-      onSubmit: async (event: Event) => {
-        event.preventDefault();
-        if (submitting || !contentInput.value.trim()) return;
-        if (props.turnstileSiteKey && currentUser?.role !== "admin" && !turnstileToken) {
-          showToast(t("comments.turnstileRequired"), "error");
-          return;
-        }
-        setSubmitting(true);
-        const activeReply = replyTo;
-        const targetParentId = activeReply?.id ?? null;
-        try {
-          const res = await fetch("/api/v1/comments", {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "Accept-Language": props.locale,
-              "X-Rin-Locale": props.locale,
-            },
-            credentials: "include",
-            body: JSON.stringify({
-              entryId: props.entryId,
-              parentId: targetParentId,
-              guestName: nameInput.value.trim(),
-              guestEmail: emailInput.value.trim(),
-              guestWebsite: websiteInput.value.trim(),
-              content: contentInput.value.trim(),
-              turnstileToken,
-            }),
-          });
-          const data = (await res.json().catch(() => ({}))) as {
-            comment?: CommentDTO;
-            error?: { message?: string };
-          };
-          if (!res.ok) {
-            showToast(data.error?.message ?? t("common.error"), "error");
-            resetTurnstile();
-            return;
-          }
-          if (!currentUser) saveProfile();
-          clearCommentDraft(props.entryId, targetParentId);
-          contentInput.value = "";
-          replyTo = null;
-          resetTurnstile();
-          popover.close({ restoreFocus: false });
-          if (data.comment) {
-            const isPending = data.comment.status === "pending";
-            if (isPending) savePendingComment(props.entryId, data.comment, activeReply?.authorName);
-            else showToast(t("comments.approvedNotice"), "success");
-            appendCommentToThread(data.comment, t, activeReply?.authorName, {
-              ...(isPending ? { pending: true } : {}),
-              scroll: false,
-              timezone: siteTimeZone,
-            });
-            scrollAndHighlight(data.comment.id, false);
-            if (isPending) showToast(t("comments.pendingNotice"), "info");
-            else incrementCommentsCount();
-          }
-        } catch (err) {
-          showToast(err instanceof Error ? err.message : t("common.error"), "error");
-          turnstileHandle?.reset();
-        } finally {
-          setSubmitting(false);
-        }
-      },
-    },
-    el(
-      "div",
-      { class: "rin-column", dataset: { gap: "3" } },
-      identitySlot,
-      contentInput,
-      turnstileSlot,
-      el("div", { class: "rin-row", dataset: { gap: "2", justify: "end" } }, cancelBtn, submitBtn),
-    ),
-  );
-
-  const popover = createCommentPopover({
-    title: t("comments.write"),
-    closeLabel: t("common.cancel"),
-    body: form,
-    onClose: persistCurrentDraft,
-  });
-
-  function checkSessionOnce(): Promise<void> {
-    if (authCheckPromise) return authCheckPromise;
-    authCheckPromise = (async () => {
-      try {
-        const res = await fetch("/api/v1/auth/me", { credentials: "include" });
-        if (res.ok) {
-          currentUser = ((await res.json()) as AuthMeResponse).user;
-          if (popover.isOpen()) {
-            renderIdentity();
-            popover.reposition();
-          }
-        }
-      } catch {
-        // Guest visitor
-      } finally {
-        authResolved = true;
-      }
-    })();
-    return authCheckPromise;
+    widget?.reset();
   }
-
-  async function openForAnchor(
-    anchor: HTMLElement,
-    targetReply: { id: number; authorName: string } | null,
-  ) {
-    const nextParentId = targetReply?.id ?? null;
-    if (popover.isOpen() && popover.getAnchor() === anchor) {
-      popover.close({ restoreFocus: true });
+  function renderIdentity() {
+    thread.renderCommentIdentity(identity, user, { nameInput, emailInput, websiteInput }, t);
+    const key = siteKey();
+    if (!key) {
+      widget?.destroy();
+      widget = undefined;
+      challenge.replaceChildren();
       return;
     }
-    if (popover.isOpen() && draftTargetKey(activeDraftParentId) !== draftTargetKey(nextParentId)) {
-      persistCurrentDraft();
+    if (widget) return;
+    widget = createTurnstileWidget(key, (token) => {
+      turnstileToken = token;
+    });
+    challenge.replaceChildren(widget.element);
+  }
+
+  const writeTitle = t("comments.write");
+  const label = el("span", null, t("comments.submit"));
+  const button = (variant: string) => ({ class: "rin-button", dataset: { variant, size: "sm" } });
+  const submit = el("button", { ...button("primary"), type: "submit" }, lucideSvg(Send, 14), label);
+  const cancel = el("button", { ...button("secondary"), type: "button" }, t("common.cancel"));
+  const cancelEdit = () => popover.close({ restoreFocus: true });
+  cancel.addEventListener("click", cancelEdit);
+  const row = { class: "rin-row", dataset: { gap: "2", justify: "end" } };
+  const fields = el("div", column, identity, editor, challenge, el("div", row, cancel, submit));
+  const popover = createCommentPopover({
+    title: writeTitle,
+    closeLabel: t("common.cancel"),
+    body: el("form", { onSubmit }, fields),
+    onClose: saveDraft,
+  });
+
+  async function onSubmit(event: Event) {
+    event.preventDefault();
+    const content = editor.value.trim();
+    if (submit.disabled || !content) return;
+    if (siteKey() && !turnstileToken) return showToast(t("comments.turnstileRequired"), "error");
+    submit.disabled = true;
+    label.textContent = t("comments.submitting");
+    const parentId = reply?.id ?? null;
+    const author = reply?.authorName;
+    try {
+      const res = await fetch("/api/v1/comments", {
+        method: "POST",
+        credentials: "include",
+        headers: {
+          "Content-Type": "application/json",
+          "Accept-Language": locale,
+          "X-Rin-Locale": locale,
+        },
+        body: JSON.stringify({ entryId, parentId, ...profile(), content, turnstileToken }),
+      });
+      const { comment, error } = (await res.json().catch(() => {
+        // Non-JSON responses fall back to the HTTP status.
+        return {};
+      })) as PostResult;
+      if (!res.ok) throw new Error(error?.message ?? t("common.error"));
+      if (!user) saveProfile();
+      drafts.clearCommentDraft(entryId, parentId);
+      editor.value = "";
+      resetTurnstile();
+      popover.close({ restoreFocus: false });
+      reply = undefined;
+      if (!comment) return;
+      const append = (options: thread.AppendCommentOptions) => {
+        thread.appendCommentToThread(comment, t, author, options);
+        scrollAndHighlight(comment.id, false);
+      };
+      if (comment.status === "pending") {
+        savePendingComment(entryId, comment, author);
+        append(pendingOptions);
+        return showToast(t("comments.pendingNotice"), "info");
+      }
+      showToast(t("comments.approvedNotice"), "success");
+      append(appendOptions);
+      incrementCommentsCount();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : t("common.error"), "error");
+      resetTurnstile();
+    } finally {
+      submit.disabled = false;
+      label.textContent = t("comments.submit");
     }
-    restorePendingComments();
+  }
+
+  let authResolved = false;
+  let session: Promise<void> | undefined;
+  let openSeq = 0;
+  async function checkSession() {
+    try {
+      const res = await fetch("/api/v1/auth/me", { credentials: "include" });
+      if (!res.ok) return;
+      user = ((await res.json()) as AuthMeResponse).user;
+      if (popover.isOpen()) {
+        renderIdentity();
+        popover.reposition();
+      }
+    } catch {
+      // Keep the guest form available when session lookup fails.
+    } finally {
+      authResolved = true;
+    }
+  }
+
+  async function openForAnchor(anchor: HTMLElement, target?: Reply) {
+    if (popover.isOpen() && popover.getAnchor() === anchor) return cancelEdit();
+    if (popover.isOpen() && reply?.id !== target?.id) saveDraft();
+    restorePending();
     const seq = ++openSeq;
     if (!authResolved) {
-      await Promise.race([
-        checkSessionOnce(),
-        new Promise<void>((resolve) => setTimeout(resolve, 800)),
-      ]);
+      session ??= checkSession();
+      await Promise.race([session, new Promise<void>((resolve) => setTimeout(resolve, 800))]);
       if (seq !== openSeq) return;
     }
-    replyTo = targetReply;
-    activeDraftParentId = nextParentId;
-    contentInput.value = loadCommentDraft(props.entryId, nextParentId);
-    popover.setTitle(
-      targetReply
-        ? t("comments.replyingTo", { name: targetReply.authorName })
-        : t("comments.write"),
-    );
+    reply = target;
+    editor.value = drafts.loadCommentDraft(entryId, target?.id ?? null);
+    popover.setTitle(target ? t("comments.replyingTo", { name: target.authorName }) : writeTitle);
     renderIdentity();
     popover.open(anchor);
     popover.reposition();
-    const rect = popover.element.getBoundingClientRect();
-    const vh = viewportHeight();
-    if (rect.top < 12 || rect.bottom > vh - 12) {
+    const { top, bottom } = popover.element.getBoundingClientRect();
+    if (top < 12 || bottom > viewportHeight() - 12) {
       popover.element.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
-    contentInput.focus({ preventScroll: true });
-    const end = contentInput.value.length;
-    contentInput.setSelectionRange(end, end);
+    editor.focus({ preventScroll: true });
+    editor.setSelectionRange(editor.value.length, editor.value.length);
   }
 
-  const drawer = commentsRoot
-    ? createCommentDrawer({
-        rootSection: commentsRoot,
-        title: t("comments.title"),
-        openLabel: t("comments.openDrawer"),
-        backToTopLabel: t("comments.backToTop"),
-        closeLabel: t("comments.closeDrawer"),
-        onBeforeClose: () => popover.close({ restoreFocus: false }),
-        isPopoverOpen: () => popover.isOpen(),
-      })
-    : null;
-
-  bindCommentsDelegation({
+  const drawer =
+    section &&
+    createCommentDrawer({
+      rootSection: section,
+      title: t("comments.title"),
+      openLabel: t("comments.openDrawer"),
+      backToTopLabel: t("comments.backToTop"),
+      closeLabel: t("comments.closeDrawer"),
+      onBeforeClose: () => popover.close({ restoreFocus: false }),
+      isPopoverOpen: popover.isOpen,
+    });
+  navigation.bindCommentsDelegation({
     onParentLink: (id) => scrollAndHighlight(id, true),
-    onNewComment: (anchor) => void openForAnchor(anchor, null),
-    onReply: (anchor, target) => void openForAnchor(anchor, target),
-    onToggleSort: () => applySortOrder(currentSort === "newest" ? "oldest" : "newest", true),
+    onNewComment: openForAnchor,
+    onReply: openForAnchor,
+    onToggleSort() {
+      order = order === "newest" ? "oldest" : "newest";
+      sort.saveCommentSortOrder(order);
+      applySort();
+    },
   });
 
-  const isInlineCommentsVisible = (): boolean => {
-    if (!commentsRoot) return false;
-    const rect = commentsRoot.getBoundingClientRect();
-    return rect.top < viewportHeight() * 0.85 && rect.bottom > 0;
-  };
-
-  const handleHash = (hash: string) => {
-    if (hash === "#comments") {
-      if (drawer && !drawer.isOpen() && !isInlineCommentsVisible()) drawer.open();
-      return;
-    }
-    const id = parseCommentHashId(hash);
-    if (id === null) return;
-    if (drawer && !drawer.isOpen() && !isInlineCommentsVisible()) {
+  function handleHash() {
+    const { hash } = window.location;
+    const id = navigation.parseCommentHashId(hash);
+    if (id === null && hash !== "#comments") return;
+    const rect = drawer?.isOpen() ? null : section?.getBoundingClientRect();
+    if (drawer && rect && (rect.top >= viewportHeight() * 0.85 || rect.bottom <= 0)) {
+      if (id === null) return drawer.open();
       drawer.open(null, { focusClose: false });
       requestAnimationFrame(() => scrollAndHighlight(id, false));
-    } else {
-      scrollAndHighlight(id, false);
-    }
-  };
-
-  handleHash(window.location.hash);
-  window.addEventListener("hashchange", () => handleHash(window.location.hash));
+    } else if (id !== null) scrollAndHighlight(id, false);
+  }
+  handleHash();
+  window.addEventListener("hashchange", handleHash);
 }
 
 export default mountCommentsIsland;
