@@ -43,6 +43,8 @@ import {
   spoolAnalyticsEventsToR2,
 } from "../core/spool.ts";
 import { ANALYTICS_INSIGHTS_MIGRATIONS } from "../migrations.ts";
+import { queryAnalyticsTimeseries } from "../server/query.ts";
+import { queryRecentAnalyticsEvents } from "../server/recent.ts";
 
 const NOW = Math.floor(Date.UTC(2026, 10, 15, 12, 0, 0) / 1000);
 const STATE_KEY = BLOG_SETTING_KEYS.ANALYTICS_INSIGHTS_STATE;
@@ -572,6 +574,90 @@ describe("Track 1: compactor spec and invariants", () => {
     expect(state.compactedUpToId).toBe(1);
   });
 
+  test("retry after R2 delete failure does not replay or double-count undeleted spool objects", async () => {
+    silenceWarn();
+    const { sqlite, db } = setupDb();
+    const { bucket, store } = createMemoryR2();
+    const env = makeEnv(db, bucket);
+    const k1 = await spoolAnalyticsEventsToR2(bucket, [spoolEv(NOW - 45, "/spooled")]);
+    expect(k1).not.toBeNull();
+    const origDelete = bucket.delete.bind(bucket);
+    bucket.delete = (async () => {
+      throw new Error("delete down");
+    }) as R2Bucket["delete"];
+
+    await runCompact(db, NOW, env);
+    expect(sumVisits(sqlite)).toBe(1);
+    expect(spoolKeysLeft(store)).toBe(1);
+    expect((await stateOf(db)).pendingDeleteSpoolKeys).toEqual([k1!]);
+
+    const tsBetween = await queryAnalyticsTimeseries(db, {
+      startAt: NOW - 3600,
+      endAt: NOW + 300,
+      granularity: "5m",
+      groupBy: "metric",
+      nowSec: NOW,
+      env,
+    });
+    expect(tsBetween.visits.total).toBe(1);
+    const recentBetween = await queryRecentAnalyticsEvents(db, {
+      limit: 10,
+      metric: "all",
+      env,
+    });
+    expect(recentBetween.items).toHaveLength(1);
+    expect(recentBetween.totalBuffered).toBe(1);
+
+    bucket.delete = origDelete;
+    await runCompact(db, NOW + 60, env);
+    expect(spoolKeysLeft(store)).toBe(0);
+    expect(sumVisits(sqlite)).toBe(1);
+    expect(readRing(sqlite)).toHaveLength(1);
+    expect((await stateOf(db)).pendingDeleteSpoolKeys).toBeUndefined();
+  });
+
+  test("retry after R2 delete failure folds only newly arrived spool objects and deletes both keys", async () => {
+    silenceWarn();
+    const { sqlite, db } = setupDb();
+    const { bucket, store } = createMemoryR2();
+    const env = makeEnv(db, bucket);
+    const k1 = await spoolAnalyticsEventsToR2(bucket, [spoolEv(NOW - 45, "/first")]);
+    const origDelete = bucket.delete.bind(bucket);
+    bucket.delete = (async () => {
+      throw new Error("delete down");
+    }) as R2Bucket["delete"];
+
+    await runCompact(db, NOW, env);
+    expect(sumVisits(sqlite)).toBe(1);
+    expect((await stateOf(db)).pendingDeleteSpoolKeys).toEqual([k1!]);
+
+    const k2 = await spoolAnalyticsEventsToR2(bucket, [spoolEv(NOW - 20, "/second")]);
+    const tsBetween = await queryAnalyticsTimeseries(db, {
+      startAt: NOW - 3600,
+      endAt: NOW + 300,
+      granularity: "5m",
+      groupBy: "metric",
+      nowSec: NOW,
+      env,
+    });
+    expect(tsBetween.visits.total).toBe(2);
+    const recentBetween = await queryRecentAnalyticsEvents(db, {
+      limit: 10,
+      metric: "all",
+      env,
+    });
+    expect(recentBetween.items.map((i) => i.path)).toEqual(["/second", "/first"]);
+
+    bucket.delete = origDelete;
+    await runCompact(db, NOW + 60, env);
+    expect(spoolKeysLeft(store)).toBe(0);
+    expect(sumVisits(sqlite)).toBe(2);
+    expect(readRing(sqlite).map((e) => e.path)).toEqual(["/second", "/first"]);
+    expect(store.has(k1!)).toBe(false);
+    expect(store.has(k2!)).toBe(false);
+    expect((await stateOf(db)).pendingDeleteSpoolKeys).toBeUndefined();
+  });
+
   test("dict GC preserves referenced entries and deletes orphan entries after rollup pruning", async () => {
     const { sqlite, db } = setupDb();
     sqlite.query("INSERT INTO analytics_dict (dim, val) VALUES (1, '/orphan'), (1, '/kept')").run();
@@ -703,25 +789,6 @@ describe("Track 2: provisional characterization tests", () => {
     sqlite.query("INSERT INTO analytics_dict (dim, val) VALUES (1, '/orphan')").run();
     await runCompact(db, NOW);
     expect(sqlite.query("SELECT 1 FROM analytics_dict WHERE val = '/orphan'").get()).not.toBeNull();
-  });
-
-  test("[provisional] retry after R2 delete failure currently replays undeleted spool objects", async () => {
-    silenceWarn();
-    const { sqlite, db } = setupDb();
-    const { bucket, store } = createMemoryR2();
-    await spoolAnalyticsEventsToR2(bucket, [spoolEv(NOW - 45, "/spooled")]);
-    const origDelete = bucket.delete.bind(bucket);
-    bucket.delete = (async () => {
-      throw new Error("delete down");
-    }) as R2Bucket["delete"];
-    await runCompact(db, NOW, makeEnv(db, bucket));
-    expect(sumVisits(sqlite)).toBe(1);
-    expect(spoolKeysLeft(store)).toBe(1);
-    bucket.delete = origDelete;
-    await runCompact(db, NOW + 60, makeEnv(db, bucket));
-    expect(spoolKeysLeft(store)).toBe(0);
-    // Characterizes current at-least-once replay behavior when spool delete failed after D1 commit.
-    expect(sumVisits(sqlite)).toBe(2);
   });
 
   test("[provisional] persists interim state before overflow pruning and final state with overflow", async () => {

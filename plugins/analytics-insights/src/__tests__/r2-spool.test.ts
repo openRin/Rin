@@ -12,7 +12,13 @@ import {
   RECENT_RING_KV_KEY,
   RECENT_RING_PLUGIN_ID,
 } from "../core/recent-ring.ts";
-import { ANALYTICS_RECENT_KEY, ANALYTICS_SPOOL_PREFIX } from "../core/spool.ts";
+import {
+  ANALYTICS_RECENT_KEY,
+  ANALYTICS_SPOOL_PREFIX,
+  drainSpooledAnalyticsEvents,
+  readUncompactedSpooledEvents,
+  spoolAnalyticsEventsToR2,
+} from "../core/spool.ts";
 import { ANALYTICS_INSIGHTS_MIGRATIONS } from "../migrations.ts";
 import { queryAnalyticsTimeseries } from "../server/query.ts";
 import { queryRecentAnalyticsEvents } from "../server/recent.ts";
@@ -338,6 +344,43 @@ describe("analytics-insights R2 spool", () => {
     expect(puts.reduce((sum, p) => sum + p.lines, 0)).toBe(4);
     expect(puts[0]?.lines).toBe(1);
     expect(puts[1]?.lines).toBe(3);
+  });
+
+  test("excludeKeys skips excluded spool keys before calling bucket.get", async () => {
+    const { bucket, gets } = createMemoryR2();
+    const nowSec = Math.floor(Date.UTC(2026, 11, 22, 10, 0, 0) / 1000);
+    const k1 = await spoolAnalyticsEventsToR2(bucket, [
+      {
+        ts: nowSec - 10,
+        metric: METRIC.VISIT,
+        path: "/k1",
+        region: "US",
+        ip: "1.1.1.1",
+        referer: "",
+      },
+    ]);
+    const k2 = await spoolAnalyticsEventsToR2(bucket, [
+      {
+        ts: nowSec - 5,
+        metric: METRIC.VISIT,
+        path: "/k2",
+        region: "JP",
+        ip: "2.2.2.2",
+        referer: "",
+      },
+    ]);
+    const exclude = new Set([k1!]);
+
+    gets.length = 0;
+    const drained = await drainSpooledAnalyticsEvents(bucket, 50, exclude);
+    expect(drained.keys).toEqual([k2!]);
+    expect(drained.events.map((e) => e.path)).toEqual(["/k2"]);
+    expect(gets).toEqual([k2!]);
+
+    gets.length = 0;
+    const uncompacted = await readUncompactedSpooledEvents(bucket, 50, exclude);
+    expect(uncompacted.map((e) => e.path)).toEqual(["/k2"]);
+    expect(gets).toEqual([k2!]);
   });
 
   test("falls back to D1 analytics_events when no R2 bucket is bound", async () => {

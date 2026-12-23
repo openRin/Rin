@@ -14,10 +14,12 @@ import {
   writeCompactionState,
 } from "./compactor-stats.ts";
 import {
+  type AnalyticsCompactionState,
   COMPACT_EVENTS_BATCH_LIMIT,
   COMPACT_LEGACY_BATCH_LIMIT,
   COMPACT_MIN_INTERVAL_SEC,
   computeRetentionCutoffs,
+  MAX_PENDING_DELETE_SPOOL_KEYS,
   MAX_RECENT_RAW_EVENTS,
   OPPORTUNISTIC_CHECK_INTERVAL_MS,
   RETENTION_RAW_SEC,
@@ -42,13 +44,34 @@ function warnOnFailure(message: string) {
   return (error: unknown) => console.warn(`[analytics-insights] ${message}:`, error);
 }
 
-async function drainR2(env: RinEnv | undefined, migrated: boolean) {
-  const bucket = env && resolveMirrorBucket(env)?.bucket;
-  if (!bucket) return { events: [], legacyEvents: [], finish: async () => migrated };
+const R2_DELETE_CHUNK_SIZE = 500;
 
-  const drained = await spool
-    .drainSpooledAnalyticsEvents(bucket)
-    .catch(warnOnFailure("Failed draining R2 analytics spool"));
+async function drainR2(
+  env: RinEnv | undefined,
+  migrated: boolean,
+  alreadyIngested: ReadonlySet<string>,
+) {
+  const bucket = env && resolveMirrorBucket(env)?.bucket;
+  if (!bucket) {
+    const kept = [...alreadyIngested];
+    return {
+      events: [],
+      legacyEvents: [],
+      pendingDeleteKeys: kept,
+      finish: async () => ({ migrated, remainingPendingDeleteKeys: kept }),
+    };
+  }
+
+  const drainLimit = Math.min(
+    spool.MAX_SPOOL_DRAIN_OBJECTS,
+    MAX_PENDING_DELETE_SPOOL_KEYS - alreadyIngested.size,
+  );
+  const drained =
+    drainLimit > 0
+      ? await spool
+          .drainSpooledAnalyticsEvents(bucket, drainLimit, alreadyIngested)
+          .catch(warnOnFailure("Failed draining R2 analytics spool"))
+      : undefined;
   const legacy = migrated
     ? undefined
     : await spool
@@ -64,16 +87,26 @@ async function drainR2(env: RinEnv | undefined, migrated: boolean) {
       return false;
     }
   };
+  const pendingDeleteKeys = [...new Set([...alreadyIngested, ...(drained?.keys ?? [])])];
 
   return {
     events: drained?.events ?? [],
     legacyEvents: legacy?.events ?? [],
+    pendingDeleteKeys,
     // Only acknowledge R2 objects after the D1 batch has committed.
     async finish() {
-      if (drained?.keys.length) await remove(drained.keys, "drained R2 spool objects");
-      if (!legacy) return migrated;
-      if (!legacy.existed) return true;
-      return remove(spool.ANALYTICS_RECENT_KEY, "legacy R2 recent ring buffer");
+      const remainingPendingDeleteKeys: string[] = [];
+      for (let i = 0; i < pendingDeleteKeys.length; i += R2_DELETE_CHUNK_SIZE) {
+        const chunk = pendingDeleteKeys.slice(i, i + R2_DELETE_CHUNK_SIZE);
+        if (!(await remove(chunk, "drained R2 spool objects"))) {
+          remainingPendingDeleteKeys.push(...chunk);
+        }
+      }
+      if (!legacy) return { migrated, remainingPendingDeleteKeys };
+      const nextMigrated = !legacy.existed
+        ? true
+        : await remove(spool.ANALYTICS_RECENT_KEY, "legacy R2 recent ring buffer");
+      return { migrated: nextMigrated, remainingPendingDeleteKeys };
     },
   };
 }
@@ -97,14 +130,20 @@ async function prepareRollups(db: D1Database, deltas: Map<string, dict.PendingBu
 async function runCompactionInner(db: D1Database, nowSec: number, env?: RinEnv) {
   const nowIso = new Date(nowSec * 1000).toISOString();
   const state = await readCompactionState(db, { strict: true });
-  const { compactedUpToId: cursor = 0, recentRingMigrated = false } = state;
+  const {
+    compactedUpToId: cursor = 0,
+    recentRingMigrated = false,
+    pendingDeleteSpoolKeys: priorPendingDelete = [],
+    ...baseState
+  } = state;
+  const alreadyIngested = new Set(priorPendingDelete);
   const { cutoff5m, cutoff1h, cutoff1d } = computeRetentionCutoffs(nowSec);
   const cutoffs = [cutoff5m, cutoff1h, cutoff1d] as const;
 
   // A rolling deploy can still write legacy rows after migration has completed.
   const legacy = await dict.drainLegacyBucketsBatch(db, ...cutoffs, COMPACT_LEGACY_BATCH_LIMIT);
   const { deltas } = legacy;
-  const r2 = await drainR2(env, recentRingMigrated);
+  const r2 = await drainR2(env, recentRingMigrated, alreadyIngested);
   const { results: events } = await db
     .prepare(READ_EVENTS)
     .bind(cursor, COMPACT_EVENTS_BATCH_LIMIT)
@@ -145,13 +184,17 @@ async function runCompactionInner(db: D1Database, nowSec: number, env?: RinEnv) 
 
   const { upsertStmts, foldedTailRows } = await prepareRollups(db, deltas);
   const prunedExpired = legacy.expiredRows + Number(expired.results[0]!.cnt);
-  const interimState = {
-    ...state,
+  const interimBase: AnalyticsCompactionState = {
+    ...baseState,
     lastCompactedAt: nowIso,
     lastPrunedRows: prunedExpired + foldedTailRows,
     compactedUpToId,
     legacyMigrated: legacy.migratedAll,
     recentRingMigrated,
+  };
+  const interimState: AnalyticsCompactionState = {
+    ...interimBase,
+    ...(r2.pendingDeleteKeys.length ? { pendingDeleteSpoolKeys: r2.pendingDeleteKeys } : {}),
   };
   const writes = [
     ...upsertStmts,
@@ -180,12 +223,12 @@ async function runCompactionInner(db: D1Database, nowSec: number, env?: RinEnv) 
   }
   if (oldRollups.length || prunedExpired || legacy.drainedRows) await dict.gcOrphanDictKeys(db);
 
-  const migrated = await r2.finish();
-  const lastPrunedRows = interimState.lastPrunedRows + prunedOverflowRows;
+  const { migrated, remainingPendingDeleteKeys } = await r2.finish();
+  const lastPrunedRows = interimBase.lastPrunedRows + prunedOverflowRows;
   const storage = await readBucketStorageStats(db);
   storage.lastPrunedRows = lastPrunedRows;
   await writeCompactionState(db, {
-    ...interimState,
+    ...interimBase,
     lastPrunedRows,
     recentRingMigrated: migrated,
     tierCounts: storage.tiers,
@@ -193,6 +236,9 @@ async function runCompactionInner(db: D1Database, nowSec: number, env?: RinEnv) 
     dictEntries: storage.dictEntries,
     rawEvents: storage.rawEvents,
     legacyRows: storage.legacyRows ?? 0,
+    ...(remainingPendingDeleteKeys.length
+      ? { pendingDeleteSpoolKeys: remainingPendingDeleteKeys }
+      : {}),
   });
   return {
     ok: true,

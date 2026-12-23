@@ -4,6 +4,7 @@ import {
   type AnalyticsCompactionState,
   type AnalyticsCompactionTierCounts,
   ESTIMATED_BYTES_PER_ROW,
+  MAX_PENDING_DELETE_SPOOL_KEYS,
   TIER,
 } from "./constants.ts";
 import { prepareReadRecentRingSizeStatement } from "./recent-ring.ts";
@@ -51,6 +52,17 @@ export function parseCompactionStateJsonStrict(
   const dictEntries = parseNonNegInt(parsed.dictEntries);
   const rawEvents = parseNonNegInt(parsed.rawEvents);
   const legacyRows = parseNonNegInt(parsed.legacyRows);
+  const pendingDeleteSpoolKeys: string[] = [];
+  if (Array.isArray(parsed.pendingDeleteSpoolKeys)) {
+    const seen = new Set<string>();
+    for (const item of parsed.pendingDeleteSpoolKeys) {
+      if (typeof item === "string" && item.length > 0 && !seen.has(item)) {
+        seen.add(item);
+        pendingDeleteSpoolKeys.push(item);
+        if (pendingDeleteSpoolKeys.length >= MAX_PENDING_DELETE_SPOOL_KEYS) break;
+      }
+    }
+  }
   return {
     lastCompactedAt: typeof parsed.lastCompactedAt === "string" ? parsed.lastCompactedAt : null,
     lastPrunedRows: typeof parsed.lastPrunedRows === "number" ? parsed.lastPrunedRows : 0,
@@ -66,6 +78,7 @@ export function parseCompactionStateJsonStrict(
     ...(dictEntries !== undefined ? { dictEntries } : {}),
     ...(rawEvents !== undefined ? { rawEvents } : {}),
     ...(legacyRows !== undefined ? { legacyRows } : {}),
+    ...(pendingDeleteSpoolKeys.length ? { pendingDeleteSpoolKeys } : {}),
   };
 }
 

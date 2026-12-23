@@ -64,6 +64,7 @@ export const MAX_SERIES_PER_CHART = 24;
 export const ESTIMATED_BYTES_PER_ROW = 48;
 
 export const MAX_RECENT_RAW_EVENTS = 500;
+export const MAX_PENDING_DELETE_SPOOL_KEYS = 1_000;
 export const RETENTION_RAW_SEC = 7 * 86400;
 export const COMPACT_EVENTS_BATCH_LIMIT = 5_000;
 export const COMPACT_LEGACY_BATCH_LIMIT = 5_000;
@@ -102,6 +103,7 @@ export interface AnalyticsCompactionState {
   dictEntries?: number;
   rawEvents?: number;
   legacyRows?: number;
+  pendingDeleteSpoolKeys?: string[];
 }
 
 export function floorToStep(timestampSec: number, stepSeconds: number): number {

@@ -123,9 +123,12 @@ function parseNdjsonEvents(raw: string): SpooledAnalyticsEvent[] {
 export async function drainSpooledAnalyticsEvents(
   bucket: R2Bucket,
   limitObjects = MAX_SPOOL_DRAIN_OBJECTS,
+  excludeKeys?: ReadonlySet<string>,
 ): Promise<{ events: SpooledAnalyticsEvent[]; keys: string[] }> {
   const listed = await bucket.list({ prefix: ANALYTICS_SPOOL_PREFIX, limit: limitObjects });
-  const keys = (listed.objects ?? []).map((o) => o.key).filter(Boolean);
+  const keys = (listed.objects ?? [])
+    .map((o) => o.key)
+    .filter((k) => Boolean(k) && !excludeKeys?.has(k));
   if (keys.length === 0) return { events: [], keys: [] };
 
   const events: SpooledAnalyticsEvent[] = [];
@@ -191,9 +194,12 @@ export async function readLegacyR2RecentRing(
 export async function readUncompactedSpooledEvents(
   bucket: R2Bucket,
   maxObjects = 50,
+  excludeKeys?: ReadonlySet<string>,
 ): Promise<SpooledAnalyticsEvent[]> {
   const listed = await bucket.list({ prefix: ANALYTICS_SPOOL_PREFIX, limit: maxObjects });
-  const keys = (listed.objects ?? []).map((o) => o.key).filter(Boolean);
+  const keys = (listed.objects ?? [])
+    .map((o) => o.key)
+    .filter((k) => Boolean(k) && !excludeKeys?.has(k));
   const spooled: SpooledAnalyticsEvent[] = [];
   if (keys.length === 0) return spooled;
   await Promise.all(
