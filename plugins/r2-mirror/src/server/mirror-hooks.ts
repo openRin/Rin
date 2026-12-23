@@ -4,7 +4,8 @@ import { resolveMirrorBucket, resolveTaskQueue } from "@openrin/server/bindings"
 import { isD1QuotaError } from "@openrin/server/errors";
 import { isPublicFallbackTag } from "@openrin/server/input-provenance";
 import type { WorkerAfterApiMutationContext, WorkerLifecycleHooks } from "@openrin/web-host";
-import { readDepsState } from "../mirror/storage.ts";
+import { retryMessageWithDelay, StaleWorkerAssetsError } from "../mirror/asset-fingerprint.ts";
+import { markMirrorDirty, readDepsState } from "../mirror/storage.ts";
 import { finishMirrorTaskIfLive } from "../mirror/task-job-sync.ts";
 import {
   createInitialMirrorJob,
@@ -199,6 +200,24 @@ export async function handleMirrorQueueBatch(
       }
       msg.ack();
     } catch (err) {
+      if (err instanceof StaleWorkerAssetsError) {
+        console.warn(
+          `[queue] Deferring ${type} on stale Worker isolate (have=${err.actualHash.slice(0, 12)}, want=${err.expectedHash.slice(0, 12)})`,
+        );
+        if (msg.attempts >= 6) {
+          const bucket = resolveMirrorBucket(env)?.bucket;
+          if (bucket) await markMirrorDirty(bucket, "deploy:stale-worker-isolate").catch(() => {});
+          if (data?.taskJobId) {
+            await finishMirrorTaskIfLive(env.DB, data.taskJobId, data.taskGeneration, "failed", {
+              error: err.message,
+            }).catch(() => {});
+          }
+          msg.ack();
+        } else {
+          retryMessageWithDelay(msg, 10);
+        }
+        continue;
+      }
       console.error(`[queue] ${type} failed:`, err);
       const quota = isD1QuotaError(err);
       if (data?.taskJobId && (quota || msg.attempts >= 3)) {

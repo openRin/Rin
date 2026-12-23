@@ -175,8 +175,15 @@ export async function readMirrorManifest(bucket: R2Bucket): Promise<MirrorManife
       )
         return null;
     }
-    const { epoch, keys, entryKeys, pluginKeys, hashes } = manifest;
-    return { epoch, keys, entryKeys, pluginKeys, hashes };
+    const { epoch, assetsHash, keys, entryKeys, pluginKeys, hashes } = manifest;
+    return {
+      epoch,
+      ...(typeof assetsHash === "string" && assetsHash ? { assetsHash } : {}),
+      keys,
+      entryKeys,
+      pluginKeys,
+      hashes,
+    };
   } catch (err) {
     if (err instanceof SyntaxError) return null;
     throw err;
@@ -185,11 +192,19 @@ export async function readMirrorManifest(bucket: R2Bucket): Promise<MirrorManife
 
 export async function writeMirrorManifest(
   bucket: R2Bucket,
-  { epoch, keys, entryKeys, pluginKeys, hashes }: MirrorManifest,
+  { epoch, assetsHash, keys, entryKeys, pluginKeys, hashes }: MirrorManifest,
 ) {
-  await writeMirrorJson(bucket, MANIFEST_KEY, { epoch, keys, entryKeys, pluginKeys, hashes });
+  await writeMirrorJson(bucket, MANIFEST_KEY, {
+    epoch,
+    ...(assetsHash ? { assetsHash } : {}),
+    keys,
+    entryKeys,
+    pluginKeys,
+    hashes,
+  });
   await writeMirrorSummary(bucket, {
     epoch,
+    ...(assetsHash ? { assetsHash } : {}),
     pageCount: keys.length,
     updatedAt: new Date().toISOString(),
   });

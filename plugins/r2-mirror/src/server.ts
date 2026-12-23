@@ -90,6 +90,40 @@ export const r2MirrorServerPlugin = defineServerPlugin({
         origin: payload.origin,
       });
     });
+    ctx.inject(["cron"], (cronCtx) => {
+      const cron = cronCtx.require("cron");
+      cronCtx.onDispose(
+        cron.register("r2-mirror:self-heal-stale", async (runCtx) => {
+          const env = runCtx.env as unknown as RinEnv | undefined;
+          const origin = env?.SITE_ORIGIN?.trim();
+          if (!env || !origin) return;
+          const { resolveMirrorBucket, resolveTaskQueue } = await import(
+            "@openrin/server/bindings"
+          );
+          const mirror = resolveMirrorBucket(env);
+          if (!mirror || !resolveTaskQueue(env)) return;
+          const { readMirrorStatusSnapshot } = await import("./mirror/storage.ts");
+          const snapshot = await readMirrorStatusSnapshot(mirror.bucket, {
+            prefix: mirror.bindingName,
+            bypassCache: true,
+          });
+          if (!snapshot.initialized || !snapshot.needsRebuild) return;
+          const { findActiveJobByDedupeKey } = await import("@openrin/server/task-manager");
+          const { hasRecentFailedMirrorFullJob } = await import("./mirror/task-job-sync.ts");
+          const db = runCtx.db as unknown as D1Database;
+          if (await findActiveJobByDedupeKey(db, "mirror:full")) return;
+          if (await hasRecentFailedMirrorFullJob(db)) return;
+          const { adminSync, enqueueMirrorFullDebounced } = await import(
+            "./server/mirror-dispatch.ts"
+          );
+          await enqueueMirrorFullDebounced(env, origin, "cron:mirror-self-heal", {
+            ...adminSync,
+            immediate: true,
+            supersedeActive: false,
+          });
+        }),
+      );
+    });
   },
 });
 
