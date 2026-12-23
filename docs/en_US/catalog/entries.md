@@ -24,7 +24,7 @@
    - Public visitors only see the hint and password form—protected HTML is never leaked in SSR output.
    - Submitting unlocks via `POST /api/v1/entries/:slug/unlock` (rate-limited to 10 attempts / 60s per IP and slug). Authors and admins auto-unlock when signed in.
 3. **Upgrade older rendered HTML**: After renderer updates, scan and batch-rerender outdated translations (`stale-renders/rerender`) under **Settings → Reading**.
-4. **Raw HTML mode (admin-only)**: By default all posts and pages run through strict HTML/CSS sanitization (allowing safe `<style>` blocks while stripping `<script>`, `on*`, and untrusted form tags). Site administrators can explicitly enable `allowRawHtml` per entry to render fully trusted HTML/CSS/JS verbatim (the editor preview runs inside an isolated `sandbox="allow-scripts allow-forms"` iframe without `allow-same-origin`, syndication feeds remain sanitized, non-admins cannot enable/edit/restore raw HTML entries, and importers always leave it off). For interactive diagrams, prefer fenced ```` ```html live ```` widgets.
+4. **Raw HTML mode (admin-only)**: By default all posts and pages run through strict HTML/CSS sanitization (allowing safe `<style>` blocks while stripping `<script>`, `on*`, and untrusted form tags). Site administrators can explicitly enable `allowRawHtml` per entry or batch-toggle it from the entries list multi-select bar under **More** (with a confirmation prompt when enabling and automatic background recompilation of all translations) to render fully trusted HTML/CSS/JS verbatim (the editor preview runs inside an isolated `sandbox="allow-scripts allow-forms"` iframe without `allow-same-origin`, syndication feeds remain sanitized, non-admins cannot enable/edit/restore raw HTML entries, and importers always leave it off). For interactive diagrams, prefer fenced ```` ```html live ```` widgets.
 5. **Notifications**: Publishing a draft emits `entry.published` (4 built-in locale templates).
 
 <details>
@@ -53,7 +53,7 @@
 | `PUT` | `/api/v1/admin/entries/:id` | Author or `entries:manage:any` | Full update (skips unchanged compilation; emits `entry:before-update` & `entry:write-batch`) |
 | `PATCH` | `/api/v1/admin/entries/:id` | Author or `entries:manage:any` | Quick-toggle `pinned` (updates `pinned_at`) or `listed` |
 | `DELETE` | `/api/v1/admin/entries/:id` | Author or `entries:manage:any` | Delete entry, emit `media:sync-references` & `entry:after-delete` |
-| `POST` | `/api/v1/admin/entries/batch` | `entries:manage:own` / `any` | Bulk `publish`, `unpublish`, `pin`, `unpin`, `delete` |
+| `POST` | `/api/v1/admin/entries/batch` | `entries:manage:own` / `any` | Bulk `publish`, `unpublish`, `pin`, `unpin`, `enableRawHtml`, `disableRawHtml`, `delete` (raw HTML actions are admin-only and recompile translations via Queue) |
 | `GET` / `POST` | `/api/v1/admin/entries/stale-renders`, `/rerender` | `entries:manage:own` / `any` | List and batch-rerender outdated translations (default 10, range 1..25) |
 | `POST` | `/api/v1/admin/entries/:id/ai-summary` | Author or `entries:manage:any` | Trigger AI summary (queued `ai-summary` or sync `ai-summary:generate`) |
 | `GET` / `POST` | `/api/v1/admin/entries/translate-batch*` | `entries:manage:own` / `any` | Batch AI translation (Queue or browser-stepped) status & cancel |

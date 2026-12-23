@@ -232,7 +232,15 @@ export interface UnlockEntryResponseDTO {
   aiSummary: string | null;
 }
 
-export const ENTRY_BATCH_ACTIONS = ["publish", "unpublish", "pin", "unpin", "delete"] as const;
+export const ENTRY_BATCH_ACTIONS = [
+  "publish",
+  "unpublish",
+  "pin",
+  "unpin",
+  "enableRawHtml",
+  "disableRawHtml",
+  "delete",
+] as const;
 export type EntryBatchAction = (typeof ENTRY_BATCH_ACTIONS)[number];
 
 export const BatchEntriesSchema = v.object({

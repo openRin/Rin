@@ -31,10 +31,21 @@ export const entriesAdmin = {
     batchTranslateScopeSelected: "選択した {{count}} 件の記事に不足している言語版を生成します。",
     batchPublish: "一括公開",
     batchUnpublish: "下書きに戻す",
+    batchPin: "一括固定",
+    batchUnpin: "固定解除",
+    batchEnableRawHtml: "生 HTML を有効化",
+    batchDisableRawHtml: "生 HTML を無効化",
+    batchMore: "その他",
     batchTranslateSelected: "選択を翻訳",
     batchDelete: "一括削除",
     batchPublished: "{{count}} 件の記事を公開しました",
     batchUnpublished: "{{count}} 件の記事を下書きに戻しました",
+    batchPinned: "{{count}} 件の記事を固定しました",
+    batchUnpinned: "{{count}} 件の記事の固定を解除しました",
+    batchRawHtmlEnabled:
+      "{{count}} 件の記事で生 HTML を有効化しました（バックグラウンドで再描画中）",
+    batchRawHtmlDisabled:
+      "{{count}} 件の記事で生 HTML を無効化しました（バックグラウンドで再サニタイズ中）",
     batchDeleted: "{{count}} 件の記事を削除しました",
     batchTranslateTargetLocales: "翻訳先の言語",
     batchTranslateOverwrite: "既存の翻訳を上書きする",
@@ -192,6 +203,9 @@ export const entriesAdmin = {
     batchDeleteEntriesTitle: "コンテンツを一括削除",
     batchDeleteEntriesDesc:
       "選択した {{count}} 件のコンテンツを完全に削除しますか？この操作は取り消せません。",
+    batchEnableRawHtmlTitle: "生 HTML モードを一括有効化",
+    batchEnableRawHtmlDesc:
+      "選択した {{count}} 件のコンテンツで生 HTML モードを有効にしますか？HTML サニタイズが無効になり、HTML・CSS・JavaScript がそのまま描画されます。完全に信頼できるコンテンツのみ有効にしてください。",
     removeLocaleTitle: "言語バージョンを削除",
     removeLocaleDesc: "現在編集中の「{{locale}}」バージョンを削除しますか？",
     removeCurrentLocale: "現在の言語を削除 ({{locale}})",
