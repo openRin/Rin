@@ -10,6 +10,7 @@ import type { RinEnv } from "@openrin/server";
 import { registerMcpToolList } from "@openrin/server/mcp-helpers";
 import { registerFriendsServerErrors } from "./i18n/server-errors.ts";
 import { FRIENDS_MIGRATIONS } from "./migrations.ts";
+import { FRIENDS_SETTING_PROVENANCE_RULES, FRIENDS_TABLE_PROVENANCE } from "./provenance.ts";
 import { FRIENDS_MCP_TOOLS } from "./server/mcp-tools.ts";
 import {
   registerFriendsMediaHooks,
@@ -100,7 +101,12 @@ export const friendsServerPlugin = defineServerPlugin({
     ctx.inject(["cache"], (cacheCtx) => {
       const cache = cacheCtx.require("cache");
       if (cache.registerTableProvenance) {
-        cacheCtx.onDispose(cache.registerTableProvenance({ table: "friends", structural: true }));
+        cacheCtx.onDispose(cache.registerTableProvenance(FRIENDS_TABLE_PROVENANCE));
+      }
+      if (cache.registerSettingProvenance) {
+        for (const rule of FRIENDS_SETTING_PROVENANCE_RULES) {
+          cacheCtx.onDispose(cache.registerSettingProvenance(rule));
+        }
       }
     });
 

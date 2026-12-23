@@ -7,10 +7,14 @@ import {
   type SsrMediaService,
   type SsrRegistryService,
 } from "@openrin/plugin-kernel/ssr";
-import { registerTableProvenance } from "@openrin/server/input-provenance";
+import {
+  registerSettingProvenance,
+  registerTableProvenance,
+} from "@openrin/server/input-provenance";
 import type { RinTheme, ThemeSiteViewModel } from "@openrin/theme-sdk";
 import { Column, Container, Text } from "@openrin/ui/ssr";
 import { registerFriendsPublicI18n } from "./i18n/public.ts";
+import { FRIENDS_SETTING_PROVENANCE_RULES, FRIENDS_TABLE_PROVENANCE } from "./provenance.ts";
 import { fetchFriendsPageFast } from "./server/fast-reader.ts";
 
 registerFriendsPublicI18n();
@@ -21,7 +25,10 @@ export const friendsSsrPlugin = defineSsrPlugin({
   apply(ctx) {
     const ssr = ctx.require("ssr") as SsrRegistryService;
     const ssrMedia = ctx.service("ssrMedia") as SsrMediaService | undefined;
-    ctx.onDispose(registerTableProvenance({ table: "friends", structural: true }));
+    ctx.onDispose(registerTableProvenance(FRIENDS_TABLE_PROVENANCE));
+    for (const rule of FRIENDS_SETTING_PROVENANCE_RULES) {
+      ctx.onDispose(registerSettingProvenance(rule));
+    }
     ctx.onDispose(
       ssr.addNavItem(
         (site) => {

@@ -50,6 +50,14 @@ export const analyticsInsightsServerPlugin = defineServerPlugin({
           }),
         );
       }
+      if (cache.registerSettingProvenance) {
+        cacheCtx.onDispose(
+          cache.registerSettingProvenance({
+            keyPrefix: "analytics.",
+            privateFallback: true,
+          }),
+        );
+      }
     });
 
     ctx.inject(["queue"], (qCtx) => {

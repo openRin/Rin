@@ -56,38 +56,34 @@ export function createEntryRoutes(
       const existing = await loadOwnedEntry(db, c.get("user")!, id);
       const nextPinned = input.pinned ?? Boolean(existing.pinned);
       const nextListed = input.listed ?? Boolean(existing.listed);
+      const pinnedChanged = input.pinned !== undefined && nextPinned !== Boolean(existing.pinned);
+      const listedChanged = input.listed !== undefined && nextListed !== Boolean(existing.listed);
+      if (!pinnedChanged && !listedChanged) {
+        return c.json({
+          ok: true,
+          id,
+          pinned: nextPinned,
+          listed: nextListed,
+        });
+      }
       const nowIso = new Date().toISOString();
-      const nextPinnedAt =
-        input.pinned !== undefined
-          ? computeNextPinnedAt(nextPinned, existing.pinned, existing.pinned_at, nowIso)
-          : undefined;
+      const nextPinnedAt = pinnedChanged
+        ? computeNextPinnedAt(nextPinned, existing.pinned, existing.pinned_at, nowIso)
+        : undefined;
       const isPublished = existing.status === "published";
+      const buildPatchFields = (includePinnedAt: boolean) => ({
+        ...(pinnedChanged ? { pinned: nextPinned ? 1 : 0 } : {}),
+        ...(includePinnedAt && nextPinnedAt !== undefined ? { pinned_at: nextPinnedAt } : {}),
+        ...(listedChanged ? { listed: nextListed ? 1 : 0 } : {}),
+        updated_at: nowIso,
+      });
       const patchStmts: D1PreparedStatement[] = [
-        prepUpdate(
-          db,
-          "entries",
-          {
-            pinned: nextPinned ? 1 : 0,
-            ...(nextPinnedAt !== undefined ? { pinned_at: nextPinnedAt } : {}),
-            listed: nextListed ? 1 : 0,
-            updated_at: nowIso,
-          },
-          { id },
-        ),
+        prepUpdate(db, "entries", buildPatchFields(true), { id }),
         ...(isPublished ? [prepareCacheEpochBumpStatement(db, nowIso)] : []),
       ];
       const results = await runWithPinnedAtFallback((includePinnedAt) => {
         if (!includePinnedAt) {
-          patchStmts[0] = prepUpdate(
-            db,
-            "entries",
-            {
-              pinned: nextPinned ? 1 : 0,
-              listed: nextListed ? 1 : 0,
-              updated_at: nowIso,
-            },
-            { id },
-          );
+          patchStmts[0] = prepUpdate(db, "entries", buildPatchFields(false), { id });
         }
         return db.batch(patchStmts);
       });
