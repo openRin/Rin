@@ -5,17 +5,17 @@ import { renderNode } from "@openrin/jsx";
 import {
   PROSE_EMBEDS_EXTRAS_KEY,
   type SsrLiveFragmentDefinition,
-  type SsrNavItemFactory,
+  type SsrNavItemProvider,
   type SsrPageDefinition,
-  type SsrSlotRenderer,
+  type SsrSlotProvider,
 } from "@openrin/plugin-kernel/ssr";
 import { BUNDLED_PLUGIN_MIGRATIONS } from "../../../../.rin/generated/plugin-migrations.ts";
 import { createSqliteD1Mock } from "../../../../tests/server/d1-mock.ts";
 import entriesSsrPlugin from "../ssr.tsx";
 
 interface CapturedSsr {
-  navItems: Array<{ factory: SsrNavItemFactory; order?: number }>;
-  slots: Array<{ name: string; renderer: SsrSlotRenderer }>;
+  navItems: Array<{ factory: SsrNavItemProvider; order?: number }>;
+  slots: Array<{ name: string; renderer: SsrSlotProvider }>;
   pages: Map<string, SsrPageDefinition>;
   liveFragments: Map<string, SsrLiveFragmentDefinition>;
   disposers: Array<() => void>;
@@ -29,7 +29,7 @@ function captureEntriesSsr(): CapturedSsr {
   const disposers: Array<() => void> = [];
 
   const mockSsr = {
-    addNavItem(factory: SsrNavItemFactory, opts?: { order?: number }) {
+    addNavItem(factory: SsrNavItemProvider, opts?: { order?: number }) {
       const item = { factory, order: opts?.order };
       navItems.push(item);
       return () => {
@@ -37,7 +37,7 @@ function captureEntriesSsr(): CapturedSsr {
         if (idx >= 0) navItems.splice(idx, 1);
       };
     },
-    addSlot(name: string, renderer: SsrSlotRenderer) {
+    addSlot(name: string, renderer: SsrSlotProvider) {
       const entry = { name, renderer };
       slots.push(entry);
       return () => {
@@ -134,11 +134,11 @@ describe("entriesSsrPlugin invariants (black-box)", () => {
     expect(cap.navItems[1]?.order).toBe(10);
 
     const homeNav = cap.navItems[0]!.factory(mockSite() as never);
-    expect(homeNav.path).toBe("/");
-    expect(homeNav.label).toBe("t:nav.home");
+    expect(homeNav?.path).toBe("/");
+    expect(homeNav?.label).toBe("t:nav.home");
     const archiveNav = cap.navItems[1]!.factory(mockSite() as never);
-    expect(archiveNav.path).toBe("/archive");
-    expect(archiveNav.label).toBe("t:nav.archive");
+    expect(archiveNav?.path).toBe("/archive");
+    expect(archiveNav?.label).toBe("t:nav.archive");
 
     expect(cap.slots).toHaveLength(1);
     expect(cap.slots[0]?.name).toBe("body:end");
