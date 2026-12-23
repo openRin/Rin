@@ -10,7 +10,6 @@ export const r2MirrorAdmin = {
     mirrorNoticeInitDesc: "首次构建完成前，经 R2 Mirror 托管的公开页面可能会暂时返回 404。",
     mirrorNoticeSyncNow: "立即同步",
     mirrorNoticeScheduledFullTitle: "已安排全站静态缓存刷新",
-    mirrorNoticeScheduledTailTitle: "已安排归档与订阅缓存刷新",
     mirrorNoticeScheduledDesc: "最近的修改会在静默窗口结束后自动同步，也可点击立即刷新马上生效。",
     mirrorNoticeRunNow: "立即刷新",
     mirrorNoticeStaleTitle: "静态页面缓存待刷新",

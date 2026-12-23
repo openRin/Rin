@@ -17,7 +17,12 @@ import {
 } from "../mirror/types.ts";
 import type { MirrorSyncTaskData } from "./mirror-queue.ts";
 
-// Historical D1 job titles: "adminSettings.mirrorTaskEntryTail", "adminSettings.mirrorTaskPlugin".
+/** Preserves i18n lookup for historical background_jobs rows in D1. */
+const _LEGACY_MIRROR_TASK_TITLE_KEYS = [
+  "adminSettings.mirrorTaskEntryTail",
+  "adminSettings.mirrorTaskPlugin",
+] as const;
+void _LEGACY_MIRROR_TASK_TITLE_KEYS;
 const mirrorJob = {
   type: "mirror:sync",
   pluginId: "r2-mirror",
