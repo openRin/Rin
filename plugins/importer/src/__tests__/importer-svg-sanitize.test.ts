@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { ImportResultDTO } from "@openrin/blog-core/contracts";
 import type { RinDatabase } from "@openrin/db";
 import type { ServerEnv } from "@openrin/server";
-import { uploadArchiveImages } from "../lib/importer-archive-import-media.ts";
+import { uploadArchiveImages } from "../lib/importer-archive.ts";
 
 function makeMockR2() {
   const puts: Array<{ key: string; bytes: Uint8Array; contentType: string }> = [];
