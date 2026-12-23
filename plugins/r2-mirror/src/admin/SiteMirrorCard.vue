@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useAdminI18n } from "@openrin/admin-runtime";
+import { formatIsoDateTime, useAdminI18n } from "@openrin/admin-runtime";
 import { AdminSectionCard } from "@openrin/admin-ui";
 import type { MirrorStatusDTO, MirrorSyncJobDTO } from "@openrin/blog-core/contracts";
 import { RinBadge, RinButton, RinCode, RinProgress, RinRow } from "@openrin/ui";
@@ -19,6 +19,16 @@ const emit = defineEmits<{
 const { t } = useAdminI18n();
 
 const activeJob = computed(() => props.job ?? props.status?.job ?? null);
+const lastSyncedIso = computed(
+  () =>
+    activeJob.value?.finishedAt || activeJob.value?.updatedAt || props.status?.dirtyUpdatedAt || "",
+);
+const lastSyncedText = computed(() =>
+  lastSyncedIso.value ? formatIsoDateTime(lastSyncedIso.value, { seconds: false }) : "",
+);
+const lastSyncedTitle = computed(() =>
+  lastSyncedIso.value ? formatIsoDateTime(lastSyncedIso.value, { seconds: true }) : "",
+);
 const total = computed(() => activeJob.value?.total ?? 0);
 const completed = computed(() => activeJob.value?.completed ?? 0);
 const percent = computed(() =>
@@ -42,6 +52,14 @@ const actionLabel = computed(() =>
           <RinBadge variant="dot" tone="success" class="rin-mirror-compact__badge">
             {{ t("adminSettings.mirrorSyncedPages", { count: props.status.pageCount }) }}
           </RinBadge>
+          <time
+            v-if="lastSyncedText && !props.syncing"
+            class="rin-mirror-time"
+            :datetime="lastSyncedIso"
+            :title="lastSyncedTitle"
+          >
+            {{ t("adminSettings.mirrorLastSynced", { time: lastSyncedText }) }}
+          </time>
         </div>
         <RinButton
           type="button"
@@ -90,8 +108,16 @@ const actionLabel = computed(() =>
         </RinButton>
       </template>
 
-      <RinRow v-if="props.status.siteOrigin" :gap="2" align="center">
-        <RinCode :code="props.status.siteOrigin" variant="chip" />
+      <RinRow v-if="props.status.siteOrigin || lastSyncedText" :gap="3" align="center" wrap>
+        <RinCode v-if="props.status.siteOrigin" :code="props.status.siteOrigin" variant="chip" />
+        <time
+          v-if="lastSyncedText && !props.syncing"
+          class="rin-mirror-time"
+          :datetime="lastSyncedIso"
+          :title="lastSyncedTitle"
+        >
+          {{ t("adminSettings.mirrorLastSynced", { time: lastSyncedText }) }}
+        </time>
       </RinRow>
 
       <RinProgress
@@ -152,5 +178,13 @@ const actionLabel = computed(() =>
 .rin-mirror-compact__badge,
 .rin-mirror-compact__btn {
   flex-shrink: 0;
+}
+
+.rin-mirror-time {
+  font-size: 0.75rem;
+  line-height: 1.35;
+  color: var(--rin-text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 </style>

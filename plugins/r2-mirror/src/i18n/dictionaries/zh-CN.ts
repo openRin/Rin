@@ -40,6 +40,7 @@ export const r2MirrorAdmin = {
     mirrorSectionDesc:
       "将公开页面预渲染为静态 HTML 存入 Cloudflare R2，实现静态站级访问速度。发布与编辑文章会立即刷新正文与首页并自动合并刷新归档页；主题或站点设置等全站级改动会自动在后台防抖全量刷新，也可随时点击立即刷新。",
     mirrorSyncedPages: "已缓存 {{count}} 个静态页面",
+    mirrorLastSynced: "更新于 {{time}}",
     mirrorRebuild: "重新全量生成",
     mirrorSyncing: "正在生成...",
     mirrorSynced: "静态页面缓存已更新：写入 {{written}} 个文件，耗时 {{durationMs}} ms。",

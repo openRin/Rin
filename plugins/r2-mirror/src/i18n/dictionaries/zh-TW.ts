@@ -41,6 +41,7 @@ export const r2MirrorAdmin = {
     mirrorSectionDesc:
       "將公開頁面預渲染為靜態 HTML 存入 Cloudflare R2，實現靜態站級存取速度。發布與編輯文章會立即重新整理正文與首頁並自動合併重新整理歸檔頁；主題或站點設定等全站級變動會自動在後台防抖全量重新整理，亦可隨時點擊立即重新整理。",
     mirrorSyncedPages: "已快取 {{count}} 個靜態頁面",
+    mirrorLastSynced: "更新於 {{time}}",
     mirrorRebuild: "重新全量產生",
     mirrorSyncing: "正在產生...",
     mirrorSynced: "靜態頁面快取已更新：寫入 {{written}} 個檔案，耗時 {{durationMs}} ms。",
