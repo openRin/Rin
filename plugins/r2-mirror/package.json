@@ -1,6 +1,6 @@
 {
   "name": "@openrin/plugin-r2-mirror",
-  "version": "1.2.4-dev",
+  "version": "1.2.8",
   "description": "Pre-render public pages to Cloudflare R2 for static-site speed and cache header settings",
   "license": "MIT",
   "repository": {
@@ -44,17 +44,17 @@
     }
   },
   "dependencies": {
-    "@openrin/admin-runtime": "1.2.2",
-    "@openrin/admin-ui": "1.2.2",
+    "@openrin/admin-runtime": "1.2.8",
+    "@openrin/admin-ui": "1.2.8",
     "@openrin/blog-core": "workspace:*",
-    "@openrin/contracts": "1.2.2",
-    "@openrin/core": "1.2.2",
-    "@openrin/i18n": "1.2.2",
-    "@openrin/markdown": "1.2.2",
-    "@openrin/plugin-kernel": "1.2.2",
-    "@openrin/server": "1.2.2",
-    "@openrin/ui": "1.2.2",
-    "@openrin/web-host": "1.2.2",
+    "@openrin/contracts": "1.2.8",
+    "@openrin/core": "1.2.8",
+    "@openrin/i18n": "1.2.8",
+    "@openrin/markdown": "1.2.8",
+    "@openrin/plugin-kernel": "1.2.8",
+    "@openrin/server": "1.2.8",
+    "@openrin/ui": "1.2.8",
+    "@openrin/web-host": "1.2.8",
     "lucide-vue-next": "^1.0.0"
   },
   "devDependencies": {
@@ -64,7 +64,7 @@
     "@vue/content-mapper": "4.0.0-alpha.12",
     "typescript": "7.1.1-rc",
     "vue": "^3.5.47",
-    "@openrin/cli": "1.2.2",
+    "@openrin/cli": "1.2.8",
     "@types/node": "latest"
   }
 }

@@ -3,7 +3,7 @@
   "id": "moments",
   "kind": "plugin",
   "name": "Moments",
-  "version": "1.2.4-dev",
+  "version": "1.2.8",
   "author": "Rin",
   "description": "Lightweight short-form status stream and microblog",
   "i18n": {
