@@ -19,6 +19,7 @@ import * as chunkedMod from "../mirror/sync-chunked.ts";
 import { MANIFEST_KEY, type MirrorManifest } from "../mirror/types.ts";
 import { handleMirrorAfterApiMutation } from "../server/mirror-hooks.ts";
 import { processMirrorSyncMessages } from "../server/mirror-queue.ts";
+import { createJobDb } from "./job-db.ts";
 
 const spies: Array<{ mockRestore: () => void }> = [];
 const tempDirs: string[] = [];
@@ -32,7 +33,7 @@ afterEach(() => {
   }
 });
 
-function createMirrorEnv(manifest?: MirrorManifest) {
+function createMirrorEnv(manifest?: MirrorManifest, modules = {}) {
   const bucketStore = new Map<string, string>();
   if (manifest) {
     bucketStore.set(MANIFEST_KEY, JSON.stringify(manifest));
@@ -45,7 +46,7 @@ function createMirrorEnv(manifest?: MirrorManifest) {
     },
     {
       key: "modules.states",
-      value_json: JSON.stringify({ moments: false, friends: false, categories: false }),
+      value_json: JSON.stringify({ moments: false, friends: false, categories: false, ...modules }),
     },
   ];
 
@@ -273,23 +274,26 @@ describe("plugin mirror planning and queue dedup", () => {
 
     const plan = await prepareMirrorPlan(env, { scope: "full" });
     expect(plan).not.toBeNull();
-    expect(collectSpy).toHaveBeenCalledTimes(1);
+    expect(collectSpy.mock.calls[1]?.[3]).toEqual({ pluginId: "friend-circle" });
     expect(collectSpy.mock.calls[0]?.[3]).toBeUndefined();
     expect(plan!.pathsToWrite).toContain("/circle");
     expect(plan!.pathsToWrite).toContain("/circle/page/2");
     expect(plan!.keysToDelete).toContain("circle/old/index.html");
     expect(plan!.pluginKeys).toEqual({
-      "friend-circle": ["circle/index.html"],
+      "friend-circle": ["circle/index.html", "circle/page/2/index.html"],
     });
   });
 
   test("prepareMirrorPlan retains live pluginKeys in full sync when collector shrinks or disables", async () => {
-    const collectSpy = spyOn(webHostMod, "collectPluginMirrorPaths")
-      .mockResolvedValueOnce(["/circle"])
-      .mockResolvedValueOnce([]);
+    const collectSpy = spyOn(webHostMod, "collectPluginMirrorPaths").mockImplementation(
+      async (_env, _db, site, options) =>
+        site.modules["friend-circle"] === false || options?.pluginId === "other-plugin"
+          ? []
+          : ["/circle"],
+    );
     spies.push(collectSpy);
 
-    const env = createMirrorEnv({
+    const manifest = {
       epoch: 1,
       keys: ["index.html", "circle/index.html", "circle/page/2/index.html", "other/index.html"],
       entryKeys: {},
@@ -297,17 +301,22 @@ describe("plugin mirror planning and queue dedup", () => {
         "friend-circle": ["circle/index.html", "circle/page/2/index.html"],
         "other-plugin": ["other/index.html"],
       },
-    });
+    };
 
-    const shrinkPlan = await prepareMirrorPlan(env, { scope: "full" });
+    const shrinkPlan = await prepareMirrorPlan(createMirrorEnv(manifest), { scope: "full" });
     expect(shrinkPlan).not.toBeNull();
     expect(shrinkPlan!.pathsToWrite).toContain("/circle");
     expect(shrinkPlan!.keysToDelete).toContain("circle/page/2/index.html");
+    expect(shrinkPlan!.keysToDelete).not.toContain("other/index.html");
     expect(shrinkPlan!.pluginKeys).toEqual({
+      "other-plugin": ["other/index.html"],
       "friend-circle": ["circle/index.html"],
     });
 
-    const disablePlan = await prepareMirrorPlan(env, { scope: "full" });
+    const disablePlan = await prepareMirrorPlan(
+      createMirrorEnv(manifest, { "friend-circle": false, "other-plugin": false }),
+      { scope: "full" },
+    );
     expect(disablePlan).not.toBeNull();
     expect(disablePlan!.pathsToWrite).not.toContain("/circle");
     expect(disablePlan!.keysToDelete).toEqual(
@@ -320,6 +329,7 @@ describe("plugin mirror planning and queue dedup", () => {
     const sent: unknown[] = [];
     const env = {
       ...createMirrorEnv(),
+      DB: createJobDb(),
       TASK_QUEUE: {
         send: async (msg: unknown) => {
           sent.push(msg);

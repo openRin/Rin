@@ -21,6 +21,7 @@ import {
   MIRROR_DIRTY_KEY,
 } from "../mirror/types.ts";
 import { createPublicMirrorRoutes } from "../server/routes.ts";
+import { createJobDb } from "./job-db.ts";
 
 function createMockMirrorEnv() {
   const stored = new Map<string, string>();
@@ -54,17 +55,7 @@ function createMockMirrorEnv() {
   } as unknown as Queue<unknown>;
 
   const env = {
-    DB: {
-      prepare: () => ({
-        bind() {
-          return this;
-        },
-        first: async () => null,
-        all: async () => ({ results: [] }),
-        run: async () => ({ success: true, meta: { changes: 0 } }),
-      }),
-      batch: async () => [],
-    } as unknown as D1Database,
+    DB: createJobDb(),
     SITE_BUCKET: bucket,
     TASK_QUEUE: queue,
     SITE_ORIGIN: "https://blog.example.com",

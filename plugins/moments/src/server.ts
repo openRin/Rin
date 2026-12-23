@@ -1,3 +1,4 @@
+import { MOMENT_RULE } from "./provenance.ts";
 import "@openrin/blog-core/events";
 import { registerBlogPermissions } from "@openrin/blog-core/rbac";
 import { prepareCacheEpochBumpStatement } from "@openrin/core";
@@ -120,7 +121,7 @@ export const momentsServerPlugin = defineServerPlugin({
     ctx.inject(["cache"], (cacheCtx) => {
       const cache = cacheCtx.require("cache");
       if (cache.registerTableProvenance) {
-        cacheCtx.onDispose(cache.registerTableProvenance({ table: "moments", structural: true }));
+        cacheCtx.onDispose(cache.registerTableProvenance(MOMENT_RULE));
       }
     });
   },

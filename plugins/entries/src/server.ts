@@ -23,6 +23,7 @@ import {
   registerEntriesMediaHooks,
   registerEntriesMediaRewriteHooks,
 } from "./server/media-hooks.ts";
+import { refineModuleWrites } from "./server/module-provenance.ts";
 import { ENTRY_NOTIFICATION_EVENTS } from "./server/notification-events.ts";
 import {
   collectEntriesCacheNotices,
@@ -92,6 +93,7 @@ export const entriesServerPlugin = defineServerPlugin({
   inject: { required: ["router"], optional: ["queue", "mcp", "markdown", "notifier", "cache"] },
   apply(ctx) {
     const router = ctx.require("router");
+    ctx.onDispose(router.use("/v1/admin/modules", refineModuleWrites));
     let markdownService: MarkdownService | null = null;
     ctx.inject(["markdown"], (mdCtx) => {
       markdownService = mdCtx.require("markdown");

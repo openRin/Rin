@@ -13,6 +13,7 @@ import { defineSsrPlugin } from "@openrin/plugin-kernel/ssr";
 import { getActiveReadTraceDeps, registerTableProvenance } from "@openrin/server/input-provenance";
 import type { RinTheme, ThemeSiteViewModel } from "@openrin/theme-sdk";
 import { registerTagsPublicI18n } from "./i18n/public.ts";
+import { TAG_RULES } from "./provenance.ts";
 import { tagsEntriesContributor, tagsEntryContributor } from "./server/contributors.ts";
 import { renderTagDetailFallback, renderTagsIndexFallback } from "./ssr/fallbacks.tsx";
 
@@ -47,8 +48,7 @@ export default defineSsrPlugin({
   apply(ctx) {
     const ssr = ctx.require("ssr");
     const ssrMedia = ctx.service("ssrMedia");
-    ctx.onDispose(registerTableProvenance({ table: "tags", structural: true }));
-    ctx.onDispose(registerTableProvenance({ table: "entry_tags", structural: true }));
+    for (const rule of TAG_RULES) ctx.onDispose(registerTableProvenance(rule));
     ctx.onDispose(
       ssr.addNavItem(
         (site) => {
@@ -112,6 +112,8 @@ export default defineSsrPlugin({
 
     ctx.onDispose(
       ssr.extendPageBatch("entry", ({ db, params }) => {
+        const deps = getActiveReadTraceDeps(db);
+        const coarse = ["tags:list", "entry_tags:list"].filter((tag) => !deps?.has(tag));
         const subQuery = params.subQuery as string | undefined;
         const bindArgs = params.bindArgs as (string | number)[] | undefined;
         if (!subQuery || !bindArgs) return null;
@@ -124,6 +126,13 @@ export default defineSsrPlugin({
         return {
           statements: stmts as never[],
           parse(results, state) {
+            if (deps) {
+              for (const tag of coarse) deps.delete(tag);
+              for (const row of results[0]?.results ?? []) {
+                const id = (row as { tag_id: number }).tag_id;
+                if (id) deps.add(`tag:${id}`);
+              }
+            }
             tagsEntryContributor.parseResults?.(results as never[], 0, state as never);
           },
         };
@@ -218,6 +227,7 @@ export default defineSsrPlugin({
             ? matchCtx.getBatchContributors("entries")
             : fallbackContributors;
           const readDeps = getActiveReadTraceDeps(matchCtx.db);
+          const coarse = ["tags:list", "entry_tags:list"].filter((tag) => !readDeps?.has(tag));
           const hadEntriesList = readDeps?.has("entries:list") ?? false;
           const batch = await fetchPublishedEntriesBatchFast(matchCtx.db as unknown as D1Database, {
             type: "post",
@@ -235,8 +245,11 @@ export default defineSsrPlugin({
             batch.site.i18n.defaultLocale) as SupportedLocale;
           const { items: entries, total } = batch.mapEntries(effectiveLocale);
           if (readDeps) {
+            readDeps.add(`tag:${batch.tag.id}`);
+            for (const tag of coarse) readDeps.delete(tag);
             for (const entry of entries) {
               readDeps.add(`entry:${entry.id}`);
+              for (const tag of entry.tags) readDeps.add(`tag:${tag.id}`);
             }
             if (!hadEntriesList && total <= pageSize) {
               readDeps.delete("entries:list");

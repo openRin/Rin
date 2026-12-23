@@ -12,6 +12,7 @@ import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
 import { AppError, validateJson } from "@openrin/server/errors";
 import { requireTaskQueue } from "@openrin/server/task-queue";
+import { captureEntryWrites } from "../provenance.ts";
 import {
   DEFAULT_FEATURES_JSON,
   emitAfterPublish,
@@ -187,6 +188,7 @@ export function registerEntryCreateRoute(
       writeStmts.push(prepareCacheEpochBumpStatement(db, nowIso));
     }
 
+    const finishWrites = captureEntryWrites(c.get("writeProvenance"));
     const batchResults = await runWithPinnedAtFallback(
       (includePinnedAt) => {
         if (!includePinnedAt) writeStmts[0] = buildEntryInsert(false);
@@ -236,6 +238,7 @@ export function registerEntryCreateRoute(
       createdId,
       input.translations.map((tr) => tr.contentMd),
     );
+    finishWrites([createdId], isPublished ? [createdId] : []);
     if (compileTasks.length > 0) {
       await enqueueEntryCompileBatch(c.env, c.get("rawDb"), compileTasks, {
         entryId: createdId,

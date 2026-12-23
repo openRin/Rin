@@ -9,6 +9,7 @@ import { createPublicCacheHeaders, isMissingTableError } from "@openrin/core";
 import { buildLocalizedPath, normalizeLocaleTag } from "@openrin/i18n/routing";
 import { sanitizeRenderedHtml } from "@openrin/markdown/edge";
 import type { ServerEnv } from "@openrin/server";
+import { getActiveReadTraceDeps } from "@openrin/server/input-provenance";
 import { escapeXml, stripInvalidXmlChars } from "@openrin/server/utils";
 import { buildContentEtag, matchesIfNoneMatch } from "./http-etag.ts";
 
@@ -29,6 +30,7 @@ function stripCdataEnd(value: string): string {
 
 async function loadFeedData(
   d1: D1Database,
+  deps: Set<string> | undefined,
   localeParam?: string,
   host?: {
     kernel: {
@@ -67,6 +69,8 @@ async function loadFeedData(
     }
     throw err;
   }
+  deps?.add("site:siteName");
+  deps?.add("site:siteDescription");
   const site = batch.site;
   if (batch.missingTables || site.modules.entries === false) {
     return { site, locale: null, items: [] };
@@ -80,6 +84,7 @@ async function loadFeedData(
     return { site, locale: null, items: [] };
   }
   const rawEntries = batch.mapEntries(locale).items.slice(0, 30);
+  for (const item of rawEntries) if (!item.isProtected) deps?.add(`entry:${item.id}`);
   const rawHtmlIds = new Set<number>();
   if (rawEntries.length > 0) {
     const idList = rawEntries.map((item) => item.id);
@@ -141,6 +146,7 @@ async function serveFeed(
   const origin = new URL(c.req.url).origin;
   const { site, locale, items } = await loadFeedData(
     c.get("rawDb"),
+    getActiveReadTraceDeps(c.env?.DB) ?? getActiveReadTraceDeps(c.get("rawDb")),
     localeParam,
     c.get("pluginHost"),
   );

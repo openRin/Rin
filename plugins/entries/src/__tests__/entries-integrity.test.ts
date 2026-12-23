@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import type { RinDatabase } from "@openrin/db";
 import { RENDER_VERSION } from "@openrin/markdown/edge";
 import { createApiApp, type RinEnv } from "@openrin/server";
+import { consumeWriteProvenance, wrapD1ForReadTrace } from "@openrin/server/input-provenance";
 import { createPublicMetaApp } from "@openrin/server/meta";
 import { createSqliteD1Mock } from "../../../../tests/server/d1-mock.ts";
 import { TEST_BUILTIN_PLUGINS } from "../../../../tests/server/test-plugins.ts";
@@ -573,6 +574,17 @@ describe("entries data integrity and incremental skip regressions", () => {
     expect(spy.queries.length).toBe(0);
     expect(spy.getBatchCount()).toBe(0);
 
+    for (const path of ["/rss.xml", "/atom.xml", "/feed.json"]) {
+      const deps = new Set<string>();
+      const res = await meta.fetch(new Request(`https://rin.example${path}`), {
+        ...env,
+        DB: wrapD1ForReadTrace(env.DB, deps),
+      });
+      expect(res.status).toBe(200);
+      expect(deps.has("site:siteName")).toBe(true);
+      expect(deps.has("site:siteDescription")).toBe(true);
+    }
+
     // Valid feed -> ETag & 304
     const rssRes = await meta.fetch(new Request("https://rin.example/rss.xml"), env);
     expect(rssRes.status).toBe(200);
@@ -794,4 +806,24 @@ describe("entries data integrity and incremental skip regressions", () => {
     expect(entryUpdateSql).not.toContain("type =");
     expect(entryUpdateSql).not.toContain("listed =");
   });
+});
+
+test("mixed bulk mutations expose only public entry IDs to the mirror", async () => {
+  const { sqlite, req, authHeaders, now } = await setupIntegrityEnv();
+  sqlite
+    .prepare(`INSERT INTO entries (id,slug,type,status,author_id,created_at,updated_at) VALUES
+    (11,'visible','post','published',1,?,?),(12,'hidden','post','draft',1,?,?)`)
+    .run(now, now, now, now);
+  for (const action of ["pin", "delete"]) {
+    const response = await req("/v1/admin/entries/batch", {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ ids: [11, 12], action }),
+    });
+    expect(response.status).toBe(200);
+    const trace = consumeWriteProvenance(response);
+    expect(trace?.mutatedTags).toContain("entry:11");
+    expect(trace?.mutatedTags).not.toContain("entry:12");
+    expect(trace?.structuralTables.includes("entries")).toBe(action === "delete");
+  }
 });

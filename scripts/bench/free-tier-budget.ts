@@ -1,4 +1,5 @@
 import { Database } from "bun:sqlite";
+import { SETTING_KEYS } from "@openrin/core";
 import { BUNDLED_MIGRATIONS } from "@openrin/db/migrations";
 import { sha256Hex } from "@openrin/server/crypto";
 import {
@@ -288,6 +289,7 @@ function createBillingD1Instrumentor(sqlite: Database, multipliers: Record<strin
 }
 
 interface StoredObject {
+  customMetadata?: Record<string, string>;
   bytes: Uint8Array;
   httpMetadata?: R2HTTPMetadata;
   etag: string;
@@ -319,7 +321,7 @@ function createInstrumentedR2(baselineExtraBytes = 0) {
     httpEtag: `"${entry.etag}"`,
     uploaded: entry.uploaded,
     httpMetadata: entry.httpMetadata ?? {},
-    customMetadata: {},
+    customMetadata: entry.customMetadata ?? {},
     checksums: { toJSON: () => ({}) },
     storageClass: "Standard",
     writeHttpMetadata(headers: Headers) {
@@ -384,6 +386,7 @@ function createInstrumentedR2(baselineExtraBytes = 0) {
       }
       seq += 1;
       const entry: StoredObject = {
+        customMetadata: options?.customMetadata,
         bytes,
         httpMetadata:
           options?.httpMetadata && !(options.httpMetadata instanceof Headers)
@@ -422,6 +425,8 @@ function createInstrumentedR2(baselineExtraBytes = 0) {
 
   return {
     bucket: bucket as unknown as R2Bucket,
+    // Out-of-band assertions must not charge the simulated Worker for test reads.
+    text: (key: string) => new TextDecoder().decode(objects.get(key)?.bytes),
     reset() {
       classAOps = 0;
       classBOps = 0;
@@ -593,8 +598,12 @@ async function seedRealisticBlog(profile: FreeTierWorkloadProfile) {
   );
 
   sqlite.run(
-    "INSERT OR REPLACE INTO site_settings (key, value_json, updated_at) VALUES ('site.i18n', ?, ?)",
+    `INSERT OR REPLACE INTO site_settings (key, value_json, is_public, updated_at)
+      VALUES (?, 'true', 1, ?), (?, ?, 1, ?)`,
     [
+      SETTING_KEYS.SITE_INITIALIZED,
+      now,
+      SETTING_KEYS.I18N_CONFIG,
       JSON.stringify({
         defaultLocale: "zh-CN",
         enabledLocales: ["zh-CN", "en"],
@@ -958,6 +967,13 @@ export async function measureFreeTierBudget(
     }),
   );
 
+  function assertFreshFeeds(expected: string) {
+    for (const key of ["rss.xml", "atom.xml", "feed.json"]) {
+      if (!r2.text(key).includes(expected))
+        throw new Error(`Stale ${key} after queue drain: missing ${expected}`);
+    }
+  }
+
   // 6. Burst of 3 rapid entry body edits (2 bursts/day) through real provenance + onAfterApiMutation + queue coalescing
   scenarios.push(
     await runScenario(
@@ -996,6 +1012,7 @@ export async function measureFreeTierBudget(
           });
         }
         await drainQueue();
+        assertFreshFeeds(`Updated ${i}-2`);
       },
       0,
     ),
@@ -1029,6 +1046,8 @@ export async function measureFreeTierBudget(
           }),
         });
         await drainQueue();
+        if (!r2.text(`post/${slug}/index.html`).includes("Full Worker publish flow."))
+          throw new Error(`Missing published body for ${slug} after queue drain`);
       },
       0,
     ),
@@ -1197,6 +1216,15 @@ export async function measureFreeTierBudget(
     makeEntry("r2_class_b_ops", totalR2ClassB, "ops", "10M/mo ÷ 30"),
     makeEntry("queue_ops", totalQueueOps, "ops"),
   ];
+
+  // Verify a settings-only invalidation outside the measured workload.
+  await workerFetchOk("/api/v1/admin/settings", {
+    method: "PATCH",
+    headers: authHeaders,
+    body: JSON.stringify({ siteName: "Renamed Budget Blog" }),
+  });
+  await drainQueue();
+  assertFreshFeeds("Renamed Budget Blog");
 
   sqlite.close();
 

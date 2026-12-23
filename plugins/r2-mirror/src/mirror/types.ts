@@ -1,6 +1,7 @@
-import type { R2CacheConfig } from "@openrin/contracts";
+import type { PublicSiteConfig, R2CacheConfig } from "@openrin/contracts";
 import type { RinEnv } from "@openrin/server";
 import type { PageInputDepsEntry } from "@openrin/server/input-provenance";
+import type { BackgroundTaskJobEnvelope } from "@openrin/server/task-queue";
 
 export const MANIFEST_KEY = "_rin_mirror_manifest.json";
 export const SUMMARY_KEY = "_rin_mirror_summary.json";
@@ -59,6 +60,7 @@ export interface MirrorMutationHint {
   tier?: "hot" | "tail" | "full";
   paths?: string[];
   structuralTables?: string[];
+  targets?: string[];
 }
 
 export interface MirrorManifest {
@@ -86,11 +88,15 @@ export interface PublishedEntryRow {
   slug: string;
   type: "post" | "page";
   listed: number;
+  locales?: string | null;
+  category_id?: number | null;
   published_at?: string | null;
   updated_at?: string | null;
 }
 
 export interface MirrorJobPlan {
+  resetDeps?: boolean;
+  absorbedJobs?: BackgroundTaskJobEnvelope[];
   jobId: string;
   scope: string;
   startedAt: string;
@@ -124,6 +130,7 @@ export interface MirrorChunkReceipt {
 }
 
 export interface MirrorRenderBatchPayload {
+  preloadedSite?: PublicSiteConfig;
   jobId: string;
   origin: string;
   chunkIndex?: number;

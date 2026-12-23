@@ -1,9 +1,11 @@
 import type { Kernel } from "@openrin/plugin-kernel";
 import type { RinEnv } from "@openrin/server";
-import { resolveMirrorBucket } from "@openrin/server/bindings";
+import { resolveMirrorBucket, resolveTaskQueue } from "@openrin/server/bindings";
 import { isD1QuotaError } from "@openrin/server/errors";
-import { isPublicFallbackTag, PAGE_INPUT_DEPS_R2_KEY } from "@openrin/server/input-provenance";
+import { isPublicFallbackTag } from "@openrin/server/input-provenance";
 import type { WorkerAfterApiMutationContext, WorkerLifecycleHooks } from "@openrin/web-host";
+import { readDepsState } from "../mirror/storage.ts";
+import { finishMirrorTaskIfLive } from "../mirror/task-job-sync.ts";
 import {
   createInitialMirrorJob,
   dispatchMirrorSyncChunked,
@@ -12,10 +14,13 @@ import {
 } from "./mirror.ts";
 import {
   adminSync,
+  canReconcile,
   dispatchAffectedPathsSync,
   dispatchQueueProvenance,
   enqueueMirrorFullDebounced,
   fullSync,
+  hasMirrorPublisher,
+  mutationTargets,
   withFullMirrorJob,
 } from "./mirror-dispatch.ts";
 import { type MirrorSyncTaskData, processMirrorSyncMessages } from "./mirror-queue.ts";
@@ -44,6 +49,18 @@ export const runMirrorFullSync: MirrorSyncHandler = async (origin, env, options)
       taskGeneration: task?.generation,
     });
     const { written, queued, total, deleted = 0, purged = 0, durationMs } = result;
+    if (result.busy && task) {
+      const queue = resolveTaskQueue(env);
+      if (!queue) throw new Error("TASK_QUEUE required to defer mirror publication");
+      await queue.binding.send(
+        {
+          type: "mirror:sync",
+          data: { origin, ...adminSync, ...fullSync },
+          _job: { id: task.id, generation: task.generation, managed: true },
+        },
+        { delaySeconds: 5 },
+      );
+    }
     if (queued) {
       return { ...empty, written, accepted: true, background: true, job: { ...job, total } };
     }
@@ -62,12 +79,37 @@ export function registerMirrorKernelService(kernel: Kernel): void {
   kernel.provide("mirrorSync", runMirrorFullSync);
 }
 
+export async function preservePublishingMutation(env: RinEnv, request: Request, tags: string[]) {
+  const bucket = resolveMirrorBucket(env)?.bucket;
+  if (!env.DB || !bucket) return;
+  const [publishing, index] = await Promise.all([
+    hasMirrorPublisher(env.DB),
+    readDepsState(bucket),
+  ]);
+  const url = new URL(request.url);
+  const origin = env.SITE_ORIGIN?.trim() || url.origin;
+  if (index === "malformed") {
+    await enqueueMirrorFullDebounced(env, origin, "malformed dependency index", {
+      d1Bookmark: "first-primary",
+    });
+    return;
+  }
+  if (!publishing) return;
+  await dispatchAffectedPathsSync(env, origin, [], {
+    method: request.method,
+    pathname: url.pathname,
+    d1Bookmark: "first-primary",
+    targets: tags.filter(isPublicFallbackTag),
+  });
+}
+
 async function dispatchMutation(ctx: WorkerAfterApiMutationContext, bucket: R2Bucket) {
   const { env, pathname, method, origin, affectedPaths, overflow, structuralTables } = ctx;
   const { headers } = ctx.response;
   const d1Bookmark = headers.get("X-D1-Bookmark")?.trim();
   const options = { pathname, method, d1Bookmark };
-  const full = overflow || structuralTables.length > 0;
+  const global = overflow || ctx.mutatedTags.includes("site:pageSize");
+  const full = global || structuralTables.length > 0;
   if (!full && headers.get("X-Rin-Task-Defer-Mirror") === "1") return false;
   if (pathname === "/api/v1/setup") {
     return enqueueMirrorFullDebounced(env, origin, "setup:initialized", {
@@ -75,13 +117,26 @@ async function dispatchMutation(ctx: WorkerAfterApiMutationContext, bucket: R2Bu
       immediate: true,
     });
   }
+  if (!global && structuralTables.length && (await canReconcile(env, structuralTables))) {
+    return dispatchAffectedPathsSync(env, origin, affectedPaths, {
+      ...options,
+      structuralTables: [...structuralTables],
+      targets: mutationTargets(ctx.mutatedTags),
+    });
+  }
   if (full) {
-    const reason = overflow ? `${method} ${pathname} (overflow)` : structuralTables.join(",");
+    const reason = overflow
+      ? `${method} ${pathname} (overflow)`
+      : structuralTables.join(",") || "site:pageSize";
     return enqueueMirrorFullDebounced(env, origin, reason, options);
   }
-  if (affectedPaths.length) return dispatchAffectedPathsSync(env, origin, affectedPaths, options);
+  if (affectedPaths.length)
+    return dispatchAffectedPathsSync(env, origin, affectedPaths, {
+      ...options,
+      targets: mutationTargets(ctx.mutatedTags),
+    });
   if (!ctx.mutatedTags.some(isPublicFallbackTag)) return false;
-  if ((await bucket.head(PAGE_INPUT_DEPS_R2_KEY)) !== null) return false;
+  if ((await readDepsState(bucket)) === "valid") return false;
   return enqueueMirrorFullDebounced(env, origin, `${method} ${pathname} (unindexed)`, options);
 }
 
@@ -145,7 +200,13 @@ export async function handleMirrorQueueBatch(
       msg.ack();
     } catch (err) {
       console.error(`[queue] ${type} failed:`, err);
-      if (isD1QuotaError(err)) msg.ack();
+      const quota = isD1QuotaError(err);
+      if (data?.taskJobId && (quota || msg.attempts >= 3)) {
+        await finishMirrorTaskIfLive(env.DB, data.taskJobId, data.taskGeneration, "failed", {
+          error: String(err),
+        }).catch((failure) => console.error("[queue] Failed to close mirror publisher:", failure));
+      }
+      if (quota) msg.ack();
       else msg.retry();
     }
   }

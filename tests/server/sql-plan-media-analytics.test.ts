@@ -17,7 +17,10 @@ import { queryAnalyticsTimeseries } from "../../plugins/analytics-insights/src/s
 import { registerEntriesMediaHooks } from "../../plugins/entries/src/server/media-hooks.ts";
 import { runMediaRefsBackfillChunk } from "../../plugins/media/src/lib/media-usage-backfill.ts";
 import { MEDIA_MIGRATIONS } from "../../plugins/media/src/migrations.ts";
-import { fetchMediaMetadataForUrls } from "../../plugins/media/src/server/fast-reader.ts";
+import {
+  fetchMediaMetadataForUrls,
+  mediaMetadataSql,
+} from "../../plugins/media/src/server/fast-reader.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
 
 const ROOT_MIGRATIONS = [
@@ -90,16 +93,13 @@ describe("media, analytics, analytics-insights, and r2-mirror SQL plans", () => 
     expect(names.has("users_avatar_url_idx")).toBe(true);
   });
 
-  test("v_media_url_metadata uses covering index and has no temp B-tree", () => {
+  test("media metadata LEFT JOIN uses covering index and has no temp B-tree", () => {
     const sqlite = setupFullSchema();
-    const details = explainDetails(
-      sqlite,
-      "SELECT asset_url, blurhash, asset_width, asset_height, variant_id, asset_id, preset, variant_width, variant_height, variant_key, variant_url, variant_mime_type, variant_size_bytes, variant_created_at FROM v_media_url_metadata WHERE asset_url IN (?, ?)",
-      ["/blob/a.jpg", "/blob/b.jpg"],
-    );
+    const details = explainDetails(sqlite, mediaMetadataSql(2), ["/blob/a.jpg", "/blob/b.jpg"]);
     const joined = details.join("\n");
     expect(joined).toContain("COVERING INDEX media_assets_url_meta_idx");
     expect(joined).toContain("media_variants_asset_preset_unique");
+    expect(joined).toContain("LEFT-JOIN");
     expect(joined).not.toContain("TEMP B-TREE");
   });
 
@@ -190,7 +190,7 @@ describe("media, analytics, analytics-insights, and r2-mirror SQL plans", () => 
     expect(tagPlan).toContain("entry_tags_tag_idx");
   });
 
-  test("fetchMediaMetadataForUrls reads unified view and sorts variants by width", async () => {
+  test("fetchMediaMetadataForUrls uses the direct join and sorts variants by width", async () => {
     const sqlite = setupFullSchema();
     sqlite
       .prepare(
@@ -211,7 +211,7 @@ describe("media, analytics, analytics-insights, and r2-mirror SQL plans", () => 
     expect(variants.map((v) => v.width)).toEqual([480, 1200]);
     expect(blurhashByUrl.get("/blob/uploads/a.png")?.blurhash).toBe("LEHV6nWB2yk8pyo0adR*.7kCMdnj");
 
-    // Dropping the view triggers the legacy fallback path cleanly
+    // Hydration is independent of the legacy view.
     sqlite.exec("DROP VIEW v_media_url_metadata");
     const fallback = await fetchMediaMetadataForUrls(d1, ["/blob/uploads/a.png"]);
     expect(fallback.variantsByUrl.get("/blob/uploads/a.png")?.map((v) => v.width)).toEqual([
@@ -220,6 +220,25 @@ describe("media, analytics, analytics-insights, and r2-mirror SQL plans", () => 
     expect(fallback.blurhashByUrl.get("/blob/uploads/a.png")?.blurhash).toBe(
       "LEHV6nWB2yk8pyo0adR*.7kCMdnj",
     );
+  });
+
+  test("media hydration tolerates missing blurhash and a missing variants table", async () => {
+    const sqlite = new Database(":memory:");
+    sqlite.exec(MEDIA_MIGRATIONS[0]!.sql);
+    sqlite.exec(`INSERT INTO media_assets (id, key, url, mime_type, size_bytes, width, height, storage_backend, created_at)
+      VALUES (7, 'original', '/blob/a.png', 'image/png', 100, 640, 480, 'r2', '2026-01-01');
+      INSERT INTO media_variants (asset_id, preset, width, height, key, url, mime_type, size_bytes, created_at)
+      VALUES (7, 'sm', 320, 240, 'small', '/blob/b.webp', 'image/webp', 50, '2026-01-01');`);
+    const d1 = createSqliteD1Mock(sqlite);
+    const urls = ["/blob/a.png"];
+    expect(
+      (await fetchMediaMetadataForUrls(d1, urls)).variantsByUrl.get(urls[0]!)?.[0]?.assetId,
+    ).toBe(7);
+    sqlite.exec("DROP TABLE media_variants");
+    const legacy = await fetchMediaMetadataForUrls(d1, urls);
+    expect(legacy.variantsByUrl.size).toBe(0);
+    expect(legacy.blurhashByUrl.get(urls[0]!)?.width).toBe(640);
+    sqlite.close();
   });
 
   test("compactor persists tierCounts and queryAnalyticsTimeseries skips GROUP BY tier", async () => {

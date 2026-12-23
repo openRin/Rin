@@ -13,14 +13,17 @@ With a custom domain connected, Static Page Cache pre-renders your public pages 
 > [!NOTE]
 > Frontend assets and Admin static files are served directly by Cloudflare's free Workers Static Assets without duplicating files into R2. Visiting a brand-new site before initial cache generation redirects to `/admin/setup`.
 
-## Tiered Instant Refresh & Debounced Coalescing
+## Automatic cache updates
+
+The public site serves the cached version until the background queue publishes the changes.
 
 | Event | Strategy | Notes |
 | :--- | :--- | :--- |
-| Publish, edit, or delete a post | Instant hot-path + debounced tail | Target article pages and home refresh & edge-purge immediately (~1–2s live); archive, tag, and feed pages coalesce over a 20s quiet window |
-| New comment, moment, friend link, or plugin sync | Incremental / debounced auto-sync | Background queue updates affected pages and plugin static routes automatically |
+| Publish, edit, move, or delete a post | Incremental refresh | Rin updates affected pages, including old and new archives, and removes obsolete URLs and pagination. Body edits wait for Markdown compilation. |
+| Public comment, moment, friend link, or media variant | Incremental refresh | Only pages using the changed data need updating. |
+| Draft, pending-only moderation, notification channel, or backend-only module | No page refresh | Public content stays unchanged. |
 | Redeploy with changed asset hashes | Automatic background refresh | Skipped when hashes are unchanged; bootstraps automatically if an initialized site has no cached pages yet |
-| Theme switch, site settings, module toggle, cache policy, bulk import | Automatic debounced full refresh (20s) | Rapid edits coalesce into a single home-first rebuild; click **Refresh Now** in the bottom-right task overlay to skip the wait window |
+| Theme switch, public module toggle, or global layout change | Full refresh after 20 seconds | Rapid changes share one rebuild. Choose **Refresh Now** in the task overlay to skip the delay. |
 
 > [!TIP]
 > All background tasks (Markdown compilation, static cache refreshes, stale-render updates, AI batch translation, media compression, and plugin feed syncs) appear in the unified bottom-right task overlay and the **Tasks (`/admin/tasks`)** page with live progress, Run Now, cancel, and retry controls.

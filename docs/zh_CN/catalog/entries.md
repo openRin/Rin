@@ -92,7 +92,7 @@
 | :--- | :--- | :--- |
 | `entries:filter` | `serial` | 为后台列表追加 SQL `WHERE` 条件 |
 | `entry:before-update` | `serial` | 更新前触发（携带 `previousTranslations` / `nextTranslations` 与 `statements`，供 `revisions` 留存快照） |
-| `entry:write-batch` | `serial` | 在创建/更新的同一 `db.batch()` 中追加关联写入（携带 `body` 与可选 `pluginMeta`） |
+| `entry:write-batch` | `serial` | 在同一 `db.batch()` 中追加关联写入。除 `body` 和可选的 `pluginMeta` 外，更新时还会传入已知的原分类 ID（`previousCategoryId`）。 |
 | `entry:hydrate-batch-plan` | `serial` | 在后台查询的同一 `db.batch()` 中批量回填扩展字段（可写入 `pluginMeta`） |
 | `public:entries-contributors` / `public:entry-contributors` | `waterfall` | 向公开列表/详情追加 `FastBatchContributor` |
 | `entry:after-create` / `entry:after-update` / `entry:after-delete` | `parallel` | 单篇变更后的异步副作用钩子 |

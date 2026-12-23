@@ -1,3 +1,4 @@
+import { MEDIA_RULES } from "./provenance.ts";
 import "@openrin/blog-core/events";
 import { chunkArray } from "@openrin/db";
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
@@ -43,6 +44,7 @@ export const mediaServerPlugin = defineServerPlugin({
     ctx.inject(["cache"], (cacheCtx) => {
       const cache = cacheCtx.require("cache");
       if (cache.registerTableProvenance) {
+        for (const rule of MEDIA_RULES) cacheCtx.onDispose(cache.registerTableProvenance(rule));
         cacheCtx.onDispose(
           cache.registerTableProvenance({
             table: "media_references",

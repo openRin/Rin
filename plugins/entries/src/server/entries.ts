@@ -9,6 +9,7 @@ import type { ServerEnv } from "@openrin/server";
 import { requireAuth } from "@openrin/server/auth";
 import { AppError, validateJson } from "@openrin/server/errors";
 import { parseIdParam } from "@openrin/server/utils";
+import { captureEntryWrites } from "../provenance.ts";
 import { registerEntryCreateRoute } from "./entries-create.ts";
 import { registerEntryEmbedPreviewRoute } from "./entries-embed-preview.ts";
 import { registerEntryListRoutes } from "./entries-list.ts";
@@ -81,12 +82,14 @@ export function createEntryRoutes(
         prepUpdate(db, "entries", buildPatchFields(true), { id }),
         ...(isPublished ? [prepareCacheEpochBumpStatement(db, nowIso)] : []),
       ];
+      const finishWrites = captureEntryWrites(c.get("writeProvenance"));
       const results = await runWithPinnedAtFallback((includePinnedAt) => {
         if (!includePinnedAt) {
           patchStmts[0] = prepUpdate(db, "entries", buildPatchFields(false), { id });
         }
         return db.batch(patchStmts);
       });
+      finishWrites([id], isPublished ? [id] : []);
       const cacheEpoch = isPublished
         ? parseCacheEpochFromBatchResult(results[1] as D1Result<{ value_json?: string }>)
         : undefined;
@@ -119,6 +122,7 @@ export function createEntryRoutes(
     const existing = await loadOwnedEntry(db, c.get("user")!, id);
 
     const isPublished = existing.status === "published";
+    const finishWrites = captureEntryWrites(c.get("writeProvenance"));
     const results = await db.batch([
       prepDelete(db, "entries", { id }),
       ...(isPublished ? [prepareCacheEpochBumpStatement(db)] : []),
@@ -128,6 +132,7 @@ export function createEntryRoutes(
       : undefined;
 
     await deleteEntryEmbeds(c.get("rawDb"), id);
+    finishWrites([id], isPublished ? [id] : []);
     await emit?.parallel(
       "media:sync-references" as never,
       {

@@ -15,6 +15,7 @@ import type { ServerEnv } from "@openrin/server";
 import { AppError, validateJson } from "@openrin/server/errors";
 import { requireTaskQueue } from "@openrin/server/task-queue";
 import { parseIdParam } from "@openrin/server/utils";
+import { captureEntryWrites } from "../provenance.ts";
 import { buildCompileTaskPayload } from "./entries-create.ts";
 import {
   computeNextPinnedAt,
@@ -150,6 +151,7 @@ function planTranslations(
     statements,
     pending,
     embedsChanged,
+    localesChanged: remaining.size > 0 || next.length !== rows.length,
     listChanged: listChanged || remaining.size > 0,
     searchChanged: searchChanged || remaining.size > 0,
   };
@@ -204,13 +206,19 @@ export function registerEntryUpdateRoute(
       } catch (err) {
         console.error("[entries] entry:before-update failed", err);
       }
-      await host.kernel.events.serial("entry:write-batch", { ...batch, isNew: false, body: input });
+      await host.kernel.events.serial("entry:write-batch", {
+        ...batch,
+        isNew: false,
+        body: input,
+        previousCategoryId: old.category_id,
+      });
     }
 
     const wasPublished = old.status === "published";
     const published = status === "published";
     const bumpEpoch = wasPublished || published;
     if (bumpEpoch) statements.push(prepareCacheEpochBumpStatement(db, nowIso));
+    const finishWrites = captureEntryWrites(c.get("writeProvenance"));
     const results = await db.batch(statements).catch((err) => {
       if (isUniqueSlugError(err)) {
         throw new AppError("CONFLICT", 409, "entries.slugExists", { params: { slug } });
@@ -223,6 +231,8 @@ export function registerEntryUpdateRoute(
       const texts = translations.map((tr) => tr.contentMd);
       await syncEntryEmbeds(db, id, texts);
     }
+    finishWrites([id], bumpEpoch ? [id] : []);
+    if (bumpEpoch && plan.localesChanged) c.get("writeProvenance")?.mutatedTags.add("entries:list");
     const tasks = await Promise.all(
       plan.pending.map(async (tr) => {
         const hash = await computeContentHash(tr.contentMd);
@@ -254,6 +264,7 @@ export function registerEntryUpdateRoute(
       !plan.listChanged &&
       !Object.keys(patch).length &&
       !categoryChanged &&
+      !c.get("writeProvenance")?.structuralTables.size &&
       !hasPluginMeta
     ) {
       c.header("X-Rin-Task-Defer-Mirror", "1");

@@ -92,7 +92,7 @@
 | :--- | :--- | :--- |
 | `entries:filter` | `serial` | Append SQL `WHERE` conditions to admin listing |
 | `entry:before-update` | `serial` | Runs before update (provides `previousTranslations` / `nextTranslations` and `statements` for `revisions`) |
-| `entry:write-batch` | `serial` | Append related writes into the atomic `db.batch()` (includes `body` and optional `pluginMeta`) |
+| `entry:write-batch` | `serial` | Append related writes to the same `db.batch()`. Updates include `previousCategoryId` when known, alongside `body` and optional `pluginMeta`. |
 | `entry:hydrate-batch-plan` | `serial` | Batch-load extra fields for admin list/detail (may populate `pluginMeta`) |
 | `public:entries-contributors` / `public:entry-contributors` | `waterfall` | Append `FastBatchContributor` instances to public queries |
 | `entry:after-create` / `entry:after-update` / `entry:after-delete` | `parallel` | Post-mutation side-effect hooks |

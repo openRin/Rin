@@ -1,6 +1,10 @@
 import type { RinEnv } from "@openrin/server";
 import { resolveMirrorBucket } from "@openrin/server/bindings";
-import { syncPageInputDepsInR2 } from "@openrin/server/input-provenance";
+import {
+  normalizePageInputDepTags,
+  PAGE_INPUT_DEPS_R2_KEY,
+  syncPageInputDepsInR2,
+} from "@openrin/server/input-provenance";
 import { findActiveJobByDedupeKey } from "@openrin/server/task-manager";
 import { collectPurgeUrls, filterKeyGroups, r2KeyToPublicPath } from "./paths.ts";
 import type { PreparedMirrorPlan } from "./plan.ts";
@@ -12,6 +16,7 @@ import {
   purgeCloudflareZoneUrls,
   readMirrorJson,
   readMirrorManifest,
+  writeMirrorJson,
   writeMirrorManifest,
 } from "./storage.ts";
 import { finishMirrorTaskIfLive, isMirrorTaskSuperseded } from "./task-job-sync.ts";
@@ -97,10 +102,6 @@ export async function finalizeSmallMirrorPlan(
   } = outcome;
   const deleted = new Set([...plan.keysToDelete, ...goneKeys]);
   const allKeysToDelete = [...deleted];
-  // A later plugin collection failure can carry these groups back into the active set.
-  const survivingGroups = (groups?: Record<string, string[]>) =>
-    deleted.size ? filterKeyGroups(groups, (key) => !deleted.has(key)) : groups;
-
   // Older full plans didn't carry the prior manifest. Only a failed render needs it.
   const fallback =
     failedKeys.length && plan.scope === "full" && !plan.prevKeys
@@ -114,11 +115,25 @@ export async function finalizeSmallMirrorPlan(
     plan.prevKeys ?? fallback?.keys ?? plan.baseKeys,
     allKeysToDelete,
   );
+  const live = deleted.size || failedKeys.length ? new Set(keys) : null;
+  const survivingGroups = (groups?: Record<string, string[]>) =>
+    live ? filterKeyGroups(groups, (key) => live.has(key)) : groups;
   const hashes = { ...(plan.prevHashes ?? fallback?.hashes), ...outcome.hashes };
   for (const key of allKeysToDelete) delete hashes[key];
 
+  if (await isMirrorTaskSuperseded(env.DB, taskJobId, taskGeneration)) {
+    return { skipped: true, deleted: 0, purged: 0, durationMs: 0 };
+  }
   await deleteR2KeysBulk(bucket, allKeysToDelete);
-  if (depEntries.length || allKeysToDelete.length) {
+  if (plan.resetDeps && plan.scope === "full") {
+    // Replacing corrupt state must also discard malformed rows outside the new inventory.
+    const byPath = Object.fromEntries(
+      depEntries
+        .map(({ path, tags }) => [path, normalizePageInputDepTags(tags).sort()] as const)
+        .filter(([, tags]) => tags.length),
+    );
+    await writeMirrorJson(bucket, PAGE_INPUT_DEPS_R2_KEY, { version: 1, byPath });
+  } else if (depEntries.length || allKeysToDelete.length) {
     const deletedPaths = new Set<string>();
     for (const key of allKeysToDelete) {
       const publicPath = r2KeyToPublicPath(key);
@@ -144,7 +159,7 @@ export async function finalizeSmallMirrorPlan(
       const activeFull = await findActiveJobByDedupeKey(env.DB, "mirror:full");
       if (
         activeFull &&
-        activeFull.status === "scheduled" &&
+        (activeFull.status === "scheduled" || activeFull.status === "queued") &&
         (!taskJobId ||
           activeFull.id !== taskJobId ||
           (taskGeneration !== undefined && activeFull.generation > taskGeneration))
@@ -159,6 +174,16 @@ export async function finalizeSmallMirrorPlan(
     purged,
     durationMs: Math.max(0, Date.now() - Date.parse(startedAt)),
   };
+  if ("absorbedJobs" in plan) {
+    for (const job of plan.absorbedJobs ?? []) {
+      await finishMirrorTaskIfLive(
+        env.DB,
+        job.id,
+        job.generation,
+        failedKeys.length ? "failed" : "completed",
+      );
+    }
+  }
   await finishMirrorTaskIfLive(
     env.DB,
     taskJobId,
@@ -188,8 +213,15 @@ export async function processMirrorFinalize(
   const planKey = mirrorJobPlanKey(jobId);
   const plan = await readMirrorJson<MirrorJobPlan>(bucket, planKey);
   if (!plan) return;
-  const taskJobId = data.taskJobId ?? plan.taskJobId;
-  const taskGeneration = data.taskGeneration ?? plan.taskGeneration;
+  if (plan.taskJobId && data.taskJobId && plan.taskJobId !== data.taskJobId) return;
+  if (
+    plan.taskGeneration !== undefined &&
+    data.taskGeneration !== undefined &&
+    plan.taskGeneration !== data.taskGeneration
+  )
+    return;
+  const taskJobId = plan.taskJobId ?? data.taskJobId;
+  const taskGeneration = plan.taskGeneration ?? data.taskGeneration;
   const receipts = Array.from({ length: plan.totalChunks ?? 0 }, (_, i) =>
     mirrorJobChunkKey(jobId, i),
   );

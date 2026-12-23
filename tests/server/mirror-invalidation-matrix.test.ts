@@ -14,12 +14,20 @@ import {
   wrapD1ForReadTrace,
   wrapD1ForWriteTrace,
 } from "@openrin/server/input-provenance";
+import { createBackgroundJob, findActiveJobByDedupeKey } from "@openrin/server/task-manager";
+import { API_AOT_DISPATCH } from "../../.rin/generated/api-dispatch.ts";
 import { BUNDLED_PLUGIN_MIGRATIONS } from "../../.rin/generated/plugin-migrations.ts";
+import { hooks } from "../../packages/preset-blog/src/worker-hooks.ts";
 import categoriesSsrPlugin from "../../plugins/categories/src/ssr.tsx";
 import commentsSsrPlugin from "../../plugins/comments/src/ssr.tsx";
 import entriesSsrPlugin from "../../plugins/entries/src/ssr.tsx";
 import { checkAllFriendsHealth } from "../../plugins/friends/src/server/friends-health.ts";
 import friendsSsrPlugin from "../../plugins/friends/src/ssr.tsx";
+import { prepareMirrorPlan } from "../../plugins/r2-mirror/src/mirror/plan.ts";
+import {
+  claimMirrorPublisher,
+  finishMirrorTaskIfLive,
+} from "../../plugins/r2-mirror/src/mirror/task-job-sync.ts";
 import { handleMirrorAfterApiMutation } from "../../plugins/r2-mirror/src/server/mirror-hooks.ts";
 import tagsSsrPlugin from "../../plugins/tags/src/ssr.tsx";
 import { createSqliteD1Mock } from "./d1-mock.ts";
@@ -102,52 +110,55 @@ function captureAllSsrPlugins() {
   }
 
   const buildContributors = (kind: string) =>
-    (batchExtensions.get(kind) ?? []).map((factory) => ({
-      buildFilter: (session: unknown, params: Record<string, unknown>) => {
-        const ext = factory({ db: session, params }) as {
-          filter?: {
-            whereSql: string;
-            whereArgs: unknown[];
-            rtt1Statements?: unknown[];
-            parseRtt1?: (results: unknown[], state: Record<string, unknown>) => void;
+    (batchExtensions.get(kind) ?? []).map((factory) => {
+      // As in web-host, parse using the contributor that built the statements and captured the traced DB.
+      let active: {
+        statements?: unknown[];
+        parse?: (results: unknown[], state: Record<string, unknown>) => void;
+      } | null = null;
+      return {
+        buildFilter: (session: unknown, params: Record<string, unknown>) => {
+          const ext = factory({ db: session, params }) as {
+            filter?: {
+              whereSql: string;
+              whereArgs: unknown[];
+              rtt1Statements?: unknown[];
+              parseRtt1?: (results: unknown[], state: Record<string, unknown>) => void;
+            } | null;
           } | null;
-        } | null;
-        if (!ext?.filter) return null;
-        const filter = ext.filter;
-        return {
-          whereSql: filter.whereSql,
-          whereArgs: filter.whereArgs,
-          rtt1Statements: filter.rtt1Statements ?? [],
-          parseRtt1: filter.parseRtt1
-            ? (results: unknown[], offset: number, state: Record<string, unknown>) => {
-                filter.parseRtt1!(
-                  results.slice(offset, offset + (filter.rtt1Statements?.length ?? 0)),
-                  state,
-                );
-                return filter.rtt1Statements?.length ?? 0;
-              }
-            : undefined,
-        };
-      },
-      buildStatements: (session: unknown, params: Record<string, unknown>) => {
-        const ext = factory({ db: session, params }) as { statements?: unknown[] } | null;
-        return ext?.statements ?? [];
-      },
-      parseResults: (
-        results: unknown[],
-        offset: number,
-        state: Record<string, unknown>,
-        _variants: unknown,
-        stmtCount = 0,
-      ) => {
-        const ext = factory({ db: state.__db, params: state.__params ?? {} }) as {
-          parse?: (results: unknown[], state: Record<string, unknown>) => void;
-        } | null;
-        if (!ext?.parse) return stmtCount;
-        ext.parse(results.slice(offset, offset + stmtCount), state);
-        return stmtCount;
-      },
-    }));
+          if (!ext?.filter) return null;
+          const filter = ext.filter;
+          return {
+            whereSql: filter.whereSql,
+            whereArgs: filter.whereArgs,
+            rtt1Statements: filter.rtt1Statements ?? [],
+            parseRtt1: filter.parseRtt1
+              ? (results: unknown[], offset: number, state: Record<string, unknown>) => {
+                  filter.parseRtt1!(
+                    results.slice(offset, offset + (filter.rtt1Statements?.length ?? 0)),
+                    state,
+                  );
+                  return filter.rtt1Statements?.length ?? 0;
+                }
+              : undefined,
+          };
+        },
+        buildStatements: (session: unknown, params: Record<string, unknown>) => {
+          active = factory({ db: session, params });
+          return active?.statements ?? [];
+        },
+        parseResults: (
+          results: unknown[],
+          offset: number,
+          state: Record<string, unknown>,
+          _variants: unknown,
+          stmtCount = 0,
+        ) => {
+          active?.parse?.(results.slice(offset, offset + stmtCount), state);
+          return stmtCount;
+        },
+      };
+    });
 
   const getBatchContributors = (kind: string) => buildContributors(kind);
   return { pages, getBatchContributors };
@@ -404,6 +415,12 @@ describe("end-to-end mirror invalidation matrix (HTTP API → provenance → R2 
     expect(depsByPath["/post/post-a"]).toContain("entry:1");
     expect(depsByPath["/post/post-a"]).not.toContain("entry:2");
     expect(depsByPath["/post/post-a"]).not.toContain("entries:list");
+    expect(depsByPath["/post/post-a"]).toContain("category:1");
+    expect(depsByPath["/post/post-a"]).toContain("tag:1");
+    expect(depsByPath["/post/post-a"]).toContain("comments:entry:1");
+    for (const tag of ["tags:list", "entry_tags:list", "categories:list", "table:comments"]) {
+      expect(depsByPath["/post/post-a"]).not.toContain(tag);
+    }
     expect(depsByPath["/friends"]).toContain("friends:list");
     expect(depsByPath["/friends"]).not.toContain("table:friends");
     expect(depsByPath["/tags/tech"]).toContain("entry:1");
@@ -740,4 +757,147 @@ describe("end-to-end mirror invalidation matrix (HTTP API → provenance → R2 
     expect(out.prov.structuralTables).toContain("setting:modules.states");
     expect(out.mode).toBe("full");
   });
+});
+
+describe("precise public mutation targets", () => {
+  beforeEach(() => resetProvenanceRegistry());
+
+  test("mixed entry bulk operations keep only published IDs", async () => {
+    const { sqlite, mutateAndInspect } = await setupHarness();
+    sqlite.exec("UPDATE entries SET status = 'draft' WHERE id = 2");
+    for (const action of ["pin", "delete"]) {
+      const out = await mutateAndInspect("/v1/admin/entries/batch", {
+        method: "POST",
+        body: JSON.stringify({ action, ids: [1, 2] }),
+      });
+      expect(out.prov.mutatedTags).toContain("entry:1");
+      expect(out.prov.mutatedTags).not.toContain("entry:2");
+      expect(out.lookup.paths).not.toContain("/post/post-b");
+    }
+  });
+
+  for (const categoryId of [1, 2])
+    test(`retagging plus compilation keeps the entry target (category ${categoryId})`, async () => {
+      const { mutateAndInspect } = await setupHarness();
+      const out = await mutateAndInspect("/v1/admin/entries/1", {
+        method: "PUT",
+        body: JSON.stringify(
+          basePostAPayload({
+            categoryId,
+            tagSlugs: ["life"],
+            translations: [
+              { locale: "zh-CN", title: "Post A", summary: "Summary A", contentMd: "changed" },
+            ],
+          }),
+        ),
+      });
+      expect(out.prov.structuralTables).toContain("entry_tags");
+      expect(out.prov.mutatedTags).toContain("entry:1");
+      expect(out.prov.mutatedTags).not.toContain("entry:2");
+      expect(out.res.headers.get("X-Rin-Task-Defer-Mirror")).toBeNull();
+    });
+
+  for (const bulk of [false, true])
+    test(`deleting pending parent detaches approved children (bulk=${bulk})`, async () => {
+      const { sqlite, mutateAndInspect } = await setupHarness();
+      sqlite.exec(`UPDATE comments SET status = 'pending' WHERE id = 1;
+      INSERT INTO comments (entry_id,parent_id,guest_name,guest_email,content,status,created_at,updated_at)
+      VALUES (1,1,'Guest','guest@example.com','reply','approved','${NOW}','${NOW}')`);
+      const out = await mutateAndInspect(
+        bulk ? "/v1/admin/comments/batch" : "/v1/admin/comments/1",
+        bulk
+          ? { method: "POST", body: JSON.stringify({ action: "delete", ids: [1] }) }
+          : { method: "DELETE" },
+      );
+      expect(out.prov.mutatedTags).toContain("comments:entry:1");
+      expect(out.prov.mutatedTags).not.toContain("table:comments");
+      expect(out.paths).toEqual(["/post/post-a"]);
+    });
+});
+
+describe("cold API dispatch and pending mirror readers", () => {
+  test("the first AOT module request refines backend-only provenance before snapshotting", async () => {
+    const { env, authHeaders } = await setupHarness();
+    const api = createApiApp({ plugins: TEST_BUILTIN_PLUGINS, aotDispatch: API_AOT_DISPATCH });
+    const response = await api.fetch(
+      new Request(`${ORIGIN}/v1/admin/modules`, {
+        method: "PATCH",
+        headers: authHeaders,
+        body: JSON.stringify({ modules: { importer: false } }),
+      }),
+      env,
+    );
+    expect(response.status).toBe(200);
+    const trace = consumeWriteProvenance(response);
+    expect(trace).not.toBeNull();
+    expect(trace!.mutatedTags).not.toContain("site:modules");
+    expect(trace!.structuralTables).not.toContain("setting:modules.states");
+  });
+
+  test("an approved comment deletion before a page's first index write survives a lookup miss", async () => {
+    const { db, env, authHeaders, r2, queue } = await setupHarness();
+    const api = createApiApp({
+      plugins: TEST_BUILTIN_PLUGINS,
+      onKernelInit: hooks.onApiKernelInit,
+    });
+    r2.store.set(PAGE_INPUT_DEPS_R2_KEY, JSON.stringify({ byPath: { "/": ["entries:list"] } }));
+    const first = (await createBackgroundJob(db, {
+      type: "mirror:sync",
+      dedupeKey: "mirror:full",
+    }))!;
+    expect(await claimMirrorPublisher(db, first.id, first.generation)).toBe(true);
+    const response = await api.fetch(
+      new Request(`${ORIGIN}/v1/admin/comments/1`, {
+        method: "DELETE",
+        headers: authHeaders,
+      }),
+      env,
+    );
+    expect(response.status).toBe(200);
+    const trace = consumeWriteProvenance(response)!;
+    expect((await lookupAffectedPages(db, trace.mutatedTags, 200, r2.bucket)).paths).toEqual([]);
+    const pending = (await findActiveJobByDedupeKey(db, "mirror:deps"))!;
+    expect(pending.meta.targets).toContain("comments:entry:1");
+    expect(queue.messages.some((m) => (m.body as { type: string }).type === "mirror:sync")).toBe(
+      true,
+    );
+    await syncPageInputDepsInR2(r2.bucket, [{ path: "/post/post-a", tags: ["comments:entry:1"] }]);
+    r2.store.set(
+      "_rin_mirror_manifest.json",
+      JSON.stringify({ epoch: 1, keys: ["index.html", "post/post-a/index.html"] }),
+    );
+    await finishMirrorTaskIfLive(db, first.id, first.generation, "completed");
+    const plan = await prepareMirrorPlan(
+      env,
+      { scope: "deps", targets: pending.meta.targets as string[] },
+      "first-primary",
+    );
+    expect(plan?.pathsToWrite).toEqual(["/post/post-a"]);
+  });
+});
+
+test("a malformed dependency row cannot hide a public write from the host", async () => {
+  const { db, env, authHeaders, r2 } = await setupHarness();
+  const api = createApiApp({ plugins: TEST_BUILTIN_PLUGINS, onKernelInit: hooks.onApiKernelInit });
+  r2.store.set(
+    PAGE_INPUT_DEPS_R2_KEY,
+    JSON.stringify({
+      byPath: { "/": ["entries:list"], "/post/post-a": "comments:entry:1" },
+    }),
+  );
+  const response = await api.fetch(
+    new Request(`${ORIGIN}/v1/admin/comments/1`, {
+      method: "DELETE",
+      headers: authHeaders,
+    }),
+    env,
+  );
+  expect(response.status).toBe(200);
+  const trace = consumeWriteProvenance(response)!;
+  expect(await lookupAffectedPages(db, trace.mutatedTags, 200, r2.bucket)).toMatchObject({
+    hasIndex: true,
+    paths: [],
+  });
+  const job = await findActiveJobByDedupeKey(db, "mirror:full");
+  expect(job?.meta.scope).toBe("full");
 });

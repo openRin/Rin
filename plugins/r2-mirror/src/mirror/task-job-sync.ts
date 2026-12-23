@@ -1,5 +1,4 @@
 import { isMissingTableError } from "@openrin/core";
-import { getJobById } from "@openrin/server/task-manager";
 
 export async function isMirrorTaskSuperseded(
   db: D1Database | undefined,
@@ -7,11 +6,13 @@ export async function isMirrorTaskSuperseded(
   taskGeneration: number | undefined,
 ): Promise<boolean> {
   if (!db || !taskJobId) return false;
-  const existing = await getJobById(db, taskJobId);
-  if (!existing) return false;
-  if (existing.status === "cancelled") return true;
-  if (taskGeneration !== undefined && existing.generation > taskGeneration) return true;
-  return false;
+  const existing = await db
+    .prepare("SELECT status, generation FROM background_jobs WHERE id = ?")
+    .bind(taskJobId)
+    .first<{ status: string; generation: number }>();
+  if (!existing) return taskGeneration !== undefined;
+  if (["cancelled", "completed", "failed"].includes(existing.status)) return true;
+  return taskGeneration !== undefined && existing.generation !== taskGeneration;
 }
 
 export async function setMirrorChunkProgressIdempotent(
@@ -40,6 +41,16 @@ export async function setMirrorChunkProgressIdempotent(
   }
 }
 
+// Jobs from previous releases or the SDK timeout reaper can still have a dedupe
+// key. Detach them before reusing the slot, since SDK retries supersede it.
+export function detachFailedMirrorJobs(db: D1Database, key: string) {
+  return db
+    .prepare(`UPDATE background_jobs SET
+    phase = CASE WHEN dedupe_key = 'mirror:full' THEN 'mirror:failed-full' ELSE '' END, dedupe_key = NULL
+    WHERE status = 'failed' AND type = 'mirror:sync' AND dedupe_key = ?`)
+    .bind(key);
+}
+
 export async function finishMirrorTaskIfLive(
   db: D1Database | undefined,
   taskJobId: string | undefined,
@@ -48,14 +59,18 @@ export async function finishMirrorTaskIfLive(
   options?: { error?: string; metaPatch?: Record<string, unknown> },
 ): Promise<void> {
   if (!db || !taskJobId) return;
-  if (await isMirrorTaskSuperseded(db, taskJobId, taskGeneration)) {
-    return;
-  }
   const nowIso = new Date().toISOString();
   const sets = ["status = ?", "run_after = NULL", "finished_at = ?", "updated_at = ?"];
   const bindings: unknown[] = [status, nowIso, nowIso];
+  // The SDK retries with supersedeActive. Failed jobs must never own a successor's slot.
+  if (status === "failed")
+    sets.push(
+      "phase = CASE WHEN dedupe_key = 'mirror:full' THEN 'mirror:failed-full' ELSE '' END",
+      "dedupe_key = NULL",
+    );
   if (status === "completed") {
     sets.push(
+      "phase = ''",
       "completed = CASE WHEN CAST(completed AS INTEGER) < CAST(total AS INTEGER) THEN CAST(total AS INTEGER) ELSE CAST(completed AS INTEGER) END",
     );
   }
@@ -65,9 +80,11 @@ export async function finishMirrorTaskIfLive(
   }
   if (options?.metaPatch) {
     sets.push(
-      "meta_json = json_patch(CASE WHEN json_valid(meta_json) THEN meta_json ELSE '{}' END, ?)",
+      `meta_json = CASE WHEN length(CAST(meta_json AS BLOB)) + length(CAST(? AS BLOB)) <= 16384
+        THEN json_patch(CASE WHEN json_valid(meta_json) THEN meta_json ELSE '{}' END, ?) ELSE meta_json END`,
     );
-    bindings.push(JSON.stringify(options.metaPatch));
+    const patch = JSON.stringify(options.metaPatch);
+    bindings.push(patch, patch);
   }
   const genClause = taskGeneration !== undefined ? " AND generation = ?" : "";
   bindings.push(taskJobId);
@@ -93,7 +110,7 @@ export async function hasRecentFailedMirrorFullJob(
   try {
     const row = await db
       .prepare(
-        "SELECT 1 AS hit FROM background_jobs WHERE dedupe_key = 'mirror:full' AND status = 'failed' AND updated_at >= ? LIMIT 1",
+        "SELECT 1 AS hit FROM background_jobs WHERE (dedupe_key = 'mirror:full' OR phase = 'mirror:failed-full' OR (type = 'mirror:sync' AND title = 'adminSettings.mirrorTaskFull')) AND status = 'failed' AND updated_at >= ? LIMIT 1",
       )
       .bind(cutoffIso)
       .first<{ hit?: number }>();
@@ -102,4 +119,49 @@ export async function hasRecentFailedMirrorFullJob(
     if (isMissingTableError(err)) return false;
     throw err;
   }
+}
+
+// Match the task manager's inactivity timeout. Progress updates renew the lease.
+export async function recoverMirrorPublisher(db: D1Database, id: string, generation: number) {
+  const now = new Date().toISOString();
+  const cutoff = new Date(Date.now() - 10 * 60_000).toISOString();
+  const [, claimed] = await db.batch([
+    db
+      .prepare(`UPDATE background_jobs SET status = 'failed',
+      phase = '', dedupe_key = NULL, last_error = 'adminTasks.errTimedOut', finished_at = ?, updated_at = ?
+      WHERE type = 'mirror:sync' AND status = 'running' AND phase = 'mirror:publishing' AND updated_at < ?
+      AND EXISTS (SELECT 1 FROM background_jobs WHERE id = ? AND generation = ? AND status IN ('scheduled','queued','running'))`)
+      .bind(now, now, cutoff, id, generation),
+    publisherClaim(db, id, generation),
+  ]);
+  // The previous holder may also have finished between attempts. A fresh
+  // primary rebuild covers both cases.
+  return Boolean(claimed?.meta.changes);
+}
+
+// Serialize tracked publishers across API, background, and full dedupe keys. Claim
+// before reading the manifest so a successor sees the preceding dependency index.
+function publisherClaim(db: D1Database, id: string, generation: number) {
+  const now = new Date().toISOString();
+  return db
+    .prepare(`UPDATE background_jobs
+    SET phase = 'mirror:publishing', status = 'running', run_after = NULL,
+        started_at = COALESCE(started_at, ?), updated_at = ?
+    WHERE id = ? AND generation = ? AND status IN ('scheduled','queued','running')
+      AND NOT EXISTS (SELECT 1 FROM background_jobs WHERE status = 'running'
+                      AND type = 'mirror:sync' AND phase = 'mirror:publishing')`)
+    .bind(now, now, id, generation);
+}
+
+export async function claimMirrorPublisher(db: D1Database, id: string, generation: number) {
+  const result = await publisherClaim(db, id, generation).run();
+  return Boolean(result.meta.changes);
+}
+
+export async function releaseMirrorPublisher(db: D1Database, id: string, generation: number) {
+  await db
+    .prepare(`UPDATE background_jobs SET phase = '', status = 'queued'
+    WHERE id = ? AND generation = ? AND status = 'running' AND phase = 'mirror:publishing'`)
+    .bind(id, generation)
+    .run();
 }

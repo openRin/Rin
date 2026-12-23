@@ -4,11 +4,13 @@ import { DEFAULT_R2_CACHE_CONFIG, normalizeR2CacheConfig } from "@openrin/contra
 import { SETTING_KEYS } from "@openrin/core";
 import { BUNDLED_MIGRATIONS } from "@openrin/db/migrations";
 import type { RinEnv } from "@openrin/server";
+import { PAGE_INPUT_DEPS_R2_KEY } from "@openrin/server/input-provenance";
 import * as webHostMod from "@openrin/web-host";
 import { BUNDLED_PLUGIN_MIGRATIONS } from "../../../../.rin/generated/plugin-migrations.ts";
 import { createSqliteD1Mock } from "../../../../tests/server/d1-mock.ts";
 import { publicPathToR2Key } from "../mirror/paths.ts";
 import { type PreparedMirrorPlan, prepareMirrorPlan } from "../mirror/plan.ts";
+import { dispatchMirrorSyncChunked } from "../mirror/sync-chunked.ts";
 import { MANIFEST_KEY, type MirrorManifest } from "../mirror/types.ts";
 
 interface FixtureOptions {
@@ -57,6 +59,7 @@ function createFixture(opts: FixtureOptions = {}) {
   }
 
   const bucketStore = new Map<string, string>();
+  bucketStore.set(PAGE_INPUT_DEPS_R2_KEY, JSON.stringify({ byPath: { "/": ["site:siteName"] } }));
   if (opts.manifest) {
     bucketStore.set(MANIFEST_KEY, JSON.stringify(opts.manifest));
   }
@@ -80,7 +83,7 @@ function createFixture(opts: FixtureOptions = {}) {
     ...(opts.hasBucket === false ? {} : { SITE_BUCKET: bucket }),
   } as unknown as RinEnv;
 
-  return { env, sqlite, close: () => sqlite.close() };
+  return { env, sqlite, bucketStore, close: () => sqlite.close() };
 }
 
 function assertPlanInvariants(plan: PreparedMirrorPlan): void {
@@ -127,6 +130,8 @@ const RICH_SEED = `
     (4, 'about', 'page', 'published', 1, 1, '2026-01-04T00:00:00.000Z', '2026-01-04T00:00:00.000Z'),
     (5, 'draft-post', 'post', 'draft', 1, 1, NULL, '2026-01-05T00:00:00.000Z'),
     (6, 'unlisted-post', 'post', 'published', 0, 1, '2026-01-06T00:00:00.000Z', '2026-01-06T00:00:00.000Z');
+  INSERT INTO entry_translations (entry_id, locale, title)
+    SELECT id, 'en', slug FROM entries;
   INSERT INTO tags (id, slug, name) VALUES
     (10, 'ts', 'TypeScript'),
     (20, 'edge', 'Edge');
@@ -189,7 +194,7 @@ describe("r2-mirror plan invariants (black-box)", () => {
     }
   });
 
-  test("deps scope reuses manifest fast path, canonicalizes paths, escalates on structuralTables or missing manifest, and skips uninitialized sites", async () => {
+  test("deps scope reuses manifest fast path, canonicalizes paths, reconciles structuralTables, escalates on missing manifest, and skips uninitialized sites", async () => {
     const manifest: MirrorManifest = {
       epoch: 1,
       keys: ["index.html", "archive/index.html"],
@@ -228,7 +233,10 @@ describe("r2-mirror plan invariants (black-box)", () => {
         paths: ["/"],
         structuralTables: ["entries"],
       });
-      expect(plan?.scope).toBe("full");
+      expect(plan?.scope).toBe("deps");
+      expect(plan!.pathsToWrite).toContain("/");
+      expect(plan!.pathsToWrite).not.toContain("/archive");
+      expect(plan!.baseKeys).toEqual(["archive/index.html"]);
       assertPlanInvariants(plan!);
     } finally {
       escalate.close();
@@ -408,4 +416,233 @@ describe("r2-mirror plan invariants (black-box)", () => {
       invalid.close();
     }
   });
+});
+
+test("reconciliation targets existing archives and all localized ancestor pages without touching unrelated details", async () => {
+  const f = createFixture({
+    seedSql:
+      RICH_SEED +
+      `
+    INSERT INTO categories (id, slug, name, parent_id) VALUES (2, 'child', 'Child', 1), (3,'other','Other',NULL);
+    UPDATE entries SET category_id = 2 WHERE id IN (1,2,3);
+  `,
+  });
+  const collect = spyOn(webHostMod, "collectPluginMirrorPaths").mockResolvedValue([]);
+  try {
+    const initial = (await prepareMirrorPlan(f.env, { scope: "full" }))!;
+    const keys = initial.pathsToWrite.map(publicPathToR2Key);
+    const bucket = f.env.SITE_BUCKET as R2Bucket;
+    await bucket.put(
+      MANIFEST_KEY,
+      JSON.stringify({ epoch: initial.epoch, keys, entryKeys: initial.entryKeys }),
+    );
+    const plan = (await prepareMirrorPlan(f.env, {
+      scope: "deps",
+      structuralTables: ["entry_tags", "entries"],
+      targets: ["entry:1"],
+      paths: [],
+    }))!;
+    assertPlanInvariants(plan);
+    for (const path of [
+      "/tags/edge",
+      "/tags/ts",
+      "/categories/notes",
+      "/categories/child",
+      "/categories/notes/page/2",
+      "/zh-cn/categories/child/page/2",
+    ]) {
+      expect(initial.pathsToWrite).toContain(path);
+      expect(plan.pathsToWrite).toContain(path);
+      expect(plan.baseKeys).not.toContain(publicPathToR2Key(path));
+    }
+    expect(plan.pathsToWrite).not.toContain("/categories/other");
+    expect(plan.pathsToWrite).not.toContain("/post/beta");
+    f.sqlite.exec("DELETE FROM entry_tags WHERE tag_id = 20");
+    const removal = (await prepareMirrorPlan(f.env, {
+      scope: "deps",
+      structuralTables: ["entry_tags"],
+      paths: [],
+    }))!;
+    expect(removal.pathsToWrite).toEqual([]);
+    expect(removal.keysToDelete.sort()).toEqual([
+      "tags/edge/index.html",
+      "zh-cn/tags/edge/index.html",
+    ]);
+    assertPlanInvariants(removal);
+  } finally {
+    collect.mockRestore();
+    f.close();
+  }
+});
+
+test("equal-count swaps refresh destination archives and paginated ancestors", async () => {
+  const f = createFixture({
+    pageSize: 2,
+    seedSql:
+      RICH_SEED +
+      `
+      INSERT INTO categories (id,slug,name,parent_id) VALUES (2,'child','Child',1),(3,'other','Other',NULL);
+      UPDATE entries SET category_id=2 WHERE id IN (1,2,3);
+      DELETE FROM entry_tags WHERE entry_id=1 AND tag_id=20;
+      INSERT INTO entry_tags(entry_id,tag_id) VALUES(2,20);
+    `,
+  });
+  try {
+    const initial = await prepareMirrorPlan(f.env, { scope: "full" });
+    expect(initial!.pathsToWrite).toContain("/categories/notes/page/2");
+    expect(initial!.pathsToWrite).toContain("/zh-cn/categories/child/page/2");
+    const keys = initial!.pathsToWrite.map(publicPathToR2Key);
+    f.bucketStore.set(
+      MANIFEST_KEY,
+      JSON.stringify({ epoch: 1, keys, entryKeys: initial!.entryKeys }),
+    );
+    f.sqlite.exec(`UPDATE entry_tags SET entry_id = 1 WHERE tag_id=20 AND entry_id=2;`);
+    const swap = await prepareMirrorPlan(f.env, {
+      scope: "deps",
+      structuralTables: ["entry_tags"],
+      targets: ["entry:1", "entry:2"],
+      paths: ["/post/alpha"],
+    });
+    expect(swap!.pathsToWrite).toContain("/tags/edge");
+    expect(swap!.pathsToWrite).toContain("/zh-cn/tags/edge");
+    expect(swap!.pathsToWrite).not.toContain("/post/gamma");
+    expect(swap!.pathsToWrite).not.toContain("/categories/other");
+    expect(swap!.pathsToWrite).toContain("/categories/notes");
+    expect(swap!.pathsToWrite).toContain("/categories/child/page/2");
+    assertPlanInvariants(swap!);
+    f.sqlite.exec("UPDATE entries SET category_id=3 WHERE id=1");
+    const move = await prepareMirrorPlan(f.env, {
+      scope: "deps",
+      structuralTables: ["entries"],
+      targets: ["entry:1"],
+      paths: ["/categories/notes", "/categories/child"],
+    });
+    expect(move!.pathsToWrite).toContain("/categories/other");
+    expect(move!.keysToDelete).toContain("categories/notes/page/2/index.html");
+    expect(move!.keysToDelete).toContain("zh-cn/categories/child/page/2/index.html");
+    assertPlanInvariants(move!);
+
+    // A legacy manifest may know the URL but lack its entry mapping.
+    const incomplete = { ...initial!.entryKeys };
+    delete incomplete["1"];
+    f.bucketStore.set(MANIFEST_KEY, JSON.stringify({ epoch: 1, keys, entryKeys: incomplete }));
+    const inferred = await prepareMirrorPlan(f.env, {
+      scope: "deps",
+      structuralTables: ["entry_tags"],
+      targets: ["entry:2"],
+    });
+    expect(inferred!.pathsToWrite).toContain("/tags/edge");
+    expect(inferred!.pathsToWrite).toContain("/categories/other");
+    expect(inferred!.pathsToWrite).toContain("/post/beta");
+    expect(inferred!.pathsToWrite).not.toContain("/post/gamma");
+  } finally {
+    f.close();
+  }
+});
+
+test("structural-only deletion finalizes removed keys, hashes and dependency rows with no renders", async () => {
+  const f = createFixture({ seedSql: RICH_SEED });
+  try {
+    const initial = await prepareMirrorPlan(f.env, { scope: "full" });
+    const keys = initial!.pathsToWrite.map(publicPathToR2Key);
+    const key = "tags/edge/index.html";
+    expect(keys).toContain(key);
+    f.bucketStore.set(
+      MANIFEST_KEY,
+      JSON.stringify({ epoch: 1, keys, hashes: { [key]: "old" }, entryKeys: initial!.entryKeys }),
+    );
+    f.bucketStore.set(key, "old page");
+    f.bucketStore.set(
+      PAGE_INPUT_DEPS_R2_KEY,
+      JSON.stringify({
+        version: 1,
+        byPath: { "/tags/edge": ["entry:1"], "/": ["entries:list"] },
+      }),
+    );
+    f.sqlite.exec("DELETE FROM entry_tags WHERE tag_id=20 AND entry_id=1");
+    const result = await dispatchMirrorSyncChunked(f.env, "https://example.com", {
+      scope: "deps",
+      structuralTables: ["entry_tags"],
+      paths: [],
+    });
+    expect(result).toMatchObject({ total: 0, written: 0, deleted: 2, queued: false });
+    expect(f.bucketStore.has(key)).toBe(false);
+    const manifest = JSON.parse(f.bucketStore.get(MANIFEST_KEY)!);
+    expect(manifest.keys).not.toContain(key);
+    expect(manifest.hashes[key]).toBeUndefined();
+    expect(JSON.parse(f.bucketStore.get(PAGE_INPUT_DEPS_R2_KEY)!).byPath).toEqual({
+      "/": ["entries:list"],
+    });
+  } finally {
+    f.close();
+  }
+});
+
+test("empty manifests and malformed dependency indexes cannot seed incremental publication", async () => {
+  const f = createFixture({ manifest: { epoch: 1, keys: [] } });
+  try {
+    const plan = () => prepareMirrorPlan(f.env, { scope: "deps", paths: ["/"] });
+    expect((await plan())?.scope).toBe("full");
+    f.bucketStore.set(MANIFEST_KEY, JSON.stringify({ epoch: 1, keys: ["index.html"] }));
+    for (const raw of [
+      "{",
+      "{}",
+      '{"byPath":{}}',
+      '{"byPath":{"/":["entry:1"],"/bad":"broken"}}',
+      '{"byPath":{"/":[42]}}',
+    ]) {
+      f.bucketStore.set(PAGE_INPUT_DEPS_R2_KEY, raw);
+      expect(await plan()).toMatchObject({ scope: "full", resetDeps: true });
+    }
+    f.bucketStore.delete(PAGE_INPUT_DEPS_R2_KEY);
+    expect((await plan())?.scope).toBe("full");
+  } finally {
+    f.close();
+  }
+});
+
+test("strict locales add and remove only eligible home, tag and ancestor pagination", async () => {
+  const f = createFixture({
+    seedSql:
+      RICH_SEED +
+      `
+    UPDATE site_settings SET value_json = json_set(value_json, '$.showUntranslatedInList', json('false'))
+      WHERE key = '${SETTING_KEYS.I18N_CONFIG}';
+    UPDATE entries SET category_id=1 WHERE id IN (1,2,3);
+    INSERT INTO entry_translations (entry_id, locale, title) SELECT id, 'zh-CN', slug FROM entries WHERE id < 3;
+  `,
+  });
+  try {
+    const initial = (await prepareMirrorPlan(f.env, { scope: "full" }))!;
+    const pages = ["/page/2", "/tags/ts/page/2", "/categories/notes/page/2"];
+    const local = pages.map((page) => `/zh-cn${page}`);
+    for (const page of pages) expect(initial.pathsToWrite).toContain(page);
+    for (const page of local) expect(initial.pathsToWrite).not.toContain(page);
+    const keys = initial.pathsToWrite.map(publicPathToR2Key);
+    function save() {
+      f.bucketStore.set(
+        MANIFEST_KEY,
+        JSON.stringify({ epoch: 1, keys, entryKeys: initial.entryKeys }),
+      );
+    }
+    save();
+    const plan = () =>
+      prepareMirrorPlan(f.env, {
+        scope: "deps",
+        targets: ["entry:3", "entries:list"],
+        paths: ["/post/gamma"],
+      });
+    f.sqlite.exec(
+      "INSERT INTO entry_translations(entry_id,locale,title) VALUES(3,'zh-CN','Third')",
+    );
+    const add = (await plan())!;
+    expect(add.scope).toBe("deps");
+    for (const page of local) expect(add.pathsToWrite).toContain(page);
+    keys.push(...local.map(publicPathToR2Key));
+    save();
+    f.sqlite.exec("DELETE FROM entry_translations WHERE locale='zh-CN' AND entry_id=3");
+    expect((await plan())?.keysToDelete.sort()).toEqual(local.map(publicPathToR2Key).sort());
+  } finally {
+    f.close();
+  }
 });

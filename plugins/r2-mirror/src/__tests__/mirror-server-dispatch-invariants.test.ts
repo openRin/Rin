@@ -10,16 +10,26 @@ import { PAGE_INPUT_DEPS_R2_KEY } from "@openrin/server/input-provenance";
 import {
   createBackgroundJob,
   findActiveJobByDedupeKey,
+  finishJob,
   getJobById,
+  retryBackgroundJob,
   scheduleDebouncedBackgroundJob,
 } from "@openrin/server/task-manager";
 import type { WorkerAfterApiMutationContext } from "@openrin/web-host";
+import * as webHost from "@openrin/web-host";
 import { createSqliteD1Mock } from "../../../../tests/server/d1-mock.ts";
-import { finishMirrorTaskIfLive } from "../mirror/task-job-sync.ts";
+import { renderPathToR2Detailed } from "../mirror/render.ts";
+import {
+  claimMirrorPublisher,
+  finishMirrorTaskIfLive,
+  isMirrorTaskSuperseded,
+} from "../mirror/task-job-sync.ts";
 import {
   DEPLOY_NONCE_HEADER,
   DEPLOY_NONCE_KEY,
+  MANIFEST_KEY,
   MIRROR_DIRTY_KEY,
+  mirrorJobPlanKey,
   SUMMARY_KEY,
 } from "../mirror/types.ts";
 import { collectMirrorCacheNotices, handleMirrorRunNow } from "../server/cache-notices.ts";
@@ -35,6 +45,7 @@ import {
   registerMirrorKernelService,
   runMirrorFullSync,
 } from "../server/mirror-hooks.ts";
+import { mergeMirrorIntent } from "../server/mirror-intent.ts";
 import { createAdminMirrorRoutes, createPublicMirrorRoutes } from "../server/routes.ts";
 
 const ORIGIN = "https://blog.example.com";
@@ -482,12 +493,14 @@ describe("Track 1: Spec & Invariants", () => {
         enqueueMirrorFullDebounced(h.env, ORIGIN, "setup", { immediate: true }),
       ).rejects.toThrow("queue send failed");
 
-      expect(jobCount(h.sqlite, "mirror:full")).toBe(1);
+      expect(jobCount(h.sqlite)).toBe(1);
       const active = await findActiveJobByDedupeKey(h.db, "mirror:full");
       expect(active).toBeNull();
       const row = h.sqlite
-        .prepare("SELECT status, last_error FROM background_jobs WHERE dedupe_key = ?")
-        .get("mirror:full") as { status: string; last_error: string };
+        .prepare(
+          "SELECT status, last_error FROM background_jobs WHERE dedupe_key IS NULL AND type = 'mirror:sync'",
+        )
+        .get() as { status: string; last_error: string };
       expect(row.status).toBe("failed");
       expect(row.last_error).toBe("queue send failed");
     });
@@ -641,7 +654,7 @@ describe("Track 1: Spec & Invariants", () => {
       expect(full).not.toBeNull();
       expect(full!.status).toBe("scheduled");
       expect(full!.meta.reason).toBe("queue:site_settings,themes");
-      expect(await findActiveJobByDedupeKey(h.db, "mirror:queue:deps")).toBeNull();
+      expect(await findActiveJobByDedupeKey(h.db, "mirror:deps")).toBeNull();
       expect(h.sent).toHaveLength(1);
       expect(h.sent[0]!.options?.delaySeconds).toBe(20);
       expect(bodyOf(h.sent[0]!).data?.scope).toBe("full");
@@ -675,13 +688,13 @@ describe("Track 1: Spec & Invariants", () => {
       expect(full).not.toBeNull();
       expect(full!.status).toBe("scheduled");
       expect(full!.meta.reason).toBe("queue:overflow");
-      expect(await findActiveJobByDedupeKey(h.db, "mirror:queue:deps")).toBeNull();
+      expect(await findActiveJobByDedupeKey(h.db, "mirror:deps")).toBeNull();
       expect(h.sent).toHaveLength(1);
       expect(h.sent[0]!.options?.delaySeconds).toBe(20);
       expect(bodyOf(h.sent[0]!).data?.scope).toBe("full");
     });
 
-    test("lookup paths schedule mirror:queue:deps and merge subsequent paths", async () => {
+    test("lookup paths schedule mirror:deps and merge subsequent paths", async () => {
       const h = createHarness();
       seedDepsIndex(h.sqlite, [
         ["entry:1", "/posts/a"],
@@ -690,7 +703,7 @@ describe("Track 1: Spec & Invariants", () => {
       ]);
 
       await dispatchQueueProvenance(h.env, ORIGIN, ["entry:1"], []);
-      const first = await findActiveJobByDedupeKey(h.db, "mirror:queue:deps");
+      const first = await findActiveJobByDedupeKey(h.db, "mirror:deps");
       expect(first).not.toBeNull();
       expect(first!.status).toBe("scheduled");
       expect(first!.title).toBe("adminSettings.mirrorTaskDeps");
@@ -704,14 +717,14 @@ describe("Track 1: Spec & Invariants", () => {
       });
 
       await dispatchQueueProvenance(h.env, ORIGIN, ["entry:2"], []);
-      const merged = await findActiveJobByDedupeKey(h.db, "mirror:queue:deps");
+      const merged = await findActiveJobByDedupeKey(h.db, "mirror:deps");
       expect(merged!.id).toBe(first!.id);
       expect([...(merged!.meta.paths as string[])].sort()).toEqual([
         "/posts/a",
         "/posts/b",
         "/posts/c",
       ]);
-      expect(jobCount(h.sqlite, "mirror:queue:deps")).toBe(1);
+      expect(jobCount(h.sqlite, "mirror:deps")).toBe(1);
     });
 
     test("lookup paths are suppressed when mirror:full is scheduled or queued", async () => {
@@ -730,7 +743,7 @@ describe("Track 1: Spec & Invariants", () => {
 
         await dispatchQueueProvenance(h.env, ORIGIN, ["entry:1"], []);
         expect(h.sent).toHaveLength(0);
-        expect(await findActiveJobByDedupeKey(h.db, "mirror:queue:deps")).toBeNull();
+        expect(await findActiveJobByDedupeKey(h.db, "mirror:deps")).toBeNull();
       }
     });
   });
@@ -818,6 +831,31 @@ describe("Track 1: Spec & Invariants", () => {
         d1Bookmark: "bm-setup",
       });
       expect(bodyOf(h.sent[0]!)._job?.id).toBe(full!.id);
+    });
+
+    test("initialized route changes survive compile deferral and run-now without hits", async () => {
+      const h = createHarness({
+        initialR2: {
+          [MANIFEST_KEY]: JSON.stringify({ epoch: 1, keys: ["index.html"] }),
+          [PAGE_INPUT_DEPS_R2_KEY]: JSON.stringify({ byPath: { "/": ["entries:list"] } }),
+        },
+      });
+      await callAfterMutation(h.env, {
+        structuralTables: ["entry_tags"],
+        response: new Response("{}", { headers: { "X-Rin-Task-Defer-Mirror": "1" } }),
+      });
+      const job = (await findActiveJobByDedupeKey(h.db, "mirror:deps"))!;
+      expect(job.meta).toMatchObject({
+        scope: "deps",
+        paths: [],
+        structuralTables: ["entry_tags"],
+      });
+      await handleMirrorRunNow({ env: h.env, origin: ORIGIN, job });
+      expect(bodyOf(h.sent.at(-1)!).data).toMatchObject({
+        scope: "deps",
+        paths: [],
+        structuralTables: ["entry_tags"],
+      });
     });
 
     test("overflow or structuralTables triggers debounced full sync without mirror:deps", async () => {
@@ -1077,7 +1115,7 @@ describe("Track 1: Spec & Invariants", () => {
         h.env,
         async () => ({ invalidated: true, mutatedTags: ["entry:1"] }),
       );
-      const queueDeps = await findActiveJobByDedupeKey(h.db, "mirror:queue:deps");
+      const queueDeps = await findActiveJobByDedupeKey(h.db, "mirror:deps");
       expect(queueDeps).not.toBeNull();
       expect(queueDeps!.meta.paths).toEqual(["/circle"]);
       expect(h.sent).toHaveLength(1);
@@ -1222,8 +1260,10 @@ describe("Track 1: Spec & Invariants", () => {
       );
 
       const row = h.sqlite
-        .prepare("SELECT id, status, last_error FROM background_jobs WHERE dedupe_key = ?")
-        .get("mirror:full") as { id: string; status: string; last_error: string };
+        .prepare(
+          "SELECT id, status, last_error FROM background_jobs WHERE dedupe_key IS NULL AND type = 'mirror:sync'",
+        )
+        .get() as { id: string; status: string; last_error: string };
       expect(row.status).toBe("failed");
       expect(row.last_error).toBe("chunk dispatch failed");
     });
@@ -1718,8 +1758,10 @@ describe("Track 1: Spec & Invariants", () => {
       expect(res.status).toBe(500);
       expect(h.stored.has(DEPLOY_NONCE_KEY)).toBe(false);
       const row = h.sqlite
-        .prepare("SELECT status, last_error FROM background_jobs WHERE dedupe_key = ?")
-        .get("mirror:full") as { status: string; last_error: string };
+        .prepare(
+          "SELECT status, last_error FROM background_jobs WHERE dedupe_key IS NULL AND type = 'mirror:sync'",
+        )
+        .get() as { status: string; last_error: string };
       expect(row.status).toBe("failed");
       expect(row.last_error).toBe("deploy queue down");
     });
@@ -1982,7 +2024,7 @@ describe("Track 1 (Promoted): Unindexed provenance fallbacks & mirror:tail remov
     expect(await findActiveJobByDedupeKey(priv.db, "mirror:full")).toBeNull();
   });
 
-  test("handleMirrorAfterApiMutation escalates unindexed public mutations to mirror:full only when deps index is absent", async () => {
+  test("handleMirrorAfterApiMutation escalates unindexed public mutations to mirror:full when the deps index is unusable", async () => {
     const absent = createHarness();
     const outAbsent = await callAfterMutation(absent.env, {
       pathname: "/api/v1/admin/entries/7",
@@ -1995,9 +2037,11 @@ describe("Track 1 (Promoted): Unindexed provenance fallbacks & mirror:tail remov
     expect(absentFull?.status).toBe("scheduled");
     expect(absentFull?.meta.reason).toBe("PUT /api/v1/admin/entries/7 (unindexed)");
 
-    // Index exists -> no unindexed escalation
+    // A valid nonmatching index needs no rebuild.
     const indexed = createHarness({
-      initialR2: { [PAGE_INPUT_DEPS_R2_KEY]: JSON.stringify({ version: 1, byPath: {} }) },
+      initialR2: {
+        [PAGE_INPUT_DEPS_R2_KEY]: JSON.stringify({ version: 1, byPath: { "/": ["entries:list"] } }),
+      },
     });
     const outIndexed = await callAfterMutation(indexed.env, {
       mutatedTags: ["entry:7"],
@@ -2062,4 +2106,326 @@ describe("Track 1 (Promoted): Unindexed provenance fallbacks & mirror:tail remov
     expect(queryCount).toBe(1);
     expect(boundArgs).not.toContain("mirror:tail");
   });
+});
+
+describe("mirror scheduling races", () => {
+  test("concurrent first creation and subsequent API/queue writes preserve both persisted payloads", async () => {
+    const h = createHarness({
+      initialR2: {
+        [MANIFEST_KEY]: JSON.stringify({ epoch: 1, keys: ["queued/index.html"] }),
+        [PAGE_INPUT_DEPS_R2_KEY]: JSON.stringify({ byPath: { "/queued": ["entry:2"] } }),
+      },
+    });
+    await Promise.all([
+      dispatchAffectedPathsSync(h.env, ORIGIN, ["/a"], {
+        structuralTables: ["entry_tags"],
+        targets: ["entry:1"],
+        d1Bookmark: "first",
+      }),
+      dispatchAffectedPathsSync(h.env, ORIGIN, ["/b"], { d1Bookmark: "second" }),
+      dispatchQueueProvenance(h.env, ORIGIN, ["entry:2"], ["entries"]),
+    ]);
+    const rows = h.sqlite
+      .query("SELECT generation,meta_json,retry_payload_json FROM background_jobs")
+      .all() as { generation: number; meta_json: string; retry_payload_json: string }[];
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.generation).toBe(3);
+    expect(rows[0]!.meta_json).toBe(rows[0]!.retry_payload_json);
+    const expected = {
+      scope: "deps",
+      paths: ["/a", "/b", "/queued"],
+      structuralTables: ["entries", "entry_tags"],
+      targets: ["entry:1", "entry:2"],
+      d1Bookmark: "first-primary",
+    };
+    expect(JSON.parse(rows[0]!.meta_json)).toMatchObject(expected);
+    expect(bodyOf(h.sent.at(-1)!).data).toMatchObject(expected);
+  });
+
+  test("simultaneous first writers merge structural facts, targets and both payloads", async () => {
+    const h = createHarness();
+    await Promise.all([
+      dispatchAffectedPathsSync(h.env, ORIGIN, [], {
+        structuralTables: ["entry_tags"],
+        targets: ["entry:7"],
+        d1Bookmark: "earlier",
+      }),
+      dispatchAffectedPathsSync(h.env, ORIGIN, ["/a"], { d1Bookmark: "later" }),
+      dispatchAffectedPathsSync(h.env, ORIGIN, ["/b"]),
+    ]);
+    const job = (await findActiveJobByDedupeKey(h.db, "mirror:deps"))!;
+    expect(jobCount(h.sqlite)).toBe(1);
+    expect(job.generation).toBe(3);
+    expect(job.meta).toMatchObject({
+      scope: "deps",
+      structuralTables: ["entry_tags"],
+      targets: ["entry:7"],
+      paths: ["/a", "/b"],
+      d1Bookmark: "first-primary",
+    });
+    const retry = await h.db
+      .prepare("SELECT retry_payload_json FROM background_jobs WHERE id = ?")
+      .bind(job.id)
+      .first<string>("retry_payload_json");
+    expect(JSON.parse(retry!)).toEqual(job.meta);
+    await handleMirrorRunNow({ env: h.env, origin: ORIGIN, job });
+    expect(bodyOf(h.sent.at(-1)!).data).toMatchObject({
+      structuralTables: ["entry_tags"],
+      targets: ["entry:7"],
+      d1Bookmark: "first-primary",
+    });
+  });
+
+  test("structural-only run-now retains intent and merged UTF-8 overflow promotes to compact full", async () => {
+    const h = createHarness();
+    await dispatchAffectedPathsSync(h.env, ORIGIN, [], {
+      structuralTables: ["categories"],
+      targets: ["category:1"],
+    });
+    const scheduled = (await findActiveJobByDedupeKey(h.db, "mirror:deps"))!;
+    await handleMirrorRunNow({ env: h.env, origin: ORIGIN, job: scheduled });
+    expect(bodyOf(h.sent.at(-1)!).data).toMatchObject({
+      scope: "deps",
+      paths: [],
+      structuralTables: ["categories"],
+      targets: ["category:1"],
+    });
+    for (const c of ["甲", "乙"])
+      await dispatchAffectedPathsSync(h.env, ORIGIN, [`/${c.repeat(2800)}`]);
+    await dispatchAffectedPathsSync(h.env, ORIGIN, ["/tiny"]);
+    const row = h.sqlite
+      .prepare("SELECT meta_json, retry_payload_json, retryable FROM background_jobs")
+      .get() as { meta_json: string; retry_payload_json: string; retryable: number };
+    expect(row.retryable).toBe(1);
+    expect(row.meta_json).toBe(row.retry_payload_json);
+    expect(JSON.parse(row.meta_json)).toMatchObject({ scope: "full", tier: "full" });
+    expect(row.meta_json.length).toBeLessThan(1024);
+  });
+
+  test("a running publisher retains ownership while newer generations wait", async () => {
+    const h = createHarness();
+    await enqueueMirrorFullDebounced(h.env, ORIGIN, "first");
+    const first = (await findActiveJobByDedupeKey(h.db, "mirror:full"))!;
+    expect(await claimMirrorPublisher(h.db, first.id, first.generation)).toBe(true);
+    await dispatchAffectedPathsSync(h.env, ORIGIN, ["/after-start"]);
+    const next = (await findActiveJobByDedupeKey(h.db, "mirror:deps"))!;
+    expect(next.meta.paths).toEqual(["/after-start"]);
+    expect(await claimMirrorPublisher(h.db, next.id, next.generation)).toBe(false);
+    await enqueueMirrorFullDebounced(h.env, ORIGIN, "second", { immediate: true });
+    const second = (await findActiveJobByDedupeKey(h.db, "mirror:full"))!;
+    expect(second.id).not.toBe(first.id);
+    expect((await getJobById(h.db, first.id))?.status).toBe("running");
+    expect(await claimMirrorPublisher(h.db, second.id, second.generation)).toBe(false);
+    await finishMirrorTaskIfLive(h.db, first.id, first.generation, "completed");
+    expect(await claimMirrorPublisher(h.db, second.id, second.generation + 1)).toBe(false);
+    expect(await claimMirrorPublisher(h.db, second.id, second.generation)).toBe(true);
+    expect(await isMirrorTaskSuperseded(h.db, first.id, first.generation)).toBe(true);
+  });
+});
+
+test("legacy payload drift is repaired and old generations cannot publish or finish absorbed successors", async () => {
+  const h = createHarness();
+  await dispatchAffectedPathsSync(h.env, ORIGIN, ["/old"]);
+  h.sqlite.exec(
+    `UPDATE background_jobs SET retry_payload_json = '{"paths":["/retry"],"structuralTables":["entries"]}'`,
+  );
+  await dispatchAffectedPathsSync(h.env, ORIGIN, ["/new"]);
+  const deps = (await findActiveJobByDedupeKey(h.db, "mirror:deps"))!;
+  expect(deps.meta.paths).toEqual(["/new", "/old", "/retry"]);
+  expect(deps.meta.structuralTables).toEqual(["entries"]);
+  const owner = (await createBackgroundJob(h.db, { type: "mirror:sync", status: "queued" }))!;
+  const other = (await createBackgroundJob(h.db, { type: "mirror:sync", status: "queued" }))!;
+  expect(await claimMirrorPublisher(h.db, owner.id, 1)).toBe(true);
+  const jobId = "race";
+  const plan = {
+    jobId,
+    scope: "deps",
+    startedAt: new Date().toISOString(),
+    epoch: 3,
+    baseKeys: ["index.html"],
+    keysToDelete: [],
+    writtenKeys: [],
+    pathsToWrite: [],
+    taskJobId: owner.id,
+    taskGeneration: 1,
+    absorbedJobs: [
+      { id: deps.id, generation: deps.generation },
+      { id: other.id, generation: 1 },
+    ],
+  };
+  h.stored.set(mirrorJobPlanKey(jobId), JSON.stringify(plan));
+  await dispatchAffectedPathsSync(h.env, ORIGIN, ["/newer"]);
+  await mirrorRuntime.processMirrorFinalize(h.env, {
+    jobId,
+    origin: ORIGIN,
+    taskJobId: owner.id,
+    taskGeneration: 2,
+  });
+  expect(h.stored.has(MANIFEST_KEY)).toBe(false);
+  expect((await getJobById(h.db, other.id))?.status).toBe("queued");
+  await mirrorRuntime.processMirrorFinalize(h.env, {
+    jobId,
+    origin: ORIGIN,
+    taskJobId: owner.id,
+    taskGeneration: 1,
+  });
+  expect(h.stored.has(MANIFEST_KEY)).toBe(true);
+  expect((await getJobById(h.db, owner.id))?.status).toBe("completed");
+  expect((await getJobById(h.db, other.id))?.status).toBe("completed");
+  expect((await getJobById(h.db, deps.id))?.status).toBe("scheduled");
+});
+
+test("a draft compile miss is private but publication before initial indexing requests reconciliation", async () => {
+  const h = createHarness({
+    initialR2: {
+      [MANIFEST_KEY]: JSON.stringify({ epoch: 1, keys: ["index.html"] }),
+      [PAGE_INPUT_DEPS_R2_KEY]: JSON.stringify({ byPath: { "/": ["entries:list"] } }),
+    },
+  });
+  h.sqlite.exec("INSERT INTO entries (id,slug,status) VALUES (1,'new','draft')");
+  await dispatchQueueProvenance(h.env, ORIGIN, ["entry:1"], []);
+  expect(h.sent).toHaveLength(0);
+  h.sqlite.exec("UPDATE entries SET status='published' WHERE id=1");
+  await dispatchQueueProvenance(h.env, ORIGIN, ["entry:1"], []);
+  expect(bodyOf(h.sent[0]!).data).toMatchObject({
+    scope: "deps",
+    structuralTables: ["entries"],
+    targets: ["entry:1"],
+  });
+});
+
+test("hint union is order independent, associative and idempotent", () => {
+  const a = { paths: ["/b", "/a"], d1Bookmark: "one" };
+  const b = { paths: [], structuralTables: ["entries"], targets: ["entry:3"] };
+  const c = { paths: ["/c"], structuralTables: ["tags"], d1Bookmark: "two" };
+  const joined = mergeMirrorIntent(a, b, c);
+  expect(joined).toEqual({
+    scope: "deps",
+    paths: ["/a", "/b", "/c"],
+    structuralTables: ["entries", "tags"],
+    targets: ["entry:3"],
+    d1Bookmark: "first-primary",
+  });
+  expect(mergeMirrorIntent(b, mergeMirrorIntent(c, a))).toEqual(joined);
+  expect(mergeMirrorIntent(joined, joined)).toEqual(joined);
+  expect(mergeMirrorIntent(joined, { scope: "full" })).toEqual({
+    scope: "full",
+    tier: "full",
+    d1Bookmark: "first-primary",
+  });
+});
+
+test("a generation changed during SSR cannot PUT older bytes", async () => {
+  const h = createHarness({ initialR2: { "post/a/index.html": "new" } });
+  const task = (await createBackgroundJob(h.db, { type: "mirror:sync", status: "running" }))!;
+  useSpy(webHost, "handleSsrRequest").mockImplementation(async () => {
+    h.sqlite
+      .prepare("UPDATE background_jobs SET generation = generation + 1 WHERE id = ?")
+      .run(task.id);
+    return new Response("old");
+  });
+  const out = await renderPathToR2Detailed(
+    h.bucket,
+    h.env,
+    ORIGIN,
+    "/post/a",
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    { taskJobId: task.id, taskGeneration: task.generation },
+  );
+  expect(out.status).toBe("failed");
+  expect(h.stored.get("post/a/index.html")).toBe("new");
+  expect(h.operations).not.toContain("put:post/a/index.html");
+});
+
+test("SDK retries cannot supersede a scheduled or running successor", async () => {
+  for (const running of [false, true]) {
+    const h = createHarness();
+    await dispatchAffectedPathsSync(h.env, ORIGIN, ["/old"]);
+    const first = (await findActiveJobByDedupeKey(h.db, "mirror:deps"))!;
+    if (running) await finishJob(h.db, first.id, "failed");
+    else await finishMirrorTaskIfLive(h.db, first.id, first.generation, "failed");
+    await dispatchAffectedPathsSync(h.env, ORIGIN, ["/fresh"]);
+    const fresh = (await findActiveJobByDedupeKey(h.db, "mirror:deps"))!;
+    if (running) expect(await claimMirrorPublisher(h.db, fresh.id, fresh.generation)).toBe(true);
+    const retry = (await retryBackgroundJob(h.db, h.env, first.id))!;
+    expect(retry.meta.paths).toEqual(["/old"]);
+    expect(retry.dedupeKey).toBeNull();
+    expect((await getJobById(h.db, fresh.id))?.status).toBe(running ? "running" : "scheduled");
+    if (running) expect(await claimMirrorPublisher(h.db, retry.id, retry.generation)).toBe(false);
+  }
+});
+
+test("lost chunks expire before a successor claims a primary-backed recovery rebuild", async () => {
+  const h = createHarness();
+  await dispatchAffectedPathsSync(h.env, ORIGIN, ["/first"]);
+  const owner = (await findActiveJobByDedupeKey(h.db, "mirror:deps"))!;
+  expect(await claimMirrorPublisher(h.db, owner.id, owner.generation)).toBe(true);
+  h.sqlite.exec("UPDATE background_jobs SET updated_at = '2000-01-01T00:00:00.000Z'");
+  await dispatchAffectedPathsSync(h.env, ORIGIN, ["/next"]);
+  const next = (await findActiveJobByDedupeKey(h.db, "mirror:deps"))!;
+  const result = await mirrorRuntime.dispatchMirrorSyncChunked(
+    h.env,
+    ORIGIN,
+    { scope: "deps", paths: ["/next"] },
+    { taskJobId: next.id, taskGeneration: next.generation },
+  );
+  expect(result.busy).toBeUndefined();
+  expect(result.total).toBeGreaterThan(1);
+  expect((await getJobById(h.db, owner.id))?.status).toBe("failed");
+  expect(await isMirrorTaskSuperseded(h.db, owner.id, owner.generation)).toBe(true);
+});
+
+test("terminal chunk errors release publication on quota acknowledgement and retry exhaustion", async () => {
+  for (const error of [QUOTA_ERR, new Error("receipt failed")]) {
+    const h = createHarness();
+    await dispatchAffectedPathsSync(h.env, ORIGIN, ["/first"]);
+    const owner = (await findActiveJobByDedupeKey(h.db, "mirror:deps"))!;
+    await claimMirrorPublisher(h.db, owner.id, owner.generation);
+    useSpy(mirrorRuntime, "processMirrorRenderBatch").mockRejectedValueOnce(error);
+    const message = makeQueueMessage(
+      {
+        type: "mirror:render-batch",
+        data: {
+          jobId: "chunk",
+          origin: ORIGIN,
+          taskJobId: owner.id,
+          taskGeneration: owner.generation,
+        },
+      },
+      error === QUOTA_ERR ? 1 : 3,
+    );
+    await handleMirrorQueueBatch(makeBatch([message.msg]), h.env, async () => ({
+      invalidated: false,
+    }));
+    expect(message.state.acked).toBe(error === QUOTA_ERR ? 1 : 0);
+    expect((await getJobById(h.db, owner.id))?.status).toBe("failed");
+    await dispatchAffectedPathsSync(h.env, ORIGIN, ["/next"]);
+    const next = (await findActiveJobByDedupeKey(h.db, "mirror:deps"))!;
+    expect(await claimMirrorPublisher(h.db, next.id, next.generation)).toBe(true);
+  }
+});
+
+test("busy delivery backs off and stops without taking the active owner's lock", async () => {
+  const h = createHarness();
+  await dispatchAffectedPathsSync(h.env, ORIGIN, ["/owner"]);
+  const owner = (await findActiveJobByDedupeKey(h.db, "mirror:deps"))!;
+  await claimMirrorPublisher(h.db, owner.id, owner.generation);
+  await dispatchAffectedPathsSync(h.env, ORIGIN, ["/waiting"]);
+  const waiting = (await findActiveJobByDedupeKey(h.db, "mirror:deps"))!;
+  const body = bodyOf(h.sent.at(-1)!);
+  for (const deferrals of [0, 5, 12]) {
+    const delivery = makeQueueMessage({ ...body, deferrals });
+    const before = h.sent.length;
+    await handleMirrorQueueBatch(makeBatch([delivery.msg]), h.env, async () => ({
+      invalidated: false,
+    }));
+    expect(delivery.state.acked).toBe(1);
+    if (deferrals === 12) expect(h.sent.length).toBe(before);
+    else expect(h.sent.at(-1)?.options?.delaySeconds).toBe(deferrals === 0 ? 5 : 120);
+  }
+  expect((await getJobById(h.db, waiting.id))?.status).toBe("failed");
+  expect((await getJobById(h.db, owner.id))?.phase).toBe("mirror:publishing");
 });

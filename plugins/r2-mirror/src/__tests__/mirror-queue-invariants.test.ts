@@ -94,7 +94,7 @@ function setup(opts: { withDb?: boolean; siteOrigin?: string } = {}) {
   const dispatchSpy = track(mirrorMod, "dispatchMirrorSyncChunked").mockImplementation(
     async () =>
       ({
-        queued: true,
+        queued: false,
         written: 0,
         total: 0,
         deleted: 0,
@@ -213,7 +213,7 @@ describe("mirror-queue invariants (Spec)", () => {
     const withJob = makeMessage({
       body: mirrorBody(
         { origin: ORIGIN_A, scope: "deps", paths: [] },
-        { id: "job-empty", generation: 3 },
+        { id: "job-empty", generation: 2 },
       ),
     });
     await processMirrorSyncMessages([noJob.msg, withJob.msg], h.env);
@@ -223,8 +223,7 @@ describe("mirror-queue invariants (Spec)", () => {
     expect(withJob.ack).toHaveBeenCalledTimes(1);
     expect(noJob.retry).not.toHaveBeenCalled();
     expect(withJob.retry).not.toHaveBeenCalled();
-    expect(h.markRunningSpy).toHaveBeenCalledTimes(1);
-    expect(h.markRunningSpy).toHaveBeenCalledWith(h.db, "job-empty");
+    expect(h.markRunningSpy).not.toHaveBeenCalled();
     expect(h.finishSpy).toHaveBeenCalledTimes(1);
     expect(h.finishSpy).toHaveBeenCalledWith(h.db, "job-empty", 2, "completed");
   });
@@ -294,7 +293,7 @@ describe("mirror-queue invariants (Spec)", () => {
     expect(h.finishSpy).not.toHaveBeenCalled();
   });
 
-  test("Live envelope marks job running, propagates jobId/generation, merges filtered meta.paths", async () => {
+  test("Live envelope passes generation to the publisher claim and merges filtered meta.paths", async () => {
     const h = setup();
     const statuses: Array<JobDto["status"]> = ["scheduled", "queued", "running"];
     const origins = [ORIGIN_A, ORIGIN_B, ORIGIN_C];
@@ -311,7 +310,7 @@ describe("mirror-queue invariants (Spec)", () => {
       makeMessage({
         body: mirrorBody(
           { origin: origins[i], scope: "deps", paths: ["/data-a"] },
-          { id: job.id, generation: job.generation + 2 },
+          { id: job.id, generation: job.generation },
         ),
       }),
     );
@@ -322,7 +321,7 @@ describe("mirror-queue invariants (Spec)", () => {
 
     expect(h.dispatchSpy).toHaveBeenCalledTimes(3);
     for (let i = 0; i < 3; i++) {
-      expect(h.markRunningSpy).toHaveBeenNthCalledWith(i + 1, h.db, jobs[i]!.id);
+      expect(h.markRunningSpy).not.toHaveBeenCalled();
       expect(h.dispatchSpy.mock.calls[i]?.[1]).toBe(origins[i]);
       expect(h.dispatchSpy.mock.calls[i]?.[2]).toEqual({
         scope: "deps",
@@ -425,13 +424,9 @@ describe("mirror-queue invariants (Spec)", () => {
     expect(h.finishSpy).not.toHaveBeenCalled();
   });
 
-  test("Full promotion via scope/tier/structuralTables does one full dispatch per origin", async () => {
+  test("Full promotion via scope/tier does one full dispatch per origin", async () => {
     const h = setup();
-    const triggers: Array<Record<string, unknown>> = [
-      { scope: "full" },
-      { tier: "full" },
-      { structuralTables: ["entries"] },
-    ];
+    const triggers: Array<Record<string, unknown>> = [{ scope: "full" }, { tier: "full" }];
     for (const trigger of triggers) {
       h.dispatchSpy.mockClear();
       h.finishSpy.mockClear();
@@ -452,7 +447,30 @@ describe("mirror-queue invariants (Spec)", () => {
     }
   });
 
-  test("Full dispatch absorbs same-origin live jobs as completed except primary and acks all", async () => {
+  test("queued dispatch keeps absorbed generations live until publication", async () => {
+    const h = setup();
+    h.liveJobsById([makeJob({ id: "a" }), makeJob({ id: "b", generation: 3 })]);
+    h.dispatchSpy.mockResolvedValueOnce({ queued: true, total: 8, written: 0 });
+    const first = makeMessage({
+      body: mirrorBody(
+        { origin: ORIGIN_A, structuralTables: ["entries"] },
+        { id: "a", generation: 1 },
+      ),
+    });
+    const second = makeMessage({
+      body: mirrorBody({ origin: ORIGIN_A, paths: ["/b"] }, { id: "b", generation: 3 }),
+    });
+    await processMirrorSyncMessages([first.msg, second.msg], h.env);
+    expect(h.dispatchSpy.mock.calls[0]?.[2]).toEqual({
+      scope: "deps",
+      paths: ["/b"],
+      structuralTables: ["entries"],
+    });
+    expect(h.dispatchSpy.mock.calls[0]?.[3]?.absorbedJobs).toEqual([{ id: "a", generation: 1 }]);
+    expect(h.finishSpy).not.toHaveBeenCalled();
+  });
+
+  test("Inline full dispatch absorbs same-origin live jobs as completed except primary and acks all", async () => {
     const h = setup();
     h.liveJobsById([
       makeJob({ id: "j-full", generation: 4, status: "scheduled" }),
@@ -460,7 +478,7 @@ describe("mirror-queue invariants (Spec)", () => {
       makeJob({ id: "j-d2", generation: 3, status: "running" }),
     ]);
     const mFull = makeMessage({
-      body: mirrorBody({ origin: ORIGIN_A, scope: "full" }, { id: "j-full", generation: 5 }),
+      body: mirrorBody({ origin: ORIGIN_A, scope: "full" }, { id: "j-full", generation: 4 }),
     });
     const mD1 = makeMessage({
       body: mirrorBody({ origin: ORIGIN_A, paths: ["/d1"] }, { id: "j-d1", generation: 1 }),
@@ -481,6 +499,10 @@ describe("mirror-queue invariants (Spec)", () => {
         startedAt: undefined,
         taskJobId: "j-full",
         taskGeneration: 4,
+        absorbedJobs: [
+          { id: "j-d1", generation: 1 },
+          { id: "j-d2", generation: 3 },
+        ],
       },
     );
     expect(h.finishSpy.mock.calls.map((c) => c.slice(0, 4))).toEqual([
@@ -634,10 +656,11 @@ describe("mirror-queue invariants (Spec)", () => {
     expect(h.dispatchSpy.mock.calls[0]?.[1]).toBe(ORIGIN_A);
     expect(h.dispatchSpy.mock.calls[0]?.[2]).toEqual({
       scope: "deps",
-      paths: ["/p2", "/p1", "/p3", "/p4"],
+      paths: ["/p1", "/p2", "/p3", "/p4"],
     });
     expect(h.dispatchSpy.mock.calls[0]?.[3]).toEqual({
-      d1Bookmark: "bm-2",
+      d1Bookmark: "first-primary",
+      absorbedJobs: [{ id: "j-a1", generation: 1 }],
       trackProgress: true,
       startedAt: t2,
       taskJobId: "j-a2",
@@ -858,7 +881,7 @@ describe("mirror-queue invariants (Spec)", () => {
     expect(mFresh.ack).not.toHaveBeenCalled();
   });
 
-  test("D1 quota error during full or deps dispatch acks affected messages without marking failed", async () => {
+  test("D1 quota error during full or deps dispatch acks affected messages and releases tracked jobs", async () => {
     const h = setup();
     h.liveJobsById([
       makeJob({ id: "jf", generation: 1 }),
@@ -881,7 +904,7 @@ describe("mirror-queue invariants (Spec)", () => {
       expect(m.ack).toHaveBeenCalledTimes(1);
       expect(m.retry).not.toHaveBeenCalled();
     }
-    expect(h.finishSpy).not.toHaveBeenCalled();
+    expect(h.finishSpy).toHaveBeenCalledTimes(2);
 
     h.dispatchSpy.mockClear();
     h.dispatchSpy.mockRejectedValueOnce(QUOTA_ERR);
@@ -899,7 +922,7 @@ describe("mirror-queue invariants (Spec)", () => {
       expect(m.ack).toHaveBeenCalledTimes(1);
       expect(m.retry).not.toHaveBeenCalled();
     }
-    expect(h.finishSpy).not.toHaveBeenCalled();
+    expect(h.finishSpy).toHaveBeenCalledTimes(3);
   });
 
   test("Error in finishTrackedJobs during final-attempt failure handling is logged and retries msgs", async () => {
@@ -1059,7 +1082,7 @@ describe("mirror-queue invariants (Spec)", () => {
 });
 
 describe("mirror-queue characterization [provisional]", () => {
-  test("[provisional] same-origin full dispatch uses LAST full message's bookmark/startedAt/job and ORs trackProgress", async () => {
+  test("[provisional] same-origin full dispatch uses primary for conflicting bookmarks and ORs trackProgress", async () => {
     const h = setup();
     h.liveJobsById([
       makeJob({ id: "j-full-1", generation: 1 }),
@@ -1097,7 +1120,8 @@ describe("mirror-queue characterization [provisional]", () => {
       ORIGIN_A,
       { scope: "full", tier: "full" },
       {
-        d1Bookmark: "bm-last",
+        d1Bookmark: "first-primary",
+        absorbedJobs: [{ id: "j-full-1", generation: 1 }],
         trackProgress: true,
         startedAt: "2026-03-01T00:00:02.000Z",
         taskJobId: "j-full-2",
@@ -1111,7 +1135,7 @@ describe("mirror-queue characterization [provisional]", () => {
     expect(m2.ack).toHaveBeenCalledTimes(1);
   });
 
-  test("[provisional] full dispatch without jobId absorbs same-origin live deps jobs and passes taskJobId=undefined", async () => {
+  test("[provisional] an untracked full borrows the live generation of a grouped job", async () => {
     const h = setup();
     h.liveJobsById([
       makeJob({ id: "j-d1", generation: 1 }),
@@ -1128,12 +1152,12 @@ describe("mirror-queue characterization [provisional]", () => {
 
     expect(h.dispatchSpy).toHaveBeenCalledTimes(1);
     expect(h.dispatchSpy.mock.calls[0]?.[3]).toMatchObject({
-      taskJobId: undefined,
-      taskGeneration: undefined,
+      taskJobId: "j-d2",
+      taskGeneration: 2,
+      absorbedJobs: [{ id: "j-d1", generation: 1 }],
     });
     expect(h.finishSpy.mock.calls.map((c) => c.slice(0, 4))).toEqual([
       [h.db, "j-d1", 1, "completed"],
-      [h.db, "j-d2", 2, "completed"],
     ]);
     for (const m of [mFull, mD1, mD2]) expect(m.ack).toHaveBeenCalledTimes(1);
   });
@@ -1150,7 +1174,7 @@ describe("mirror-queue characterization [provisional]", () => {
     expect(m.ack).toHaveBeenCalledTimes(1);
   });
 
-  test("[provisional] deps message with structuralTables is treated as full dispatch (scope='deps')", async () => {
+  test("[provisional] structural hints reach the route planner alongside dependency hits", async () => {
     const h = setup();
     const m = makeMessage({
       body: mirrorBody({
@@ -1163,7 +1187,11 @@ describe("mirror-queue characterization [provisional]", () => {
     await processMirrorSyncMessages([m.msg], h.env);
 
     expect(h.dispatchSpy).toHaveBeenCalledTimes(1);
-    expect(h.dispatchSpy.mock.calls[0]?.[2]).toEqual({ scope: "full", tier: "full" });
+    expect(h.dispatchSpy.mock.calls[0]?.[2]).toEqual({
+      scope: "deps",
+      paths: ["/a"],
+      structuralTables: ["entries"],
+    });
     expect(m.ack).toHaveBeenCalledTimes(1);
     expect(m.retry).not.toHaveBeenCalled();
   });
@@ -1346,12 +1374,11 @@ describe("mirror-queue characterization [provisional]", () => {
     });
     await processMirrorSyncMessages([m.msg], h.env);
 
-    expect(h.markRunningSpy).toHaveBeenCalledTimes(1);
-    expect(h.markRunningSpy).toHaveBeenCalledWith(h.db, "j-eq");
+    expect(h.markRunningSpy).not.toHaveBeenCalled();
     expect(h.dispatchSpy).toHaveBeenCalledTimes(1);
     expect(h.dispatchSpy.mock.calls[0]?.[2]).toEqual({
       scope: "deps",
-      paths: ["/p", "/from-meta"],
+      paths: ["/from-meta", "/p"],
     });
     expect(h.dispatchSpy.mock.calls[0]?.[3]).toMatchObject({
       taskJobId: "j-eq",

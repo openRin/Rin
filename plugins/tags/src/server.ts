@@ -1,3 +1,4 @@
+import { TAG_RULES } from "./provenance.ts";
 import "@openrin/blog-core/events";
 import { PUBLIC_ENTRY_LISTED_SQL } from "@openrin/blog-core/fast-reader";
 import { registerBlogPermissions } from "@openrin/blog-core/rbac";
@@ -39,10 +40,7 @@ export const tagsServerPlugin = defineServerPlugin({
     ctx.inject(["cache"], (cacheCtx) => {
       const cache = cacheCtx.require("cache");
       if (cache.registerTableProvenance) {
-        cacheCtx.onDispose(cache.registerTableProvenance({ table: "tags", structural: true }));
-        cacheCtx.onDispose(
-          cache.registerTableProvenance({ table: "entry_tags", structural: true }),
-        );
+        for (const rule of TAG_RULES) cacheCtx.onDispose(cache.registerTableProvenance(rule));
       }
     });
 
@@ -62,12 +60,12 @@ export const tagsServerPlugin = defineServerPlugin({
               entrySlug
                 ? targetDb
                     .prepare(
-                      "INSERT OR IGNORE INTO entry_tags (entry_id, tag_id, created_at) SELECT e.id, t.id, ? FROM entries e, tags t WHERE e.slug = ? AND t.slug = ? LIMIT 1",
+                      "INSERT OR IGNORE INTO entry_tags (entry_id, tag_id, created_at) SELECT e.id, t.id, ? FROM entries e, tags t WHERE e.slug = ? AND t.slug = ? LIMIT 1 RETURNING entry_id",
                     )
                     .bind(nowIso, entrySlug, tagSlug)
                 : targetDb
                     .prepare(
-                      "INSERT OR IGNORE INTO entry_tags (entry_id, tag_id, created_at) SELECT ?, id, ? FROM tags WHERE slug = ? LIMIT 1",
+                      "INSERT OR IGNORE INTO entry_tags (entry_id, tag_id, created_at) SELECT ?, id, ? FROM tags WHERE slug = ? LIMIT 1 RETURNING entry_id",
                     )
                     .bind(entryId, nowIso, tagSlug),
             );
@@ -98,7 +96,7 @@ export const tagsServerPlugin = defineServerPlugin({
                 .bind(tagSlug, tagSlug, nowIso),
               targetDb
                 .prepare(
-                  "INSERT OR IGNORE INTO entry_tags (entry_id, tag_id, created_at) SELECT ?, id, ? FROM tags WHERE slug = ? LIMIT 1",
+                  "INSERT OR IGNORE INTO entry_tags (entry_id, tag_id, created_at) SELECT ?, id, ? FROM tags WHERE slug = ? LIMIT 1 RETURNING entry_id",
                 )
                 .bind(entryId, nowIso, tagSlug),
             );

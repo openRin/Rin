@@ -31,6 +31,7 @@ import {
 } from "../server/mirror.ts";
 
 const DEPS_KEY = "_rin_mirror_deps.json";
+const validDeps = JSON.stringify({ byPath: { "/": ["site:siteName"] } });
 const spies: Array<{ mockRestore: () => void }> = [];
 
 afterEach(() => {
@@ -152,6 +153,7 @@ describe("Track 1 invariants: deps, 404/410 gone cleanup, slim manifest & concur
     const siteSpy = spyOn(fastReaderMod, "fetchSiteContextFast").mockResolvedValue(makeFakeSite());
     spies.push(siteSpy);
     const { bucket } = createMemoryR2({
+      [DEPS_KEY]: validDeps,
       [MANIFEST_KEY]: JSON.stringify({
         epoch: 4,
         keys: ["index.html", "post/a/index.html"],
@@ -196,6 +198,7 @@ describe("Track 1 invariants: deps, 404/410 gone cleanup, slim manifest & concur
 
     const bucket = {
       async get(key: string) {
+        if (key === DEPS_KEY) return { text: async () => validDeps };
         if (key === MANIFEST_KEY) {
           manifestStarted = true;
           await manifestGate;
@@ -511,6 +514,7 @@ describe("Track 1 invariants: deps, 404/410 gone cleanup, slim manifest & concur
     spies.push(siteSpy, ssrSpy);
 
     const { bucket, store } = createMemoryR2({
+      [DEPS_KEY]: validDeps,
       [MANIFEST_KEY]: JSON.stringify({
         epoch: 4,
         keys: ["post/e500/index.html", "post/e503/index.html", "post/ethrow/index.html"],
@@ -644,6 +648,7 @@ describe("Track 1 invariants: deps, 404/410 gone cleanup, slim manifest & concur
     spies.push(siteSpy, ssrSpy, metaSpy);
 
     const { bucket, store } = createMemoryR2({
+      [DEPS_KEY]: validDeps,
       [MANIFEST_KEY]: JSON.stringify({
         epoch: 4,
         keys: [publicPathToR2Key("/"), publicPathToR2Key("/post/vanished")],
@@ -657,6 +662,8 @@ describe("Track 1 invariants: deps, 404/410 gone cleanup, slim manifest & concur
     const { db } = createJobTrackingDb();
     const env = { DB: db, SITE_BUCKET: bucket } as unknown as RinEnv;
 
+    bucket.head = (async (key: string) =>
+      key === "index.html" ? { customMetadata: { mirrorHash: sameHash } } : null) as never;
     const mut = await syncMirrorMutation(env, "https://blog.example", {
       scope: "deps",
       paths: ["/post/vanished", "/"],
@@ -941,13 +948,18 @@ describe("Track 1 edge-case invariants: paths, markers, finalize & helpers", () 
         "1": ["a/index.html", "keep/index.html"],
         "2": ["b/index.html"],
         "3": ["keep/index.html"],
+        "4": ["never-published/index.html"],
       },
-      pluginKeys: { demo: ["c/index.html", "keep/index.html"], empty: ["b/index.html"] },
+      pluginKeys: {
+        demo: ["c/index.html", "keep/index.html", "never-published/index.html"],
+        empty: ["b/index.html"],
+      },
     };
     const stats = await finalizeSmallMirrorPlan(bucket, env, "https://blog.example", plan, [], {
       startedAt: "2026-01-01T00:00:00.000Z",
       unchangedKeys: ["keep/index.html"],
       goneKeys: ["b/index.html", "c/index.html"],
+      failedKeys: ["never-published/index.html"],
       hashes: { "keep/index.html": "hk2" },
       depEntries: [{ path: "/keep", tags: ["entry:4", "tag:new"] }],
     });
@@ -1120,6 +1132,7 @@ describe("Track 1 edge-case invariants: paths, markers, finalize & helpers", () 
         },
         entryKeys: { "1": ["gone0/index.html", "fail/index.html"] },
         totalChunks: 3,
+        absorbedJobs: [{ id: "job-absorbed", generation: 3 }],
         taskJobId: "job-1",
         taskGeneration: 1,
       } satisfies Partial<MirrorJobPlan> as MirrorJobPlan),
@@ -1175,8 +1188,11 @@ describe("Track 1 edge-case invariants: paths, markers, finalize & helpers", () 
     expect(store.has(planKey)).toBe(false);
     expect(store.has(lockKey)).toBe(false);
     for (let i = 0; i < 3; i++) expect(store.has(mirrorJobChunkKey(jobId, i))).toBe(false);
-    const finishCall = jobUpdates.find((u) => u.sql.includes("status = ?"));
-    expect(finishCall?.args[0]).toBe("failed");
+    const finishes = jobUpdates.filter((u) => u.sql.includes("status = ?"));
+    expect(finishes.map((u) => [u.args[0], ...u.args.slice(-2)])).toEqual([
+      ["failed", "job-absorbed", 3],
+      ["failed", "job-1", 1],
+    ]);
   });
 
   test("planFull with plugins=null preserves previous.pluginKeys, baseKeys, hashes and blocks deletion", async () => {
@@ -1355,6 +1371,7 @@ describe("Track 1 edge-case invariants: paths, markers, finalize & helpers", () 
     expect(bound as unknown).not.toBe(db);
     expect((bound.prepare("SELECT 1") as unknown as { self: unknown }).self).toBe(session);
     expect((bound.batch([] as never) as unknown as { self: unknown }).self).toBe(session);
+    expect(bound.withSession("first-unconstrained") as unknown).toBe(session);
     expect(calls).toEqual(["withSession:bm-123:root"]);
     expect(bound.withSession("other") as unknown).toBe(session);
     expect(calls[1]).toBe("withSession:other:root");

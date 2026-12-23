@@ -14,6 +14,7 @@ import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
 import { resolveTaskQueue } from "@openrin/server/bindings";
 import { AppError, validateJson } from "@openrin/server/errors";
+import { captureCommentWrites } from "../provenance.ts";
 import { enqueueApprovedCommentNotifications } from "./comment-notifications.ts";
 import {
   buildCreatedCommentDto,
@@ -39,6 +40,7 @@ export function registerAdminCommentWriteRoutes(
       const chunks = chunkArray([...new Set(input.ids)], 80);
       const nowIso = new Date().toISOString();
 
+      const refine = captureCommentWrites(c.get("writeProvenance"));
       let batchResults: D1Result[];
       let resultOffset = 0;
       const previouslyPendingIds: number[] = [];
@@ -48,7 +50,7 @@ export function registerAdminCommentWriteRoutes(
         const detachStmts = chunks.map((chunk) =>
           rawDb
             .prepare(
-              `UPDATE comments SET parent_id = NULL WHERE parent_id IN (${inPlaceholders(chunk.length)})`,
+              `UPDATE comments SET parent_id = NULL WHERE parent_id IN (${inPlaceholders(chunk.length)}) RETURNING entry_id, status`,
             )
             .bind(...chunk),
         );
@@ -97,12 +99,18 @@ export function registerAdminCommentWriteRoutes(
 
       const affectedIds: number[] = [];
       const publicAffectedEntryIdSet = new Set<number>();
-      for (let i = resultOffset; i < resultOffset + chunks.length; i += 1) {
+      const tracedRows: { entry_id?: number }[] = [];
+      for (
+        let i = input.action === "delete" ? 0 : resultOffset;
+        i < resultOffset + chunks.length;
+        i += 1
+      ) {
         for (const row of (batchResults[i]?.results ?? []) as Array<{
           id?: number;
           entry_id?: number;
           status?: string;
         }>) {
+          tracedRows.push(row);
           if (typeof row.id === "number") affectedIds.push(row.id);
           const changedPublic =
             input.action === "delete"
@@ -116,6 +124,7 @@ export function registerAdminCommentWriteRoutes(
         }
       }
       const publicAffectedEntryIds = [...publicAffectedEntryIdSet];
+      refine(tracedRows, publicAffectedEntryIds);
       if (input.action === "delete" && affectedIds.length > 0) {
         try {
           await batchStatements(
@@ -210,6 +219,7 @@ export function registerAdminCommentWriteRoutes(
 
     const resolvedGuestName =
       input.guestName || (input.userId ? "" : user.displayName || user.username || "Admin");
+    const refine = captureCommentWrites(c.get("writeProvenance"));
     const { inserted, cacheEpoch } = await insertCommentRow({
       db: rawDb,
       rawDb,
@@ -229,6 +239,7 @@ export function registerAdminCommentWriteRoutes(
       },
     });
 
+    refine([inserted], inserted.status === "approved" ? [input.entryId] : []);
     if (inserted.status === "approved" && inserted.parent_id !== null && resolveTaskQueue(c.env)) {
       const siteOrigin = resolveSiteOrigin(c.env.SITE_ORIGIN, c.req.url);
       await enqueueApprovedCommentNotifications(rawDb, c.env, [inserted.id], siteOrigin, {

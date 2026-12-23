@@ -1,6 +1,7 @@
 import { registerBlogPermissions } from "@openrin/blog-core/rbac";
 import { isMissingTableError } from "@openrin/core";
 import type { RinEnv, Router, ServerEnv } from "@openrin/server";
+import { consumeWriteProvenance, isPublicFallbackTag } from "@openrin/server/input-provenance";
 import type { WorkerLifecycleHooks } from "@openrin/web-host";
 
 registerBlogPermissions();
@@ -59,6 +60,22 @@ export const hooks: WorkerLifecycleHooks = {
   metaExtraRoutes: [registerLazyFeedRoutes, registerLazySitemapRoute],
   onApiKernelInit: (kernel) => {
     registerBlogPermissions();
+    kernel
+      .service("cache")
+      ?.registerTableProvenance?.({ table: "notification_channels", privateFallback: true });
+    // The host skips onAfterApiMutation on an index miss. Check for an active
+    // publisher before that lookup, while a new reader may still be unindexed.
+    kernel.service("router")?.use("*", async (ctx, next) => {
+      await next();
+      if (!ctx.res.ok || ctx.res.headers.get("X-Rin-Task-Defer-Mirror") === "1") return;
+      const trace = consumeWriteProvenance(ctx.res);
+      if (!trace || trace.structuralTables.length || !trace.mutatedTags.some(isPublicFallbackTag))
+        return;
+      const { preservePublishingMutation } = await import("@openrin/plugin-r2-mirror/mirror-hooks");
+      await preservePublishingMutation(ctx.env as RinEnv, ctx.req.raw, trace.mutatedTags).catch(
+        (error) => console.warn("[mirror] Failed to retain concurrent mutation", error),
+      );
+    });
     kernel.provide(
       "mirrorSync" as never,
       (async (origin: string, env: RinEnv, options?: { background?: boolean }) => {

@@ -19,6 +19,7 @@ import {
   enqueueTaskBatch,
   requireTaskQueue,
 } from "@openrin/server/task-queue";
+import { captureEntryWrites } from "../provenance.ts";
 import { assertCanManageEntries } from "./entries-stale-renders.ts";
 import { COMPILE_TRANSLATION_TASK, computeContentHash } from "./translation-compile-constants.ts";
 
@@ -225,6 +226,7 @@ export function createEntryBulkRouter(): Router<ServerEnv> {
           }
         }
       });
+    const finishWrites = captureEntryWrites(c.get("writeProvenance"));
     let batchResults: D1Result<unknown>[];
     try {
       batchResults = await rawDb.batch([...prePubStmts, ...buildUpdateStmts(true)]);
@@ -243,6 +245,7 @@ export function createEntryBulkRouter(): Router<ServerEnv> {
     const affectedRows = collectAffectedEntryRows(batchResults, prePubStmts.length, chunks.length);
     const affectedIds = affectedRows.map((r) => r.id);
     if (affectedIds.length === 0) {
+      finishWrites([], []);
       return c.json({
         ok: true,
         action: input.action,
@@ -277,6 +280,7 @@ export function createEntryBulkRouter(): Router<ServerEnv> {
       );
     }
 
+    finishWrites(affectedIds, publicAffectedIds);
     await c.get("pluginHost")?.kernel.events.parallel("entry:after-batch", {
       db: rawDb as never,
       env: c.env as unknown as Record<string, unknown>,
