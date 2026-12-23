@@ -79,9 +79,19 @@ describe("comments plugin standalone island i18n & SSR markup", () => {
       '<ol data-rin-static-comments="" data-rin-comment-sort="newest" class="rin-comment-list">',
     );
     expect(html).toContain('<article class="rin-comment-card">');
+    expect(html).toContain('<div class="rin-comment-header">');
+    expect(html).toContain('<div class="rin-comment-author-meta">');
+    expect(html).toContain("rin-comment-author-name");
+    expect(html).toContain("rin-comment-time");
+    expect(html).toContain('<div class="rin-comment-header-actions">');
     expect(html).toContain('<ol data-rin-comment-replies="" class="rin-comment-replies">');
     expect(html).toContain('<p class="rin-comment-body" data-rin-comment-body="">');
     expect(html).toContain('class="rin-comment-reply-icon"');
     expect(html).not.toContain("rin-surface");
+
+    const css = readFileSync(resolve(SRC_DIR, "styles.less"), "utf8");
+    expect(css).toContain(
+      "padding-left: var(--rin-comment-meta-indent, var(--rin-comment-body-indent, 2rem));",
+    );
   });
 });

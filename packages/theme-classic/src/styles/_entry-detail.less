@@ -388,3 +388,18 @@
     animation: none;
   }
 }
+
+html.theme-classic {
+  --rin-comment-list-gap: 0;
+  --rin-comment-card-bg: transparent;
+  --rin-comment-card-border: 0;
+  --rin-comment-card-border-bottom: 1px solid color-mix(in srgb, var(--rin-border) 75%, transparent);
+  --rin-comment-card-last-border-bottom: 0;
+  --rin-comment-card-radius: 0;
+  --rin-comment-card-padding: 1rem 0;
+  --rin-comment-card-last-padding-bottom: 0;
+}
+
+html.theme-classic .rin-comment-list {
+  border-top: 1px solid color-mix(in srgb, var(--rin-border) 75%, transparent);
+}

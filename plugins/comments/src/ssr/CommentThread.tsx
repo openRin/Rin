@@ -2,7 +2,7 @@
 import type { CommentDTO } from "@openrin/blog-core/contracts";
 import type { TranslateFn } from "@openrin/i18n/async";
 import { Avatar } from "@openrin/theme-sdk";
-import { Badge, Column, Icon, Row, Text } from "@openrin/ui/ssr";
+import { Badge, Column, Icon, Text } from "@openrin/ui/ssr";
 import { Reply } from "lucide";
 import { formatDateTimeInTz } from "../lib/format-time.ts";
 
@@ -37,21 +37,21 @@ export function CommentThread({
   const itemClass = isReply ? "rin-comment-item rin-comment-reply-item" : "rin-comment-item";
 
   const authorName = (
-    <Text size="xs" weight="medium" truncate>
+    <Text size="sm" weight="semibold" truncate class="rin-comment-author-name">
       {comment.authorName}
     </Text>
   );
   const content = (
     <Column gap={2} data-rin-comment-content="">
-      <Row gap={2} align="center" justify="between" wrap>
-        <Row gap={2} align="center">
+      <div class="rin-comment-header">
+        <div class="rin-comment-header-main">
           <Avatar
             src={comment.authorAvatar ?? undefined}
             name={comment.authorName}
             size="sm"
             data-rin-comment-avatar=""
           />
-          <Row gap={2} align="center" wrap>
+          <div class="rin-comment-author-meta">
             {website && /^https?:\/\//i.test(website) ? (
               <a
                 href={website}
@@ -74,13 +74,18 @@ export function CommentThread({
                 {t("comments.repliedTo", { name: parentComment.authorName })}
               </a>
             )}
-          </Row>
-        </Row>
+            <time
+              class="rin-text rin-comment-time"
+              data-tone="muted"
+              data-size="xs"
+              datetime={comment.createdAt}
+            >
+              {formatDateTimeInTz(comment.createdAt, timezone)}
+            </time>
+          </div>
+        </div>
 
-        <Row gap={3} align="center">
-          <time class="rin-text" data-tone="muted" data-size="xs" datetime={comment.createdAt}>
-            {formatDateTimeInTz(comment.createdAt, timezone)}
-          </time>
+        <div class="rin-comment-header-actions">
           <button
             type="button"
             data-rin-comment-reply-btn=""
@@ -92,8 +97,8 @@ export function CommentThread({
             <Icon icon={Reply} size={12} class="rin-comment-reply-icon" />
             <span>{t("comments.reply")}</span>
           </button>
-        </Row>
-      </Row>
+        </div>
+      </div>
 
       <p class="rin-comment-body" data-rin-comment-body="">
         {comment.content}

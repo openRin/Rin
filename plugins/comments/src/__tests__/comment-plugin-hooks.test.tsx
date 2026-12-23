@@ -375,6 +375,11 @@ describe("comments plugin extension hooks", () => {
         { key: "os", label: "Linux" },
       ]);
       const serialized = JSON.stringify(listEl.children);
+      expect(serialized).toContain("rin-comment-header");
+      expect(serialized).toContain("rin-comment-author-meta");
+      expect(serialized).toContain("rin-comment-author-name");
+      expect(serialized).toContain("rin-comment-time");
+      expect(serialized).toContain("rin-comment-header-actions");
       expect(serialized).toContain("rin-comment-meta-list");
       expect(serialized).toContain("Linux");
     } finally {

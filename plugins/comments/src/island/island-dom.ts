@@ -111,8 +111,8 @@ function buildCommentElement(
   const nameSpan = el(
     "span",
     {
-      class: "rin-text",
-      dataset: { tone: "default", size: "xs", weight: "medium", truncate: "true" },
+      class: "rin-text rin-comment-author-name",
+      dataset: { tone: "default", size: "sm", weight: "semibold", truncate: "true" },
     },
     comment.authorName,
   );
@@ -163,39 +163,33 @@ function buildCommentElement(
     );
   }
 
-  const header = row(
-    { justify: "between", wrap: "true" },
-    "rin-row",
-    row(
-      {},
-      "rin-row",
-      avatar,
-      row(
-        { wrap: "true" },
-        "rin-row",
-        authorNode,
-        comment.isRegisteredUser ? badge(t("comments.authorBadge"), "accent") : null,
-        parentLink,
-      ),
-    ),
-    row(
-      {},
-      "rin-row",
-      el(
-        "time",
-        {
-          class: "rin-text",
-          datetime: comment.createdAt,
-          dataset: { tone: "muted", size: "xs" },
-        },
-        formatDateTimeInTz(comment.createdAt, timezone),
-      ),
-      pending
-        ? badge(t("comments.pendingBadge"), "warning", "rin-badge rin-comment-pending-badge")
-        : null,
-      replyBtn,
+  const authorMeta = el(
+    "div",
+    { class: "rin-comment-author-meta" },
+    authorNode,
+    comment.isRegisteredUser ? badge(t("comments.authorBadge"), "accent") : null,
+    parentLink,
+    el(
+      "time",
+      {
+        class: "rin-text rin-comment-time",
+        datetime: comment.createdAt,
+        dataset: { tone: "muted", size: "xs" },
+      },
+      formatDateTimeInTz(comment.createdAt, timezone),
     ),
   );
+
+  const mainGroup = el("div", { class: "rin-comment-header-main" }, avatar, authorMeta);
+  const actionsGroup = el(
+    "div",
+    { class: "rin-comment-header-actions" },
+    pending
+      ? badge(t("comments.pendingBadge"), "warning", "rin-badge rin-comment-pending-badge")
+      : null,
+    replyBtn,
+  );
+  const header = el("div", { class: "rin-comment-header" }, mainGroup, actionsGroup);
 
   const validMeta = Array.isArray(comment.meta)
     ? comment.meta
