@@ -9,7 +9,7 @@ export interface TimeWindow {
 
 export type DashboardTime = TimePresetKey | TimeWindow;
 
-export const TIME_PRESETS: Record<TimePresetKey, { hours: number }> = {
+const TIME_PRESETS: Record<TimePresetKey, { hours: number }> = {
   "1h": { hours: 1 },
   "24h": { hours: 24 },
   "7d": { hours: 168 },

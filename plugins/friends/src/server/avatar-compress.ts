@@ -1,12 +1,8 @@
 import type { RinEnv } from "@openrin/server";
 import { resolveImagesBinding } from "@openrin/server/bindings";
-import {
-  FRIEND_AVATAR_MAX_DIM,
-  FRIEND_AVATAR_QUALITY,
-  FRIEND_AVATAR_RECOMPRESS_SIZE_THRESHOLD,
-} from "../lib/avatar-compress-contracts.ts";
+import { FRIEND_AVATAR_MAX_DIM, FRIEND_AVATAR_QUALITY } from "../lib/avatar-compress-contracts.ts";
 
-export { FRIEND_AVATAR_MAX_DIM, FRIEND_AVATAR_QUALITY, FRIEND_AVATAR_RECOMPRESS_SIZE_THRESHOLD };
+export { FRIEND_AVATAR_MAX_DIM };
 
 const SKIPPED_AVATAR_MIMES = new Set(["image/svg+xml", "image/x-icon", "image/vnd.microsoft.icon"]);
 

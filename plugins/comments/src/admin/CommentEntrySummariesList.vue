@@ -2,10 +2,10 @@
 import { useAdminI18n } from "@openrin/admin-runtime";
 import { AdminListState } from "@openrin/admin-ui";
 import type { AdminCommentEntrySummaryDTO } from "@openrin/blog-core/contracts";
+import { formatDateTimeInTz } from "@openrin/blog-core/format-time";
 import { RinBadge, RinButton, RinCard, RinColumn, RinRow } from "@openrin/ui";
 import { ExternalLink } from "lucide-vue-next";
 import { computed } from "vue";
-import { formatDateTimeInTz } from "../lib/format-time.ts";
 import { resolveBrowserTimeZone } from "./helpers.ts";
 
 const props = defineProps<{

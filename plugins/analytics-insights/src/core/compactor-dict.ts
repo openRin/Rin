@@ -14,7 +14,7 @@ export interface DictKeyEntry {
   val: string;
 }
 
-export interface LegacyBucketRow {
+interface LegacyBucketRow {
   rowid: number;
   tier: number;
   dimension: number;
@@ -167,17 +167,6 @@ export async function internDictKeys(
     }
   }
   return result;
-}
-
-export async function hasLegacyBucketsRows(db: D1Database): Promise<boolean> {
-  try {
-    const row = await db.prepare("SELECT 1 AS hit FROM analytics_buckets LIMIT 1").first();
-    return Boolean(row);
-  } catch (error) {
-    const msg = error instanceof Error ? error.message : String(error);
-    if (msg.includes("no such table: analytics_buckets")) return false;
-    throw error;
-  }
 }
 
 export async function drainLegacyBucketsBatch(

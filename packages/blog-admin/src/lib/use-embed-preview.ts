@@ -74,7 +74,7 @@ export function clearEmbedPreviewCache(): void {
   loadedStylesheets.clear();
 }
 
-export async function ensureEmbedStylesheets(urls: readonly string[]): Promise<void> {
+async function ensureEmbedStylesheets(urls: readonly string[]): Promise<void> {
   if (typeof document === "undefined" || urls.length === 0) return;
   const pending: Promise<void>[] = [];
 

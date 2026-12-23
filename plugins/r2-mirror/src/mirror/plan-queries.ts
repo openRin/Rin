@@ -1,4 +1,3 @@
-import { isMissingTableError } from "@openrin/blog-core/fast-reader";
 import type { PublicSiteConfig } from "@openrin/contracts";
 import type { RinEnv } from "@openrin/server";
 import { buildTagPaths, publicPathToR2Key } from "./paths.ts";
@@ -110,22 +109,10 @@ export function chunkValues<T>(items: readonly T[], size = 80): T[][] {
   return chunks;
 }
 
-export function chunkIds(ids: readonly number[], size = 80): number[][] {
-  return chunkValues(ids, size);
-}
-
 export const MOMENTS_MIRROR_KEY_RE =
   /^(?:[a-z]{2}(?:-[a-z]{2})?\/)?moments(?:\/page\/\d+)?\/index\.html$/i;
 
-export function tagPageKeyRegex(slug: string): RegExp {
-  const escaped = slug.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(
-    `^(?:[a-z]{2}(?:-[a-z]{2})?\\/)?tags\\/${escaped}\\/page\\/\\d+\\/index\\.html$`,
-    "i",
-  );
-}
-
-export function tagMirrorKeyRegex(slug: string): RegExp {
+function tagMirrorKeyRegex(slug: string): RegExp {
   const escaped = slug.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp(
     `^(?:[a-z]{2}(?:-[a-z]{2})?\\/)?tags\\/${escaped}(?:\\/page\\/\\d+)?\\/index\\.html$`,
@@ -158,26 +145,6 @@ export function applyTagPlanRows(params: {
         }
       }
     }
-  }
-}
-
-export async function loadCategorySlugs(db: D1Database): Promise<string[]> {
-  try {
-    const res = await db.prepare("SELECT slug FROM categories").all<{ slug: string }>();
-    return (res.results ?? []).map((r) => r.slug).filter(Boolean);
-  } catch (err) {
-    if (isMissingTableError(err)) return [];
-    throw err;
-  }
-}
-
-export async function loadMomentsCount(db: D1Database): Promise<number> {
-  try {
-    const row = await db.prepare("SELECT COUNT(*) AS cnt FROM moments").first<{ cnt?: number }>();
-    return Number(row?.cnt ?? 0);
-  } catch (err) {
-    if (isMissingTableError(err)) return 0;
-    throw err;
   }
 }
 

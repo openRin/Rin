@@ -22,13 +22,13 @@ export interface ScenarioResult {
   dom?: DomHealthSnapshot;
 }
 
-export function formatBytes(bytes: number): string {
+function formatBytes(bytes: number): string {
   if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MiB`;
   if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
   return `${bytes} B`;
 }
 
-export function hasLoadedChunk(snapshot: NetworkSnapshot, substring: string): boolean {
+function hasLoadedChunk(snapshot: NetworkSnapshot, substring: string): boolean {
   const needle = substring.toLowerCase();
   return snapshot.requests.some(
     (r) => r.finished && !r.failed && r.url.toLowerCase().includes(needle),

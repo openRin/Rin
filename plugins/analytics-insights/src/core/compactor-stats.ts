@@ -36,9 +36,7 @@ function parseTierCounts(raw: unknown): AnalyticsCompactionTierCounts | undefine
   return { fine5m, hourly1h, daily1d };
 }
 
-export function parseCompactionStateJsonStrict(
-  rawJson: string | undefined,
-): AnalyticsCompactionState {
+function parseCompactionStateJsonStrict(rawJson: string | undefined): AnalyticsCompactionState {
   if (!rawJson) {
     return { lastCompactedAt: null, lastPrunedRows: 0 };
   }
@@ -127,7 +125,7 @@ export function buildStorageStatsFromTierCounts(
   };
 }
 
-export function extractTierCountsFromRows(
+function extractTierCountsFromRows(
   tierRows: ReadonlyArray<{ tier: number; cnt: number }>,
 ): AnalyticsCompactionTierCounts {
   let fine5m = 0;

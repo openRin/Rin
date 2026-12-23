@@ -1,28 +1,12 @@
 import type { BatchTranslateJobStatus, BatchTranslateMode } from "@openrin/blog-core/contracts";
 import { BLOG_SETTING_KEYS } from "@openrin/blog-core/contracts";
-import { isMissingTableError, readSetting, SETTING_KEYS } from "@openrin/core";
-import type { RinEnv } from "@openrin/server";
-import { resolveWorkersAi } from "@openrin/server/bindings";
-import type { StoredAiConfig } from "@openrin/server/settings-store";
+import { isMissingTableError, readSetting } from "@openrin/core";
 import { cancelBackgroundJob, createBackgroundJob, getJobById } from "@openrin/server/task-manager";
 
-export async function isAiConfigured(db: D1Database, env?: RinEnv): Promise<boolean> {
-  if (env && resolveWorkersAi(env)) {
-    return true;
-  }
-  const aiConfig = await readSetting<StoredAiConfig>(db, SETTING_KEYS.AI_CONFIG, {
-    apiUrl: "",
-    model: "",
-    prompt: "",
-    apiKey: "",
-  });
-  return Boolean(aiConfig.apiKey?.trim() && aiConfig.apiUrl?.trim());
-}
+const ACTIVE_TRANSLATE_JOB_STALE_MS_QUEUE = 10 * 60 * 1000;
+const ACTIVE_TRANSLATE_JOB_STALE_MS_ASYNC = 90 * 1000;
 
-export const ACTIVE_TRANSLATE_JOB_STALE_MS_QUEUE = 10 * 60 * 1000;
-export const ACTIVE_TRANSLATE_JOB_STALE_MS_ASYNC = 90 * 1000;
-
-export function isBatchTranslateJobActive(
+function isBatchTranslateJobActive(
   job: BatchTranslateJobStatus | null,
   nowMs = Date.now(),
 ): boolean {

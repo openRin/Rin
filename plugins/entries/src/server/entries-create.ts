@@ -28,8 +28,6 @@ import {
   utf8ByteLength,
 } from "./translation-compile-constants.ts";
 
-export { isUniqueSlugError };
-
 export function buildCompileTaskPayload(
   entryId: number,
   tr: InferOutput<typeof UpsertEntrySchema>["translations"][number],

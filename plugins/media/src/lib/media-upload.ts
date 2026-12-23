@@ -26,7 +26,6 @@ import { storeMediaVariants } from "./media-compress-variants.ts";
 import {
   ALLOWED_IMAGE_MIME_TO_EXT,
   isMissingBlurhashColumnError,
-  MAX_PUBLIC_AVATAR_BYTES,
   MAX_SVG_UPLOAD_BYTES,
   MAX_UPLOAD_BYTES,
   normalizeBlurHash,
@@ -51,14 +50,6 @@ export async function insertMediaAssetWithBlurhashFallback<
     return await insertRow(db, "media_assets", fallbackRowData);
   }
 }
-
-export {
-  ALLOWED_IMAGE_MIME_TO_EXT,
-  MAX_PUBLIC_AVATAR_BYTES,
-  MAX_SVG_UPLOAD_BYTES,
-  MAX_UPLOAD_BYTES,
-  toMediaDto,
-};
 
 export interface StoreUploadedImageOptions {
   preloadedS3Cfg?: StoredStorageConfig;

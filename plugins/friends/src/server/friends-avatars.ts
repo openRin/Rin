@@ -35,7 +35,7 @@ const SUPPORTED_SNIFFED_MIMES = new Set([
   "image/x-icon",
 ]);
 
-export function isSafeExternalAvatarUrl(rawUrl: string): boolean {
+function isSafeExternalAvatarUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl.trim());
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;

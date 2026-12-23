@@ -39,13 +39,13 @@ export interface WorkerModule {
   ) => Promise<Response>;
 }
 
-export interface DirStats {
+interface DirStats {
   rawBytes: number;
   gzipBytes: number;
   fileCount: number;
 }
 
-export function measureDir(dir: string, extRe: RegExp): DirStats {
+function measureDir(dir: string, extRe: RegExp): DirStats {
   if (!existsSync(dir)) return { rawBytes: 0, gzipBytes: 0, fileCount: 0 };
   let rawBytes = 0;
   let gzipBytes = 0;
@@ -73,7 +73,7 @@ export function formatBundleStats(label: string, ws: string): string {
   return `[matrix-stats] ${label}: worker=${worker.rawBytes}B/${worker.gzipBytes}Bgz (${worker.fileCount}f) client=${client.rawBytes}B/${client.gzipBytes}Bgz (${client.fileCount}f) admin=${admin.rawBytes}B/${admin.gzipBytes}Bgz (${admin.fileCount}f)`;
 }
 
-export function createLocalAssetsFetcher(clientDistDir: string): Fetcher {
+function createLocalAssetsFetcher(clientDistDir: string): Fetcher {
   return {
     async fetch(input: RequestInfo | URL): Promise<Response> {
       const url = new URL(typeof input === "string" || input instanceof URL ? input : input.url);

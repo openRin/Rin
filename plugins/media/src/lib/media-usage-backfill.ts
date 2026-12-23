@@ -8,14 +8,8 @@ import {
   MEDIA_REF_CHUNK_HELPERS,
   type MediaEventEmitter,
 } from "./media-hooks.ts";
-import {
-  type LiveLightweightMediaRef,
-  queryLiveLightweightMediaRefs,
-  SETTING_KEY_TO_KIND,
-} from "./media-live-refs.ts";
+import { type LiveLightweightMediaRef, queryLiveLightweightMediaRefs } from "./media-live-refs.ts";
 import { buildMultiRowMediaRefInsertStatements } from "./media-refs.ts";
-
-export { SETTING_KEY_TO_KIND };
 
 const BACKFILL_SETTINGS_KEY = "media.refs_backfilling";
 const INDEXED_SETTINGS_KEY = "media.refs_indexed";

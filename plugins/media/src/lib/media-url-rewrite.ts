@@ -13,7 +13,6 @@ import {
   type MediaEventEmitter,
 } from "./media-hooks.ts";
 import {
-  isMediaUrlRewriteJobActive,
   MEDIA_URL_REWRITE_TASK,
   type MediaUrlRewriteJobState,
   type MediaUrlRewriteStage,
@@ -32,10 +31,7 @@ export {
   rewriteSingleMediaUrl,
 } from "./media-url-rewrite-utils.ts";
 export {
-  isMediaUrlRewriteJobActive,
   MEDIA_URL_REWRITE_TASK,
-  type MediaUrlRewriteJobState,
-  type MediaUrlRewriteStage,
   type MediaUrlRewriteTaskData,
   readMediaUrlRewriteJob,
   startMediaUrlRewriteJob,

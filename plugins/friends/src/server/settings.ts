@@ -7,16 +7,16 @@ export interface StoredFriendsConfig {
   autoAccept: boolean;
 }
 
-export interface StoredFriendsNotice {
+interface StoredFriendsNotice {
   noticeMd: string;
   noticeHtml: string;
 }
 
-export const DEFAULT_FRIENDS_CONFIG: StoredFriendsConfig = {
+const DEFAULT_FRIENDS_CONFIG: StoredFriendsConfig = {
   autoAccept: false,
 };
 
-export const DEFAULT_FRIENDS_NOTICE: StoredFriendsNotice = {
+const DEFAULT_FRIENDS_NOTICE: StoredFriendsNotice = {
   noticeMd: "",
   noticeHtml: "",
 };

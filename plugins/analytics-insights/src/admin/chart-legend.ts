@@ -31,7 +31,7 @@ export function filterLegendSeries(
   );
 }
 
-export function isSoloSeries(
+function isSoloSeries(
   series: readonly DashboardChartSeries[],
   hidden: ReadonlySet<string>,
   id: string,

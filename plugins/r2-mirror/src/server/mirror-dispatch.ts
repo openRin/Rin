@@ -16,7 +16,7 @@ import { markMirrorDirty } from "./mirror.ts";
 import type { MirrorSyncTaskData } from "./mirror-queue.ts";
 
 /** Preserves i18n lookup for historical background_jobs rows in D1. */
-export const LEGACY_MIRROR_TASK_TITLE_KEYS = [
+const _LEGACY_MIRROR_TASK_TITLE_KEYS = [
   "adminSettings.mirrorTaskEntryTail",
   "adminSettings.mirrorTaskPlugin",
 ] as const;

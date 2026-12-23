@@ -3,7 +3,7 @@ import type { RevisionDetailDTO, RevisionListItemDTO } from "./types.ts";
 
 export const MAX_REVISIONS_PER_LOCALE = 20;
 
-export function prepareInsertRevisionStatement(
+function prepareInsertRevisionStatement(
   db: D1Database,
   input: {
     entryId: number;

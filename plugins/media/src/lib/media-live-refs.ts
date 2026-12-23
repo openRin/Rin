@@ -31,11 +31,11 @@ const EXCLUDED_LIVE_SETTING_KEYS_SQL = [
   .map((k) => `'${k}'`)
   .join(", ");
 
-export const LIVE_SETTINGS_SQL = `SELECT key, value_json FROM site_settings WHERE key IN ('site.avatar', 'site.avatar_variants', 'site.favicon', 'site.favicon_variants', 'site.footer', 'friends.notice') OR (key NOT IN (${EXCLUDED_LIVE_SETTING_KEYS_SQL}) AND (instr(value_json, '/') > 0 OR instr(value_json, '.') > 0))`;
+const LIVE_SETTINGS_SQL = `SELECT key, value_json FROM site_settings WHERE key IN ('site.avatar', 'site.avatar_variants', 'site.favicon', 'site.favicon_variants', 'site.footer', 'friends.notice') OR (key NOT IN (${EXCLUDED_LIVE_SETTING_KEYS_SQL}) AND (instr(value_json, '/') > 0 OR instr(value_json, '.') > 0))`;
 
 export type LiveLightweightMediaRef = LiveMediaRefRecord;
 
-export interface LiveRefStatements {
+interface LiveRefStatements {
   usersStmt: D1PreparedStatement;
   settingsStmt: D1PreparedStatement;
 }
@@ -92,7 +92,7 @@ export function extractMediaKeysFromSettingJson(valueJson: string): string[] {
   return [...directKeys];
 }
 
-export function buildLiveRefStatements(rawDb: D1Database): LiveRefStatements {
+function buildLiveRefStatements(rawDb: D1Database): LiveRefStatements {
   return {
     usersStmt: rawDb.prepare(
       "SELECT id, username, display_name, avatar_url FROM users WHERE avatar_url IS NOT NULL AND avatar_url != ''",

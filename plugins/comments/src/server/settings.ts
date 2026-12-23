@@ -5,7 +5,7 @@ import { DEFAULT_GRAVATAR_BASE_URL, normalizeGravatarBaseUrl } from "./gravatar.
 export type { StoredCommentsConfig };
 
 export const DEFAULT_COMMENTS_COOLDOWN_SECONDS = 20;
-export const MAX_COMMENTS_COOLDOWN_SECONDS = 3600;
+const MAX_COMMENTS_COOLDOWN_SECONDS = 3600;
 
 export const DEFAULT_COMMENTS_CONFIG: StoredCommentsConfig = {
   requireApproval: false,

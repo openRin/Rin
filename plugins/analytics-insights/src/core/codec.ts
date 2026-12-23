@@ -1,4 +1,4 @@
-export const PAYLOAD_VERSION = 1;
+const PAYLOAD_VERSION = 1;
 
 export type RollupSectionMap = Map<number, Map<number, number>>;
 

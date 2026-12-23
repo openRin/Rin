@@ -1,3 +1,4 @@
+import { formatDateInTz } from "@openrin/blog-core/format-time";
 import { resolveEffectiveTimeZone } from "@openrin/contracts/lite";
 import { buildLocalizedPath } from "@openrin/i18n/routing";
 import { cx } from "@openrin/jsx";
@@ -5,7 +6,6 @@ import { RinImage, type ThemeSiteViewModel } from "@openrin/theme-sdk";
 import { Column, Icon, Row, Text } from "@openrin/ui/ssr";
 import { Folder, Lock } from "lucide";
 import { getClassicLabels } from "../labels.ts";
-import { formatDateInTz } from "../lib/format-time.ts";
 import type { EntrySummaryDTO } from "../types.ts";
 
 const MAX_CARD_TAGS = 4;

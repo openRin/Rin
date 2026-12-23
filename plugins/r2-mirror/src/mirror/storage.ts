@@ -19,7 +19,7 @@ import {
   type MirrorManifest,
 } from "./types.ts";
 
-export { invalidateMirrorStatusCache, readMirrorStatusSnapshot, writeMirrorSummary };
+export { invalidateMirrorStatusCache, readMirrorStatusSnapshot };
 
 export function resolveMirrorDb(db: D1Database, d1Bookmark?: string): D1Database {
   return d1Bookmark && typeof db.withSession === "function"

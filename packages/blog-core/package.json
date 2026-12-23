@@ -24,6 +24,7 @@
     "./entry-tags": "./src/entries/entry-tags.ts",
     "./events": "./src/events.ts",
     "./fast-reader": "./src/fast-reader/index.ts",
+    "./format-time": "./src/format-time.ts",
     "./i18n": "./src/i18n/index.ts",
     "./i18n/admin-async": "./src/i18n/admin-async.ts",
     "./i18n/public": "./src/i18n/public.ts",

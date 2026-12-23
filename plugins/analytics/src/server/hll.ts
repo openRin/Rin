@@ -124,9 +124,3 @@ export function updateHll(
     changed,
   };
 }
-
-export function addToHll(serialized: string, hashHex: string): string {
-  const hll = new HyperLogLog(serialized);
-  const changed = hll.addHashHex(hashHex);
-  return changed ? hll.serialize() : serialized;
-}

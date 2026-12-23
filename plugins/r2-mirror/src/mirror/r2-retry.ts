@@ -34,7 +34,7 @@ function defaultSleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-export async function waitR2Backoff(
+async function waitR2Backoff(
   baseMs: number,
   options?: Pick<R2RetryOptions, "jitterRatio" | "sleepFn" | "randomFn">,
 ): Promise<void> {

@@ -16,7 +16,7 @@ import { useMediaBlurHashBackfill } from "./use-media-blurhash.ts";
 import { useMediaCompress } from "./use-media-compress.ts";
 
 export type MediaFilterType = "all" | "entry" | "branding" | "friend" | "unused" | "unexpected";
-export const ADMIN_MEDIA_PAGE_SIZE = 24;
+const ADMIN_MEDIA_PAGE_SIZE = 24;
 
 export function useMediaPage() {
   const { t } = useAdminI18n();

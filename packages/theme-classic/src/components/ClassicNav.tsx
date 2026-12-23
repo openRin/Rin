@@ -9,7 +9,7 @@ export type ExtendedNavItem = ThemeNavItem & {
   readonly children?: readonly ThemeNavItem[];
 };
 
-export function resolveNavIcon(item: ThemeNavItem): { svg?: string; url?: string } {
+function resolveNavIcon(item: ThemeNavItem): { svg?: string; url?: string } {
   if (item.active && (item.activeIconSvg || item.activeIconUrl)) {
     return { svg: item.activeIconSvg, url: item.activeIconUrl };
   }

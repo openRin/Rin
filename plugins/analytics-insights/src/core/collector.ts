@@ -5,9 +5,9 @@ import { DIMENSION, floorToStep, METRIC, type MetricCode, TIER, TIER_STEP } from
 import { normalizePagePath, normalizeRefererKey, sanitizeRefererUrl } from "./referer.ts";
 import { enqueueSpooledAnalyticsEvent } from "./spool.ts";
 
-export { normalizePagePath, normalizeRefererKey, sanitizeRefererUrl };
+export { normalizePagePath };
 
-export function isInsightsEnabledFromSettingsJson(rawJson: string | undefined): boolean {
+function isInsightsEnabledFromSettingsJson(rawJson: string | undefined): boolean {
   if (!rawJson) return true;
   try {
     const parsed = JSON.parse(rawJson) as Record<string, unknown>;
@@ -147,7 +147,7 @@ function writeAnalyticsEnginePoint(
   }
 }
 
-export function prepareAnalyticsEventStatement(
+function prepareAnalyticsEventStatement(
   db: D1Database,
   input: AnalyticsEventInput,
   env?: RinEnv,

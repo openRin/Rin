@@ -9,7 +9,7 @@ import {
 } from "./chart-scale.ts";
 import type { ChartScaleMode, DashboardChart } from "./model.ts";
 
-export interface CanvasChartInput {
+interface CanvasChartInput {
   chart: DashboardChart;
   hidden: ReadonlySet<string>;
   locale: string;
@@ -18,7 +18,7 @@ export interface CanvasChartInput {
   hasData: boolean;
 }
 
-export interface TooltipPosition {
+interface TooltipPosition {
   left: number;
   top: number;
 }

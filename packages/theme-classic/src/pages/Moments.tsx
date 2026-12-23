@@ -1,10 +1,10 @@
+import { formatDateTimeInTz } from "@openrin/blog-core/format-time";
 import { resolveEffectiveTimeZone } from "@openrin/contracts/lite";
 import { RawHtml } from "@openrin/jsx";
 import { buildPaginationHref, RinImage, type ThemePageProps } from "@openrin/theme-sdk";
 import { RinEmptyState, Text } from "@openrin/ui/ssr";
 import { getClassicLabels } from "../labels.ts";
 import { BaseLayout } from "../layouts/BaseLayout.tsx";
-import { formatDateTimeInTz } from "../lib/format-time.ts";
 import type { MomentsPageViewModel } from "../types.ts";
 
 function mediaGridLayout(count: number): "single" | "two" | "three" {

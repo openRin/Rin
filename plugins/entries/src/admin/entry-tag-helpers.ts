@@ -8,7 +8,7 @@ export interface TagPickerSuggestion {
 
 const TAG_SPLIT_RE = /[,，]/;
 
-export function normalizeTagKey(raw: string): string {
+function normalizeTagKey(raw: string): string {
   return raw.trim().toLowerCase();
 }
 

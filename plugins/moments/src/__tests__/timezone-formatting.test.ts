@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { formatDateInTz, formatDateTimeInTz } from "../lib/format-time.ts";
+import { formatDateInTz, formatDateTimeInTz } from "@openrin/blog-core/format-time";
 
 describe("moments timezone formatting", () => {
   test("formatDateTimeInTz and formatDateInTz convert UTC midnight in Asia/Shanghai", () => {

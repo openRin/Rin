@@ -46,9 +46,9 @@ export const GROUP_BY_DIMENSION: Record<AnalyticsGroupBy, DimensionCode> = {
   ip: DIMENSION.IP,
 };
 
-export const RETENTION_5M_SEC = 48 * 3600;
-export const RETENTION_1H_SEC = 30 * 86400;
-export const RETENTION_1D_SEC = 365 * 86400;
+const RETENTION_5M_SEC = 48 * 3600;
+const RETENTION_1H_SEC = 30 * 86400;
+const RETENTION_1D_SEC = 365 * 86400;
 
 export const CARDINALITY_CAP: Record<TierCode, number> = {
   [TIER.FINE_5M]: 40,
@@ -57,8 +57,6 @@ export const CARDINALITY_CAP: Record<TierCode, number> = {
 };
 
 export const OTHER_KEY = "__other__";
-export const MAX_TOTAL_ROWS = 100_000;
-export const TIGHT_IP_CAP = 20;
 export const MAX_QUERY_BUCKETS = 366;
 export const MAX_SERIES_PER_CHART = 24;
 export const ESTIMATED_BYTES_PER_ROW = 48;

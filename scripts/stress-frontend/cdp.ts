@@ -26,7 +26,7 @@ export interface PageLike {
   close(): Promise<void>;
 }
 
-export interface ConsoleMessageLike {
+interface ConsoleMessageLike {
   type(): string;
   text(): string;
 }
@@ -50,7 +50,7 @@ export interface BrowserLike {
   close(): Promise<void>;
 }
 
-export interface PlaywrightChromiumLike {
+interface PlaywrightChromiumLike {
   launch(options?: {
     headless?: boolean;
     executablePath?: string;
@@ -175,7 +175,7 @@ export async function waitForSettle(page: PageLike, ms = 350): Promise<void> {
   await page.waitForTimeout(ms);
 }
 
-export async function waitForImagesLoaded(page: PageLike, timeoutMs = 15_000): Promise<void> {
+async function waitForImagesLoaded(page: PageLike, timeoutMs = 15_000): Promise<void> {
   await page
     .evaluate(async (limitMs: number) => {
       const imgs = Array.from(document.querySelectorAll("img"));

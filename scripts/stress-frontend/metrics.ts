@@ -8,7 +8,7 @@ import type {
 
 export type ResourceCategory = "script" | "stylesheet" | "image" | "font" | "fetch" | "other";
 
-export interface CategoryStats {
+interface CategoryStats {
   count: number;
   encodedBytes: number;
   decodedBytes: number;
@@ -25,7 +25,7 @@ export interface TrackedRequest {
   failed: boolean;
 }
 
-export interface UrlHitSummary {
+interface UrlHitSummary {
   count: number;
   encodedBytes: number;
   decodedBytes: number;
@@ -58,11 +58,7 @@ const GIANT_RAW_RE = /\/stress-media\/giant-200mb-\d+\.png$/;
 const GIANT_VARIANT_RE = /\/stress-media\/giant-200mb-\d+\.png\?w=\d+/;
 const UNVARIED_LAZY_RE = /\/stress-media\/unvaried-lazy-20mb\.png/;
 
-export function classifyResourceType(
-  cdpType?: string,
-  mimeType?: string,
-  url = "",
-): ResourceCategory {
+function classifyResourceType(cdpType?: string, mimeType?: string, url = ""): ResourceCategory {
   const t = (cdpType ?? "").toLowerCase();
   if (t === "script") return "script";
   if (t === "stylesheet") return "stylesheet";

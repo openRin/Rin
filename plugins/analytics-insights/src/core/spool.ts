@@ -7,7 +7,7 @@ export const ANALYTICS_SPOOL_PREFIX = "_rin_analytics_spool/";
  */
 export const ANALYTICS_RECENT_KEY = "_rin_analytics_recent.json";
 export const MAX_SPOOL_DRAIN_OBJECTS = 200;
-export const SPOOL_MAX_BATCH = 25;
+const SPOOL_MAX_BATCH = 25;
 
 export interface SpooledAnalyticsEvent {
   ts: number;
@@ -58,7 +58,7 @@ function getBucketState(bucket: R2Bucket): BucketSpoolState {
  * Flushes all queued events for a bucket in batches without using waitUntil() or timers.
  * Concurrent callers share the in-flight flush loop so traffic bursts coalesce into fewer R2 puts.
  */
-export async function flushBucketAnalyticsSpool(bucket: R2Bucket): Promise<void> {
+async function flushBucketAnalyticsSpool(bucket: R2Bucket): Promise<void> {
   const state = getBucketState(bucket);
   if (state.flushPromise) {
     await state.flushPromise;

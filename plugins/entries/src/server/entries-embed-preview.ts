@@ -13,7 +13,7 @@ const PreviewEmbedRefSchema = v.object({
   key: v.pipe(v.string(), v.trim(), v.regex(EMBED_KEY_RE)),
 });
 
-export const PreviewEmbedsSchema = v.object({
+const PreviewEmbedsSchema = v.object({
   embeds: v.pipe(v.array(PreviewEmbedRefSchema), v.minLength(1), v.maxLength(20)),
   locale: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(32))),
   entrySlug: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(200))),

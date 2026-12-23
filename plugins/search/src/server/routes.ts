@@ -5,9 +5,7 @@ import { normalizeLocaleTag } from "@openrin/i18n/routing";
 import type { ServerEnv } from "@openrin/server";
 import { rateLimit } from "@openrin/server/rate-limit";
 import { parseOptionalPagination } from "@openrin/server/utils";
-import { MAX_SEARCH_QUERY_LENGTH, sanitizeFtsQuery, searchEntriesFast } from "./fast-search.ts";
-
-export { sanitizeFtsQuery };
+import { MAX_SEARCH_QUERY_LENGTH, searchEntriesFast } from "./fast-search.ts";
 
 export function createSearchRoutes() {
   const app = new Router<ServerEnv>();

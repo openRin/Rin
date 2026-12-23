@@ -29,7 +29,7 @@ export function pickEntryTitle(
 
 const MEDIA_REF_CANDIDATE_RE = /\/blob\/|https?:\/\/|uploads\/|src=/i;
 
-export const hasMediaRefCandidate = (text: string | null | undefined): boolean =>
+const hasMediaRefCandidate = (text: string | null | undefined): boolean =>
   Boolean(text && MEDIA_REF_CANDIDATE_RE.test(text));
 
 export function syncCommentMediaRefs(

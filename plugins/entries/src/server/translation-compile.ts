@@ -36,22 +36,6 @@ async function compileTranslation(tr: UpsertTranslationInput, markdownHooks?: Ma
   return renderMarkdownEdgeFallback(tr.contentMd, { ...markdownHooks, allowStyleBlocks: true });
 }
 
-export {
-  COMPILE_TRANSLATION_TASK,
-  MAX_INLINE_QUEUE_HTML_BYTES,
-} from "./translation-compile-constants.ts";
-
-export interface CompileTranslationTaskData {
-  entryId: number;
-  locale: string;
-  contentHash?: string;
-  renderedHtml?: string;
-  toc?: TocItem[];
-  features?: EntryFeatures;
-  renderVersion?: number;
-  renderMode?: "browser-full" | "edge-fallback";
-}
-
 export async function compileEntryTranslationTask(
   db: RinDatabase,
   data: Record<string, unknown>,
