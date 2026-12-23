@@ -95,14 +95,30 @@ function installMockDom(options: {
       return null;
     },
   };
-  Object.defineProperty(globalThis, "Node", { value: MiniNode, configurable: true });
-  Object.defineProperty(globalThis, "document", { value: mockDoc, configurable: true });
+  Object.defineProperty(globalThis, "Node", {
+    value: MiniNode,
+    configurable: true,
+    writable: true,
+  });
+  Object.defineProperty(globalThis, "document", {
+    value: mockDoc,
+    configurable: true,
+    writable: true,
+  });
   return { container, mockDoc };
 }
 
 afterEach(() => {
-  Object.defineProperty(globalThis, "Node", { value: origNode, configurable: true });
-  Object.defineProperty(globalThis, "document", { value: origDocument, configurable: true });
+  Object.defineProperty(globalThis, "Node", {
+    value: origNode,
+    configurable: true,
+    writable: true,
+  });
+  Object.defineProperty(globalThis, "document", {
+    value: origDocument,
+    configurable: true,
+    writable: true,
+  });
   globalThis.fetch = origFetch;
 });
 

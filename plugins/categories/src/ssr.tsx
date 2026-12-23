@@ -8,6 +8,7 @@ import {
 } from "@openrin/blog-core/fast-reader";
 import type { PublicSiteConfig, SupportedLocale } from "@openrin/contracts/lite";
 import { defineSsrPlugin, type SsrRegistryService } from "@openrin/plugin-kernel/ssr";
+import { registerTableProvenance } from "@openrin/server/input-provenance";
 import type { RinTheme, ThemeSiteViewModel } from "@openrin/theme-sdk";
 import { registerCategoriesPublicI18n } from "./i18n/public.ts";
 import { getCategoryAncestors } from "./lib/tree.ts";
@@ -72,6 +73,7 @@ export default defineSsrPlugin({
   apply(ctx) {
     const ssr = ctx.require("ssr") as SsrRegistryService;
     const ssrMedia = ctx.service("ssrMedia") as SsrMediaService | undefined;
+    ctx.onDispose(registerTableProvenance({ table: "categories", structural: true }));
 
     ctx.onDispose(
       ssr.addNavItem(
