@@ -979,4 +979,56 @@ describe("[provisional] Characterization", () => {
     expect(item.references).toEqual([{ kind: "site_favicon", label: "site.favicon" }]);
     expect(getSetting(sqlite, "media.refs_indexed")).toBe("true");
   });
+
+  test("stale refs_indexed='true' with missing media_references table falls back to legacy scan without throwing", async () => {
+    const { sqlite, baseD1 } = setupDb({ refsIndexed: "true" });
+    const target = makeAsset(1);
+    const targetId = insertAsset(sqlite, target);
+    insertUser(sqlite, 1, "Admin");
+    sqlite
+      .prepare(
+        "INSERT INTO entries (id, slug, type, status, author_id, cover_image) VALUES (1, 'stale-index-post', 'post', 'published', 1, ?)",
+      )
+      .run(target.url);
+    sqlite
+      .prepare(
+        "INSERT INTO entry_translations (entry_id, locale, title, content_md) VALUES (1, 'en', 'Stale Index Fallback', '')",
+      )
+      .run();
+    sqlite.exec("DROP TABLE media_references");
+    setSetting(sqlite, "site.avatar", JSON.stringify(target.url));
+
+    const res = await listMediaWithReferenceCountsAndS3(baseD1);
+    const item = res.items.find((i) => i.id === targetId)!;
+    expect(refsOf(item)).toEqual(
+      expect.arrayContaining([
+        { kind: "entry", id: 1, label: "Stale Index Fallback" },
+        { kind: "site_avatar", label: "site.avatar" },
+      ]),
+    );
+  });
+
+  test("backfill timestamp write failure marks newly created job failed so subsequent request can retry", async () => {
+    const { sqlite, baseD1 } = setupDb();
+    for (let i = 1; i <= 21; i++) insertAsset(sqlite, makeAsset(i));
+    sqlite.exec(
+      "CREATE TEMP TRIGGER fail_backfill_ts BEFORE INSERT ON site_settings WHEN NEW.key = 'media.refs_backfilling' BEGIN SELECT RAISE(ABORT, 'simulated throttle failure'); END",
+    );
+    const sent: Array<Record<string, unknown>> = [];
+    const env = makeQueueEnv(sent);
+
+    await expect(listMediaWithReferenceCountsAndS3(baseD1, { env })).rejects.toThrow(
+      /simulated throttle failure/,
+    );
+    expect(sent).toHaveLength(0);
+    const firstJob = sqlite
+      .prepare("SELECT status FROM background_jobs WHERE dedupe_key = 'media:backfill-refs'")
+      .get() as { status: string } | undefined;
+    expect(firstJob?.status).toBe("failed");
+
+    sqlite.exec("DROP TRIGGER fail_backfill_ts");
+    await listMediaWithReferenceCountsAndS3(baseD1, { env });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.type).toBe("media:backfill-refs");
+  });
 });
