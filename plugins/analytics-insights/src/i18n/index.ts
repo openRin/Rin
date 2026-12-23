@@ -1,17 +1,9 @@
-import {
-  type AssertExactDictionary,
-  type FlattenDictionaryKeys,
-  registerTranslations,
-} from "@openrin/i18n";
+import { createPluginI18nRegistrar } from "@openrin/blog-core/i18n";
+import type { FlattenDictionaryKeys } from "@openrin/i18n";
 import { analyticsInsightsAdmin as enAdmin } from "./dictionaries/en.ts";
 import { analyticsInsightsAdmin as jaAdmin } from "./dictionaries/ja.ts";
 import { analyticsInsightsAdmin as zhCNAdmin } from "./dictionaries/zh-CN.ts";
 import { analyticsInsightsAdmin as zhTWAdmin } from "./dictionaries/zh-TW.ts";
-
-type _ExactZhCNAdmin = AssertExactDictionary<typeof enAdmin, typeof zhCNAdmin>;
-type _ExactZhTWAdmin = AssertExactDictionary<typeof enAdmin, typeof zhTWAdmin>;
-type _ExactJaAdmin = AssertExactDictionary<typeof enAdmin, typeof jaAdmin>;
-void (null as unknown as _ExactZhCNAdmin | _ExactZhTWAdmin | _ExactJaAdmin);
 
 export type AnalyticsInsightsTranslationKey = FlattenDictionaryKeys<typeof enAdmin>;
 
@@ -28,13 +20,6 @@ declare module "@openrin/i18n" {
   interface ServerErrorKeyRegistry extends AnalyticsInsightsExternalErrorMap {}
 }
 
-let registered = false;
-
-export function registerAnalyticsInsightsI18n(): void {
-  if (registered) return;
-  registered = true;
-  registerTranslations("en", enAdmin);
-  registerTranslations("zh-CN", zhCNAdmin);
-  registerTranslations("zh-TW", zhTWAdmin);
-  registerTranslations("ja", jaAdmin);
-}
+export const registerAnalyticsInsightsI18n: () => void = createPluginI18nRegistrar({
+  admin: { en: enAdmin, "zh-CN": zhCNAdmin, "zh-TW": zhTWAdmin, ja: jaAdmin },
+});
