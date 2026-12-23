@@ -229,7 +229,9 @@ export async function fetchEntryPageFast(
       },
     };
   } catch (error) {
-    if (!shared.isMissingTableError(error)) throw error;
+    const message = error instanceof Error ? error.message : String(error);
+    // Optional columns are stripped in the retry loop above; only missing tables fall back to 404.
+    if (!/no such table/i.test(message)) throw error;
     return { site: preloadedSite ?? DEFAULT_PUBLIC_SITE_CONFIG, buildEntry: () => null };
   }
 }
