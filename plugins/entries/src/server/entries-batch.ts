@@ -1,11 +1,11 @@
-import { canManageEntry } from "@openrin/blog-core";
+import { canManageEntry, isMissingAllowRawHtmlColumnError } from "@openrin/blog-core";
 import {
   BatchTranslateEntriesSchema,
   BatchTranslateStepSchema,
 } from "@openrin/blog-core/contracts";
 import type { I18nSettings, InferOutput, SupportedLocale } from "@openrin/contracts";
 import { Router } from "@openrin/contracts/router";
-import { DEFAULT_I18N_SETTINGS, hasPermission, SETTING_KEYS } from "@openrin/core";
+import { DEFAULT_I18N_SETTINGS, hasPermission, isAdmin, SETTING_KEYS } from "@openrin/core";
 import { batchStatements, chunkArray, findOne } from "@openrin/db";
 import type { ServerEnv } from "@openrin/server";
 import { resolveTaskQueue, resolveWorkersAi } from "@openrin/server/bindings";
@@ -74,29 +74,42 @@ export function createTranslateBatchRouter(): Router<ServerEnv> {
           .prepare("SELECT key, value_json FROM site_settings WHERE key IN (?, ?)")
           .bind(SETTING_KEYS.AI_CONFIG, SETTING_KEYS.I18N_CONFIG),
       ];
-      const trStmts: D1PreparedStatement[] = [];
-      for (const chunk of idChunks) {
-        const conds = chunk
-          ? [...baseConds, `id IN (${chunk.map(() => "?").join(", ")})`]
-          : baseConds;
-        const args = chunk ? [...baseArgs, ...chunk] : baseArgs;
-        const trWhereSql =
-          conds.length > 0
-            ? `WHERE ${conds
-                .join(" AND ")
-                .replace(/\btype\b/g, "e.type")
-                .replace(/\bauthor_id\b/g, "e.author_id")
-                .replace(/\bid IN\b/g, "e.id IN")} `
-            : "";
-        trStmts.push(
-          db
-            .prepare(
-              `SELECT t.entry_id, t.locale, t.sort_order FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id ${trWhereSql}ORDER BY t.entry_id ASC, t.sort_order ASC, t.id ASC`,
-            )
-            .bind(...args),
-        );
+      const canEditRawHtml = isAdmin(user.role);
+      const runBatchQuery = (excludeRawHtml: boolean) => {
+        const trStmts: D1PreparedStatement[] = [];
+        for (const chunk of idChunks) {
+          const conds = chunk
+            ? [...baseConds, `id IN (${chunk.map(() => "?").join(", ")})`]
+            : baseConds;
+          if (excludeRawHtml) {
+            conds.push("COALESCE(e.allow_raw_html, 0) = 0");
+          }
+          const args = chunk ? [...baseArgs, ...chunk] : baseArgs;
+          const trWhereSql =
+            conds.length > 0
+              ? `WHERE ${conds
+                  .join(" AND ")
+                  .replace(/\btype\b/g, "e.type")
+                  .replace(/\bauthor_id\b/g, "e.author_id")
+                  .replace(/\bid IN\b/g, "e.id IN")} `
+              : "";
+          trStmts.push(
+            db
+              .prepare(
+                `SELECT t.entry_id, t.locale, t.sort_order FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id ${trWhereSql}ORDER BY t.entry_id ASC, t.sort_order ASC, t.id ASC`,
+              )
+              .bind(...args),
+          );
+        }
+        return batchStatements(db, [...stmts, ...trStmts], 50);
+      };
+      let batchRes: Awaited<ReturnType<typeof runBatchQuery>>;
+      try {
+        batchRes = await runBatchQuery(!canEditRawHtml);
+      } catch (err) {
+        if (canEditRawHtml || !isMissingAllowRawHtmlColumnError(err)) throw err;
+        batchRes = await runBatchQuery(false);
       }
-      const batchRes = await batchStatements(db, [...stmts, ...trStmts], 50);
       const settingsRes = batchRes[0];
       const chunkCount = idChunks.length;
       const trRows = batchRes
@@ -248,14 +261,15 @@ export function createTranslateBatchRouter(): Router<ServerEnv> {
 
       const input = c.req.valid<InferOutput<typeof BatchTranslateStepSchema>>("json");
       const rawDb = c.get("rawDb");
-      if (!isAny) {
-        const entryRow = await findOne(c.get("db"), "entries", { id: input.entryId });
-        if (!entryRow) {
-          throw new AppError("NOT_FOUND", 404, "entries.notFound");
-        }
-        if (!canManageEntry(user, entryRow.author_id)) {
-          throw new AppError("FORBIDDEN", 403, "entries.notOwner");
-        }
+      const entryRow = await findOne(c.get("db"), "entries", { id: input.entryId });
+      if (!entryRow) {
+        throw new AppError("NOT_FOUND", 404, "entries.notFound");
+      }
+      if (!isAny && !canManageEntry(user, entryRow.author_id)) {
+        throw new AppError("FORBIDDEN", 403, "entries.notOwner");
+      }
+      if (entryRow.allow_raw_html && !isAdmin(user.role)) {
+        throw new AppError("FORBIDDEN", 403, "entries.rawHtmlAdminOnly");
       }
 
       const uiLocale = resolveRequestLocaleFromContext(c);
@@ -265,6 +279,7 @@ export function createTranslateBatchRouter(): Router<ServerEnv> {
         uiLocale,
         env: c.env,
         jobId: input.jobId,
+        actorRole: user.role,
       });
       const job = await readBatchTranslateJob(rawDb);
       return c.json({ ok: res.ok, skipped: res.skipped, reason: res.reason, job });

@@ -1,3 +1,4 @@
+import { isMissingAllowRawHtmlColumnError } from "@openrin/blog-core";
 import type { EntryPlainTextRow } from "@openrin/blog-core/events";
 import type { CacheNoticeDTO, RinD1Database } from "@openrin/contracts";
 import {
@@ -15,6 +16,7 @@ import type { QueueTaskContext } from "@openrin/plugin-kernel/server";
 import type { RinEnv } from "@openrin/server";
 import { findActiveJobByDedupeKey } from "@openrin/server/task-manager";
 import { enqueueTask } from "@openrin/server/task-queue";
+import { compileRawHtmlEntry } from "./raw-html-compile.ts";
 
 export const RERENDER_STALE_TASK = "entries:rerender-stale";
 
@@ -38,18 +40,29 @@ export async function rerenderStaleBatch(
 ): Promise<RerenderBatchResult> {
   const isScoped = typeof options.authorId === "number" && Number.isInteger(options.authorId);
   const authorFilter = isScoped ? sql` AND e.author_id = ${options.authorId!}` : sql``;
-  const rows = await queryAll<{
-    translation_id: number;
-    entry_id: number;
-    locale: string;
-    content_md: string;
-    entry_status: string;
-  }>(
-    db,
-    !isScoped
-      ? sql`SELECT t.id AS translation_id, t.entry_id, t.locale, t.content_md, e.status AS entry_status FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id WHERE t.render_version < ${options.targetVersion} ORDER BY t.entry_id ASC, t.locale ASC LIMIT ${options.batchSize}`
-      : sql`SELECT t.id AS translation_id, e.id AS entry_id, t.locale, t.content_md, e.status AS entry_status FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id WHERE t.render_version < ${options.targetVersion}${authorFilter} ORDER BY e.id ASC, t.locale ASC LIMIT ${options.batchSize}`,
-  );
+  const queryRows = (includeAllowRawHtml: boolean) => {
+    const rawHtmlCol = includeAllowRawHtml ? sql`, e.allow_raw_html AS allow_raw_html` : sql``;
+    return queryAll<{
+      translation_id: number;
+      entry_id: number;
+      locale: string;
+      content_md: string;
+      entry_status: string;
+      allow_raw_html?: number;
+    }>(
+      db,
+      !isScoped
+        ? sql`SELECT t.id AS translation_id, t.entry_id, t.locale, t.content_md, e.status AS entry_status${rawHtmlCol} FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id WHERE t.render_version < ${options.targetVersion} ORDER BY t.entry_id ASC, t.locale ASC LIMIT ${options.batchSize}`
+        : sql`SELECT t.id AS translation_id, e.id AS entry_id, t.locale, t.content_md, e.status AS entry_status${rawHtmlCol} FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id WHERE t.render_version < ${options.targetVersion}${authorFilter} ORDER BY e.id ASC, t.locale ASC LIMIT ${options.batchSize}`,
+    );
+  };
+  let rows: Awaited<ReturnType<typeof queryRows>>;
+  try {
+    rows = await queryRows(true);
+  } catch (err) {
+    if (!isMissingAllowRawHtmlColumnError(err)) throw err;
+    rows = await queryRows(false);
+  }
 
   const nowIso = new Date().toISOString();
   const updateStmts: D1PreparedStatement[] = [];
@@ -60,10 +73,12 @@ export async function rerenderStaleBatch(
 
   for (const row of rows) {
     try {
-      const compiled = await renderMarkdownEdgeFallback(row.content_md, {
-        ...options.markdownHooks,
-        allowStyleBlocks: true,
-      });
+      const compiled = row.allow_raw_html
+        ? compileRawHtmlEntry(row.content_md)
+        : await renderMarkdownEdgeFallback(row.content_md, {
+            ...options.markdownHooks,
+            allowStyleBlocks: true,
+          });
       updateStmts.push(
         prepUpdate(
           db,

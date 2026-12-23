@@ -23,7 +23,7 @@ import {
   type RinSelectOption,
   RinTextarea,
 } from "@openrin/ui";
-import { Images, Lock } from "lucide-vue-next";
+import { Code2, Images, Lock } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import { entriesApi } from "./api.ts";
 import EntryTagPicker from "./EntryTagPicker.vue";
@@ -37,12 +37,14 @@ const status = defineModel<EntryStatus>("status", { default: "draft" });
 const coverImage = defineModel<string>("coverImage", { default: "" });
 const pinned = defineModel<boolean>("pinned", { default: false });
 const listed = defineModel<boolean>("listed", { default: true });
+const allowRawHtml = defineModel<boolean>("allowRawHtml", { default: false });
 const password = defineModel<string>("password", { default: "" });
 const clearPassword = defineModel<boolean>("clearPassword", { default: false });
 const passwordHint = defineModel<string>("passwordHint", { default: "" });
 
 const props = defineProps<{
   hasPassword: boolean;
+  canAllowRawHtml?: boolean;
   typeOptions: readonly RinSelectOption[];
   statusOptions: readonly RinSelectOption[];
   pathPreview?: string;
@@ -298,6 +300,28 @@ function handleCategoryChange(val: string | number | null) {
               :placeholder="t('adminEditor.passwordHintPlaceholder')"
             />
           </template>
+        </RinColumn>
+      </div>
+
+      <div v-if="props.canAllowRawHtml" class="entry-password-box">
+        <RinColumn :gap="2">
+          <RinRow :gap="2" align="center" wrap>
+            <Code2 :size="15" class="entry-password-icon" />
+            <span class="rin-text" data-size="sm" data-weight="semibold">
+              {{ t("adminEditor.rawHtmlSection") }}
+            </span>
+            <RinBadge v-if="allowRawHtml" tone="warning">
+              {{ t("adminEditor.rawHtmlBadge") }}
+            </RinBadge>
+          </RinRow>
+          <RinCheckbox
+            id="e-allow-raw-html"
+            v-model="allowRawHtml"
+            :label="t('adminEditor.rawHtmlToggle')"
+          />
+          <p class="rin-text entry-password-clear-note" data-size="xs" data-tone="muted">
+            {{ t("adminEditor.rawHtmlWarning") }}
+          </p>
         </RinColumn>
       </div>
 

@@ -70,6 +70,7 @@ export interface EntrySummaryDTO {
   readingTimeMinutes: number;
   isProtected: boolean;
   passwordHint?: string | null;
+  allowRawHtml?: boolean;
 }
 
 export interface EntryDetailDTO extends EntrySummaryDTO {
@@ -123,6 +124,7 @@ export const UpsertEntrySchema = v.object({
   status: v.optional(v.picklist(ENTRY_STATUSES), "draft"),
   pinned: v.optional(v.boolean(), false),
   listed: v.optional(v.boolean(), true),
+  allowRawHtml: v.optional(v.boolean()),
   coverImage: v.optional(v.nullable(v.string()), null),
   publishedAt: v.optional(v.nullable(v.string()), null),
   password: v.optional(v.nullable(v.pipe(v.string(), v.maxLength(128)))),

@@ -21,6 +21,7 @@ export function buildUpsertEntryPayload(params: {
   password?: string;
   clearPassword?: boolean;
   passwordHint?: string;
+  allowRawHtml?: boolean;
   translations: readonly EditableTranslation[];
 }): UpsertEntryInput {
   const compiledTranslations: UpsertTranslationInput[] = params.translations.map((tr) => ({
@@ -49,6 +50,7 @@ export function buildUpsertEntryPayload(params: {
     pinned: params.pinned,
     listed: params.listed,
     coverImage: params.coverImage.trim() || null,
+    ...(params.allowRawHtml !== undefined ? { allowRawHtml: params.allowRawHtml } : {}),
     ...passwordFields,
     tagSlugs: params.tagsText
       .split(",")

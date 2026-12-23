@@ -1,3 +1,4 @@
+import { isMissingAllowRawHtmlColumnError } from "@openrin/blog-core";
 import type { UpsertTranslationInput } from "@openrin/blog-core/contracts";
 import type { EntryPlainTextRow } from "@openrin/blog-core/events";
 import type { EntryFeatures, SupportedLocale, TocItem } from "@openrin/contracts";
@@ -12,6 +13,7 @@ import {
   renderMarkdownEdgeFallback,
   sanitizeRenderedHtml,
 } from "@openrin/markdown/edge";
+import { compileRawHtmlEntry } from "./raw-html-compile.ts";
 import { computeContentHash } from "./translation-compile-constants.ts";
 
 async function compileTranslation(tr: UpsertTranslationInput, markdownHooks?: MarkdownPluginHooks) {
@@ -63,14 +65,17 @@ export async function compileEntryTranslationTask(
   }
 
   const useStoredHtml = data.useStoredHtml === true;
-  const row = (await db
-    .prepare(
-      useStoredHtml
-        ? "SELECT t.id, t.title, t.summary, t.content_md, t.rendered_html, t.render_version, e.status AS entry_status FROM entry_translations t INNER JOIN entries e ON e.id = t.entry_id WHERE t.entry_id = ? AND t.locale = ? LIMIT 1"
-        : "SELECT t.id, t.title, t.summary, t.content_md, t.render_version, e.status AS entry_status FROM entry_translations t INNER JOIN entries e ON e.id = t.entry_id WHERE t.entry_id = ? AND t.locale = ? LIMIT 1",
-    )
-    .bind(entryId, locale)
-    .first()) as {
+  const selectRow = (includeAllowRawHtml: boolean) => {
+    const rawHtmlCol = includeAllowRawHtml ? ", e.allow_raw_html AS allow_raw_html" : "";
+    const renderedCol = useStoredHtml ? ", t.rendered_html" : "";
+    return db
+      .prepare(
+        `SELECT t.id, t.title, t.summary, t.content_md${renderedCol}, t.render_version, e.status AS entry_status${rawHtmlCol} FROM entry_translations t INNER JOIN entries e ON e.id = t.entry_id WHERE t.entry_id = ? AND t.locale = ? LIMIT 1`,
+      )
+      .bind(entryId, locale)
+      .first();
+  };
+  let row: {
     id: number;
     title: string;
     summary: string;
@@ -78,7 +83,14 @@ export async function compileEntryTranslationTask(
     rendered_html?: string;
     render_version?: number;
     entry_status?: string;
+    allow_raw_html?: number;
   } | null;
+  try {
+    row = (await selectRow(true)) as typeof row;
+  } catch (err) {
+    if (!isMissingAllowRawHtmlColumnError(err)) throw err;
+    row = (await selectRow(false)) as typeof row;
+  }
 
   if (!row) {
     return false;
@@ -101,30 +113,34 @@ export async function compileEntryTranslationTask(
     }
   }
 
-  const renderedHtml =
-    typeof data.renderedHtml === "string"
+  const allowRawHtml = Boolean(row.allow_raw_html);
+  const renderedHtml = allowRawHtml
+    ? undefined
+    : typeof data.renderedHtml === "string"
       ? data.renderedHtml
       : useStoredHtml && typeof row.rendered_html === "string" && row.rendered_html.trim()
         ? row.rendered_html
         : undefined;
-  const compiled = await compileTranslation(
-    {
-      locale: locale as SupportedLocale,
-      title: row.title,
-      summary: row.summary,
-      contentMd: row.content_md,
-      ...(renderedHtml ? { renderedHtml } : {}),
-      ...(Array.isArray(data.toc) ? { toc: data.toc as TocItem[] } : {}),
-      ...(data.features && typeof data.features === "object"
-        ? { features: data.features as EntryFeatures }
-        : {}),
-      ...(typeof data.renderVersion === "number" ? { renderVersion: data.renderVersion } : {}),
-      ...(data.renderMode === "browser-full" || data.renderMode === "edge-fallback"
-        ? { renderMode: data.renderMode }
-        : {}),
-    },
-    markdownHooks,
-  );
+  const compiled = allowRawHtml
+    ? compileRawHtmlEntry(row.content_md)
+    : await compileTranslation(
+        {
+          locale: locale as SupportedLocale,
+          title: row.title,
+          summary: row.summary,
+          contentMd: row.content_md,
+          ...(renderedHtml ? { renderedHtml } : {}),
+          ...(Array.isArray(data.toc) ? { toc: data.toc as TocItem[] } : {}),
+          ...(data.features && typeof data.features === "object"
+            ? { features: data.features as EntryFeatures }
+            : {}),
+          ...(typeof data.renderVersion === "number" ? { renderVersion: data.renderVersion } : {}),
+          ...(data.renderMode === "browser-full" || data.renderMode === "edge-fallback"
+            ? { renderMode: data.renderMode }
+            : {}),
+        },
+        markdownHooks,
+      );
 
   const nowIso = new Date().toISOString();
   const isPublished = row.entry_status === "published";

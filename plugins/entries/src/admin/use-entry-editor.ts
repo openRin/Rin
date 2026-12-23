@@ -1,4 +1,10 @@
-import { coreApi, isModuleEnabled, toastApiError, useAdminI18n } from "@openrin/admin-runtime";
+import {
+  coreApi,
+  isModuleEnabled,
+  sessionState,
+  toastApiError,
+  useAdminI18n,
+} from "@openrin/admin-runtime";
 import { useMultilingualDrafts } from "@openrin/blog-admin";
 import {
   buildEntryPath,
@@ -56,6 +62,8 @@ export function useEntryEditor() {
   const status = ref<EntryStatus>("draft");
   const pinned = ref(false);
   const listed = ref(true);
+  const allowRawHtml = ref(false);
+  const isAdminUser = computed(() => sessionState.user?.role === "admin");
   const coverImage = ref("");
   const tagsText = ref("");
   const categoryId = ref<number | null>(null);
@@ -135,6 +143,7 @@ export function useEntryEditor() {
         status.value = detail.status;
         pinned.value = detail.pinned;
         listed.value = detail.listed;
+        allowRawHtml.value = Boolean(detail.allowRawHtml);
         coverImage.value = detail.coverImage ?? "";
         tagsText.value = detail.tagSlugs.join(", ");
         categoryId.value = detail.categoryId ?? null;
@@ -161,6 +170,7 @@ export function useEntryEditor() {
         status.value = "draft";
         pinned.value = false;
         listed.value = true;
+        allowRawHtml.value = false;
         coverImage.value = "";
         tagsText.value = "";
         categoryId.value = null;
@@ -199,6 +209,7 @@ export function useEntryEditor() {
         status: status.value,
         pinned: pinned.value,
         listed: listed.value,
+        ...(isAdminUser.value ? { allowRawHtml: allowRawHtml.value } : {}),
         coverImage: coverImage.value,
         tagsText: tagsText.value,
         ...(isModuleEnabled("categories") ? { categoryId: categoryId.value } : {}),
@@ -271,6 +282,8 @@ export function useEntryEditor() {
     status,
     pinned,
     listed,
+    allowRawHtml,
+    isAdminUser,
     coverImage,
     tagsText,
     categoryId,

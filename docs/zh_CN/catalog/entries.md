@@ -24,7 +24,8 @@
    - 读者访问详情页时仅看到提示与密码框，不会泄露正文 HTML。
    - 输入正确密码后通过 `POST /api/v1/entries/:slug/unlock` 校验（每 IP + 文章 10 次 / 60 秒限流）并解锁正文；解锁状态保存在浏览器本地，作者本人或管理员登录状态下支持自动解锁。
 3. **升级历史渲染产物**：当 Markdown 渲染器版本升级后，可在后台「设置 → 阅读与展示」检测并批量重渲染过期译文（`stale-renders/rerender`）。
-4. **通知联动**：首次发布或草稿转发布时自动触发 `entry.published` 通知事件（内置四语言模板）。
+4. **原始 HTML 模式（仅管理员）**：默认所有文章与页面均经过严格 HTML/CSS 消毒（保留安全的 `<style>` 块，剥离 `<script>`/`on*`/表单交互标签）；仅站点管理员可在文章设置中显式开启 `allowRawHtml` 以原样渲染受信任的完整 HTML/CSS/JS（编辑器预览自动运行在无 `allow-same-origin` 的隔离沙箱 `<iframe>` 中，RSS/Atom/JSON Feed 仍自动消毒，非管理员无法启用、编辑或回滚此类条目；导入器默认保持关闭）。交互式小组件仍建议优先使用 ```` ```html live ```` 沙箱围栏。
+5. **通知联动**：首次发布或草稿转发布时自动触发 `entry.published` 通知事件（内置四语言模板）。
 
 <details>
 <summary>开发者参考（HTTP API、MCP、数据库迁移与事件钩子）</summary>
@@ -78,6 +79,8 @@
   - `entries_admin_order_idx`：`(pinned DESC, pinned_at DESC, updated_at DESC, id DESC)`
   - `entries_admin_type_status_order_idx`：`(type, status, pinned DESC, pinned_at DESC, updated_at DESC, id DESC)`
   - `entry_translations_entry_order_idx`：`(entry_id, sort_order, id, locale)`
+- `0005_entry_embeds.sql`：创建 `entry_embeds` 嵌入索引表。
+- `0006_entry_raw_html.sql`：为 `entries` 增加 `allow_raw_html` 列（默认 `0`）。
 
 ### SSR 与生命周期事件（`@openrin/blog-core/events`）
 

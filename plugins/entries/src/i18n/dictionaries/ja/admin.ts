@@ -109,6 +109,12 @@ export const entriesAdmin = {
     passwordClearNotice: "保存時にパスワード保護が解除されます。",
     passwordHintLabel: "パスワードのヒント（任意）",
     passwordHintPlaceholder: "ロック画面に表示するヒント（任意）",
+    rawHtmlSection: "生 HTML モード（管理者のみ）",
+    rawHtmlBadge: "生 HTML",
+    rawHtmlToggle: "サニタイズしない HTML・CSS・JavaScript を許可",
+    rawHtmlWarning:
+      "完全に信頼できるコードにのみ有効にしてください。スクリプトはサイトの同一オリジンで実行され、編集は管理者のみに制限されます。対話型ウィジェットには ```html live サンドボックスを推奨します。",
+    rawHtmlPreviewNotice: "隔離サンドボックスでプレビュー中（同一オリジンアクセス無効）。",
     titleLabel: "タイトル ({{locale}})",
     summaryLabel: "概要 ({{locale}})",
     savedRendered: "保存しました",

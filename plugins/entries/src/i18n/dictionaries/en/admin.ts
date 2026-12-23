@@ -107,6 +107,12 @@ export const entriesAdmin = {
     passwordClearNotice: "Password protection will be removed when you save.",
     passwordHintLabel: "Password Hint (optional)",
     passwordHintPlaceholder: "Optional hint shown on the lock screen",
+    rawHtmlSection: "Raw HTML Mode (Admin only)",
+    rawHtmlBadge: "Raw HTML",
+    rawHtmlToggle: "Allow unsanitized HTML, CSS, and JavaScript",
+    rawHtmlWarning:
+      "Only enable for fully trusted code. Scripts execute in your site's origin and editing is locked to administrators. For interactive diagrams, prefer fenced ```html live widgets.",
+    rawHtmlPreviewNotice: "Isolated sandbox preview (same-origin access disabled).",
     titleLabel: "Title ({{locale}})",
     summaryLabel: "Summary ({{locale}})",
     savedRendered: "Saved",

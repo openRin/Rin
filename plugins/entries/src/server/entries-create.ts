@@ -1,9 +1,10 @@
-import { syncEntryEmbeds } from "@openrin/blog-core";
+import { isMissingAllowRawHtmlColumnError, syncEntryEmbeds } from "@openrin/blog-core";
 import { UpsertEntrySchema } from "@openrin/blog-core/contracts";
 import type { InferOutput, RinD1Database } from "@openrin/contracts";
 import type { Router } from "@openrin/contracts/router";
 import {
   hasPermission,
+  isAdmin,
   parseCacheEpochFromBatchResult,
   prepareCacheEpochBumpStatement,
 } from "@openrin/core";
@@ -93,6 +94,10 @@ export function registerEntryCreateRoute(
       typeof input.password === "string" && input.password.length > 0 ? input.password : null;
     const passwordHash = rawPassword ? await hashEntryPassword(rawPassword) : null;
     const passwordHint = passwordHash ? input.passwordHint?.trim() || null : null;
+    const allowRawHtml = Boolean(input.allowRawHtml);
+    if (allowRawHtml && !isAdmin(user.role)) {
+      throw new AppError("FORBIDDEN", 403, "entries.rawHtmlAdminOnly");
+    }
 
     requireTaskQueue(c.env);
 
@@ -106,6 +111,7 @@ export function registerEntryCreateRoute(
         "pinned",
         ...(includePinnedAt ? ["pinned_at"] : []),
         "listed",
+        ...(allowRawHtml ? ["allow_raw_html"] : []),
         ...(passwordHash !== null ? ["password_hash", "password_hint"] : []),
         "published_at",
         "created_at",
@@ -120,6 +126,7 @@ export function registerEntryCreateRoute(
         input.pinned ? 1 : 0,
         ...(includePinnedAt ? [input.pinned ? nowIso : null] : []),
         input.listed ? 1 : 0,
+        ...(allowRawHtml ? [1] : []),
         ...(passwordHash !== null ? [passwordHash, passwordHint] : []),
         publishedAt,
         nowIso,
@@ -187,6 +194,9 @@ export function registerEntryCreateRoute(
         return db.batch(writeStmts);
       },
       (err) => {
+        if (allowRawHtml && isMissingAllowRawHtmlColumnError(err)) {
+          throw new AppError("BAD_REQUEST", 400, "entries.rawHtmlMigrationRequired");
+        }
         if (rawSlug && isUniqueSlugError(err)) {
           throw new AppError("CONFLICT", 409, "entries.slugExists", {
             params: { slug: rawSlug },

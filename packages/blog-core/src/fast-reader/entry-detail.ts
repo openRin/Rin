@@ -20,6 +20,7 @@ import { buildEntryPath, getPostPermalinkFormatFromSite } from "../permalink.ts"
 import {
   type FastBatchContributor,
   type FastBatchState,
+  isMissingAllowRawHtmlColumnError,
   isMissingPasswordColumnError,
   isMissingPasswordHintColumnError,
   PUBLIC_ENTRY_VIEWABLE_SQL,
@@ -121,20 +122,22 @@ export async function fetchEntryPageFast(
   const buildStmts = (
     includePasswordHash: boolean,
     includePasswordHint: boolean,
+    includeAllowRawHtml: boolean,
   ): { stmts: D1PreparedStatement[]; contribCounts: number[] } => {
     const passwordCols = includePasswordHash
       ? includePasswordHint
         ? ", e.password_hash, e.password_hint"
         : ", e.password_hash, NULL AS password_hint"
       : "";
+    const rawHtmlCol = includeAllowRawHtml ? ", e.allow_raw_html" : "";
     const stmts: D1PreparedStatement[] = [];
     if (!preloadedSite) appendSiteBatch(session, stmts);
     stmts.push(
       session
         .prepare(
           isNumericLookup
-            ? `SELECT e.id, e.slug, e.type, e.status, e.pinned, e.listed, e.cover_image${passwordCols}, e.published_at, e.updated_at, e.author_id, u.username, u.display_name, u.avatar_url, ${trJsonExpr} FROM entries e LEFT JOIN users u ON e.author_id = u.id WHERE (e.slug = ? OR e.id = ?) AND ${PUBLIC_ENTRY_VIEWABLE_SQL}${typeClause} ORDER BY CASE WHEN e.slug = ? THEN 0 ELSE 1 END LIMIT 1`
-            : `SELECT e.id, e.slug, e.type, e.status, e.pinned, e.listed, e.cover_image${passwordCols}, e.published_at, e.updated_at, e.author_id, u.username, u.display_name, u.avatar_url, ${trJsonExpr} FROM entries e LEFT JOIN users u ON e.author_id = u.id WHERE e.slug = ? AND ${PUBLIC_ENTRY_VIEWABLE_SQL}${typeClause} LIMIT 1`,
+            ? `SELECT e.id, e.slug, e.type, e.status, e.pinned, e.listed${rawHtmlCol}, e.cover_image${passwordCols}, e.published_at, e.updated_at, e.author_id, u.username, u.display_name, u.avatar_url, ${trJsonExpr} FROM entries e LEFT JOIN users u ON e.author_id = u.id WHERE (e.slug = ? OR e.id = ?) AND ${PUBLIC_ENTRY_VIEWABLE_SQL}${typeClause} ORDER BY CASE WHEN e.slug = ? THEN 0 ELSE 1 END LIMIT 1`
+            : `SELECT e.id, e.slug, e.type, e.status, e.pinned, e.listed${rawHtmlCol}, e.cover_image${passwordCols}, e.published_at, e.updated_at, e.author_id, u.username, u.display_name, u.avatar_url, ${trJsonExpr} FROM entries e LEFT JOIN users u ON e.author_id = u.id WHERE e.slug = ? AND ${PUBLIC_ENTRY_VIEWABLE_SQL}${typeClause} LIMIT 1`,
         )
         .bind(...trLocaleBind, ...bindArgs),
     );
@@ -155,14 +158,17 @@ export async function fetchEntryPageFast(
   try {
     let hasPasswordHash = true;
     let hasPasswordHint = true;
-    let built = buildStmts(true, true);
+    let hasAllowRawHtml = true;
+    let built = buildStmts(true, true, true);
     let results: D1Result<unknown>[] = [];
-    for (let attempt = 0; attempt < 3; attempt += 1) {
+    for (let attempt = 0; attempt < 4; attempt += 1) {
       try {
         results = await session.batch(built.stmts);
         break;
       } catch (err) {
-        if (hasPasswordHash && isMissingPasswordColumnError(err)) {
+        if (hasAllowRawHtml && isMissingAllowRawHtmlColumnError(err)) {
+          hasAllowRawHtml = false;
+        } else if (hasPasswordHash && isMissingPasswordColumnError(err)) {
           hasPasswordHash = false;
           hasPasswordHint = false;
         } else if (hasPasswordHint && isMissingPasswordHintColumnError(err)) {
@@ -170,7 +176,7 @@ export async function fetchEntryPageFast(
         } else {
           throw err;
         }
-        built = buildStmts(hasPasswordHash, hasPasswordHint);
+        built = buildStmts(hasPasswordHash, hasPasswordHint, hasAllowRawHtml);
       }
     }
     const { contribCounts } = built;
@@ -181,6 +187,7 @@ export async function fetchEntryPageFast(
       ? sortEmbeddedTranslations(safeJson<RawEntryDetailTrRow[]>(entryRow._translations_json, []))
       : [];
     const isProtectedEntry = Boolean(entryRow?.password_hash);
+    const isRawHtmlEntry = Boolean(entryRow?.allow_raw_html);
 
     const mediaUrls: Array<string | null | undefined> = preloadedSite
       ? []
@@ -188,7 +195,7 @@ export async function fetchEntryPageFast(
     if (entryRow) {
       mediaUrls.push(entryRow.cover_image, entryRow.avatar_url);
     }
-    if (!isProtectedEntry) {
+    if (!isProtectedEntry && !isRawHtmlEntry) {
       for (const tr of trRows) {
         if (tr.rendered_html) {
           mediaUrls.push(...extractImageUrlsFromHtml(tr.rendered_html));
@@ -279,13 +286,16 @@ export async function fetchEntryPageFast(
               ),
           isProtected: isProtectedEntry,
           passwordHint: isProtectedEntry ? (entryRow.password_hint ?? null) : null,
+          ...(isRawHtmlEntry ? { allowRawHtml: true } : {}),
           contentMd: isProtectedEntry || !includeContentMd ? "" : (chosen.content_md ?? ""),
           renderedHtml: isProtectedEntry
             ? ""
-            : rewriteResponsiveImagesInHtml(chosen.rendered_html, "lg", variantsByUrl, {
-                blurhashLookup: blurhashByUrl,
-                blurhashEnabled,
-              }),
+            : isRawHtmlEntry
+              ? chosen.rendered_html
+              : rewriteResponsiveImagesInHtml(chosen.rendered_html, "lg", variantsByUrl, {
+                  blurhashLookup: blurhashByUrl,
+                  blurhashEnabled,
+                }),
           toc: isProtectedEntry ? [] : safeJson<TocItem[]>(chosen.toc_json, []),
           features: isProtectedEntry
             ? { ...DEFAULT_FEATURES }

@@ -13,6 +13,9 @@ export const entriesServerErrors = {
   "entries.notOwner": "この記事の所有者ではないため操作できません",
   "entries.invalidPassword": "パスワードが正しくありません",
   "entries.invalidUnlockPayload": "ロック解除リクエストが無効です",
+  "entries.rawHtmlAdminOnly": "生 HTML モードの有効化および編集はサイト管理者のみ可能です",
+  "entries.rawHtmlMigrationRequired":
+    "生 HTML モードを有効にする前にデータベース移行 0017_entry_raw_html.sql を実行してください",
   "ai.invalidTranslatePayload": "AI 翻訳の入力が無効です",
   "ai.insufficientTranslatePermission": "AI 翻訳を使用する権限がありません",
   "ai.localesMustDiffer": "翻訳元と翻訳先の言語は異なる必要があります",

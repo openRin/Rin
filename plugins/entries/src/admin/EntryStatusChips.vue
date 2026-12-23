@@ -1,6 +1,15 @@
 <script setup lang="ts">
 import type { EntryStatus } from "@openrin/blog-core/contracts";
-import { Archive, CheckCircle2, Eye, EyeOff, FilePenLine, Link2, Lock } from "lucide-vue-next";
+import {
+  Archive,
+  CheckCircle2,
+  Code2,
+  Eye,
+  EyeOff,
+  FilePenLine,
+  Link2,
+  Lock,
+} from "lucide-vue-next";
 import { computed } from "vue";
 
 const props = defineProps<{
@@ -10,6 +19,8 @@ const props = defineProps<{
   visibilityLabel: string;
   isProtected: boolean;
   protectedLabel: string;
+  isRawHtml?: boolean;
+  rawHtmlLabel?: string;
 }>();
 
 const statusMeta = computed(() => {
@@ -49,6 +60,10 @@ const visibilityMeta = computed(() => {
   <span v-if="props.isProtected" class="entry-status-chip" data-tone="warning">
     <Lock :size="13" class="entry-status-chip-icon" />
     <span>{{ props.protectedLabel }}</span>
+  </span>
+  <span v-if="props.isRawHtml && props.rawHtmlLabel" class="entry-status-chip" data-tone="warning">
+    <Code2 :size="13" class="entry-status-chip-icon" />
+    <span>{{ props.rawHtmlLabel }}</span>
   </span>
 </template>
 

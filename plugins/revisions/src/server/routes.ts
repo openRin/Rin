@@ -1,7 +1,11 @@
-import { canManageEntry } from "@openrin/blog-core";
+import { canManageEntry, isMissingAllowRawHtmlColumnError } from "@openrin/blog-core";
 import type { RinD1Database, UserDTO } from "@openrin/contracts";
 import { Router } from "@openrin/contracts/router";
-import { parseCacheEpochFromBatchResult, prepareCacheEpochBumpStatement } from "@openrin/core";
+import {
+  isAdmin,
+  parseCacheEpochFromBatchResult,
+  prepareCacheEpochBumpStatement,
+} from "@openrin/core";
 import type { ServerEnv } from "@openrin/server";
 import { requireAuth } from "@openrin/server/auth";
 import { AppError } from "@openrin/server/errors";
@@ -35,12 +39,18 @@ interface EntryOwnershipRow {
   type: string;
   status: string;
   author_id: number;
+  allow_raw_html?: number;
 }
 
-function prepareEntryOwnershipStatement(db: D1Database, entryId: number): D1PreparedStatement {
-  return db
-    .prepare("SELECT id, slug, type, status, author_id FROM entries WHERE id = ? LIMIT 1")
-    .bind(entryId);
+function prepareEntryOwnershipStatement(
+  db: D1Database,
+  entryId: number,
+  includeAllowRawHtml = false,
+): D1PreparedStatement {
+  const cols = includeAllowRawHtml
+    ? "id, slug, type, status, author_id, allow_raw_html"
+    : "id, slug, type, status, author_id";
+  return db.prepare(`SELECT ${cols} FROM entries WHERE id = ? LIMIT 1`).bind(entryId);
 }
 
 function assertManageableEntry(
@@ -112,14 +122,28 @@ export function createRevisionRoutes(): Router<ServerEnv> {
     const revId = parseIdParam(c, "revId", "revisions.invalidRevisionId");
     const db = c.get("db");
 
-    const [entryRes, restoreRes] = await db.batch([
-      prepareEntryOwnershipStatement(db, entryId),
-      prepareGetEntryRevisionForRestoreStatement(db, entryId, revId),
-    ]);
+    const needRawHtmlCheck = !isAdmin(user.role);
+    let entryRes: D1Result<unknown> | undefined;
+    let restoreRes: D1Result<unknown> | undefined;
+    try {
+      [entryRes, restoreRes] = await db.batch([
+        prepareEntryOwnershipStatement(db, entryId, needRawHtmlCheck),
+        prepareGetEntryRevisionForRestoreStatement(db, entryId, revId),
+      ]);
+    } catch (err) {
+      if (!needRawHtmlCheck || !isMissingAllowRawHtmlColumnError(err)) throw err;
+      [entryRes, restoreRes] = await db.batch([
+        prepareEntryOwnershipStatement(db, entryId, false),
+        prepareGetEntryRevisionForRestoreStatement(db, entryId, revId),
+      ]);
+    }
     const entry = assertManageableEntry(
       (entryRes?.results?.[0] as EntryOwnershipRow | undefined) ?? null,
       user,
     );
+    if (needRawHtmlCheck && entry.allow_raw_html) {
+      throw new AppError("FORBIDDEN", 403, "revisions.rawHtmlAdminOnly");
+    }
 
     const resolved = mapRevisionRestoreRow(
       (restoreRes?.results?.[0] as RevisionRestoreRow | undefined) ?? null,

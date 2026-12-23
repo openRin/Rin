@@ -1,8 +1,16 @@
-import { canManageEntry, syncEntryEmbeds } from "@openrin/blog-core";
+import {
+  canManageEntry,
+  isMissingAllowRawHtmlColumnError,
+  syncEntryEmbeds,
+} from "@openrin/blog-core";
 import { UpsertEntrySchema } from "@openrin/blog-core/contracts";
 import type { InferOutput, RinD1Database, SupportedLocale } from "@openrin/contracts";
 import type { Router } from "@openrin/contracts/router";
-import { parseCacheEpochFromBatchResult, prepareCacheEpochBumpStatement } from "@openrin/core";
+import {
+  isAdmin,
+  parseCacheEpochFromBatchResult,
+  prepareCacheEpochBumpStatement,
+} from "@openrin/core";
 import { prepUpdate } from "@openrin/db";
 import { RENDER_VERSION } from "@openrin/markdown/text";
 import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
@@ -31,6 +39,7 @@ interface ExistingEntryRow {
   published_at: string | null;
   status: string;
   listed?: number;
+  allow_raw_html?: number;
   cover_image?: string | null;
   category_id?: number | null;
   pinned?: number;
@@ -89,6 +98,14 @@ export function registerEntryUpdateRoute(
     if (!canManageEntry(user, existing.author_id)) {
       throw new AppError("FORBIDDEN", 403, "entries.notOwner");
     }
+
+    const existingAllowRawHtml = Boolean(existing.allow_raw_html);
+    const nextAllowRawHtml =
+      input.allowRawHtml !== undefined ? Boolean(input.allowRawHtml) : existingAllowRawHtml;
+    if ((existingAllowRawHtml || nextAllowRawHtml) && !isAdmin(user.role)) {
+      throw new AppError("FORBIDDEN", 403, "entries.rawHtmlAdminOnly");
+    }
+    const allowRawHtmlChanged = nextAllowRawHtml !== existingAllowRawHtml;
 
     const idTaken = Boolean(preResults[2]?.results?.[0]);
     const nextSlug = rawSlug
@@ -160,6 +177,10 @@ export function registerEntryUpdateRoute(
       entryPatch.listed = nextListed ? 1 : 0;
       anyEntryFieldChanged = true;
     }
+    if (allowRawHtmlChanged) {
+      entryPatch.allow_raw_html = nextAllowRawHtml ? 1 : 0;
+      anyEntryFieldChanged = true;
+    }
     if ((publishedAt ?? null) !== (existing.published_at ?? null)) {
       entryPatch.published_at = publishedAt;
       anyEntryFieldChanged = true;
@@ -202,7 +223,8 @@ export function registerEntryUpdateRoute(
         tr.aiSummary !== undefined ? tr.aiSummary?.trim() || null : (prev?.ai_summary ?? null);
       const incomingHtml = tr.renderedHtml?.trim() ?? "";
       const isUnchanged = Boolean(
-        prev &&
+        !allowRawHtmlChanged &&
+          prev &&
           prev.render_version >= RENDER_VERSION &&
           tr.contentMd === prev.content_md &&
           (prev.rendered_html.trim().length > 0 || tr.contentMd.trim().length === 0) &&
@@ -336,6 +358,9 @@ export function registerEntryUpdateRoute(
         return db.batch(writeStmts);
       },
       (err) => {
+        if (allowRawHtmlChanged && isMissingAllowRawHtmlColumnError(err)) {
+          throw new AppError("BAD_REQUEST", 400, "entries.rawHtmlMigrationRequired");
+        }
         if (isUniqueSlugError(err)) {
           throw new AppError("CONFLICT", 409, "entries.slugExists", {
             params: { slug: nextSlug },

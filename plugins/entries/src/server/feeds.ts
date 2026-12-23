@@ -1,9 +1,13 @@
-import { fetchPublishedEntriesBatchFast } from "@openrin/blog-core";
+import {
+  fetchPublishedEntriesBatchFast,
+  isMissingAllowRawHtmlColumnError,
+} from "@openrin/blog-core";
 import type { EntrySummaryDTO } from "@openrin/blog-core/contracts";
 import type { PublicSiteConfig, SupportedLocale } from "@openrin/contracts";
 import type { Router, RouterContext } from "@openrin/contracts/router";
 import { createPublicCacheHeaders, isMissingTableError } from "@openrin/core";
 import { buildLocalizedPath, normalizeLocaleTag } from "@openrin/i18n/routing";
+import { sanitizeRenderedHtml } from "@openrin/markdown/edge";
 import type { ServerEnv } from "@openrin/server";
 import { escapeXml, stripInvalidXmlChars } from "@openrin/server/utils";
 import { buildContentEtag, matchesIfNoneMatch } from "./http-etag.ts";
@@ -75,16 +79,43 @@ async function loadFeedData(
   if (!locale) {
     return { site, locale: null, items: [] };
   }
-  const items: FeedItemWithHtml[] = batch
-    .mapEntries(locale)
-    .items.slice(0, 30)
-    .map((item) => ({
-      ...item,
-      summary: item.isProtected ? PROTECTED_FEED_NOTICE[locale] : item.summary,
-      renderedHtml: item.isProtected
+  const rawEntries = batch.mapEntries(locale).items.slice(0, 30);
+  const rawHtmlIds = new Set<number>();
+  if (rawEntries.length > 0) {
+    const idList = rawEntries.map((item) => item.id);
+    const placeholders = idList.map(() => "?").join(", ");
+    try {
+      const res = await d1
+        .prepare(
+          `SELECT id FROM entries WHERE id IN (${placeholders}) AND COALESCE(allow_raw_html, 0) = 1`,
+        )
+        .bind(...idList)
+        .all<{ id: number }>();
+      for (const row of res.results ?? []) {
+        rawHtmlIds.add(Number(row.id));
+      }
+    } catch (err) {
+      if (!isMissingAllowRawHtmlColumnError(err) && !isMissingTableError(err)) {
+        throw err;
+      }
+    }
+  }
+  const items: FeedItemWithHtml[] = await Promise.all(
+    rawEntries.map(async (item) => {
+      const rawHtml = item.isProtected
         ? ""
-        : (batch.htmlByEntryLocale?.get(`${item.id}:${item.locale}`) ?? ""),
-    }));
+        : (batch.htmlByEntryLocale?.get(`${item.id}:${item.locale}`) ?? "");
+      const safeHtml =
+        rawHtml && rawHtmlIds.has(item.id)
+          ? await sanitizeRenderedHtml(rawHtml, { allowStyleBlocks: false })
+          : rawHtml;
+      return {
+        ...item,
+        summary: item.isProtected ? PROTECTED_FEED_NOTICE[locale] : item.summary,
+        renderedHtml: safeHtml,
+      };
+    }),
+  );
 
   return { site, locale, items };
 }

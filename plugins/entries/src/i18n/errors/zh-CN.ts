@@ -13,6 +13,9 @@ export const entriesServerErrors = {
   "entries.notOwner": "您不是该文章的作者，无权操作",
   "entries.invalidPassword": "密码不正确",
   "entries.invalidUnlockPayload": "解锁请求参数无效",
+  "entries.rawHtmlAdminOnly": "仅站点管理员可以启用或编辑原始 HTML 内容",
+  "entries.rawHtmlMigrationRequired":
+    "启用原始 HTML 模式前需先执行数据库迁移 0017_entry_raw_html.sql",
   "ai.invalidTranslatePayload": "AI 翻译参数无效",
   "ai.insufficientTranslatePermission": "无权使用 AI 翻译功能",
   "ai.localesMustDiffer": "源语言与目标语言不能相同",
