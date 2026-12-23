@@ -42,6 +42,7 @@ export const r2MirrorAdmin = {
     mirrorSectionDesc:
       "Pre-renders public pages as static HTML in Cloudflare R2 for static-site speed. Article edits update target pages and home immediately while coalescing archive/feed refreshes; site-wide changes automatically schedule a debounced background full refresh that you can trigger immediately anytime.",
     mirrorSyncedPages: "{{count}} static pages cached",
+    mirrorLastSynced: "Updated {{time}}",
     mirrorRebuild: "Rebuild Static Cache",
     mirrorSyncing: "Syncing...",
     mirrorSynced: "Static page cache updated: {{written}} file(s) written in {{durationMs}} ms.",

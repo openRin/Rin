@@ -42,6 +42,7 @@ export const r2MirrorAdmin = {
     mirrorSectionDesc:
       "公開ページを静的 HTML として Cloudflare R2 に事前生成し、静的サイト並みの速度で配信します。記事の投稿・編集では対象ページとホームを即時更新し、アーカイブやフィードはまとめて更新します。テーマやサイト設定の変更時もバックグラウンドで自動更新され、いつでも即時実行できます。",
     mirrorSyncedPages: "{{count}} ページキャッシュ済み",
+    mirrorLastSynced: "更新: {{time}}",
     mirrorRebuild: "全量再生成",
     mirrorSyncing: "生成中...",
     mirrorSynced: "静的ページキャッシュ更新完了：{{written}} 件書き込み（{{durationMs}} ms）",
