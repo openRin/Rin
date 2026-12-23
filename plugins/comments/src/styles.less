@@ -589,3 +589,25 @@
     animation: none;
   }
 }
+
+.rin-comment-meta-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+  gap: var(--rin-comment-meta-gap, 0.25rem 0.5rem);
+  font-size: var(--rin-comment-meta-size, 0.75rem);
+  line-height: 1.4;
+  color: var(--rin-comment-meta-color, var(--rin-text-muted));
+}
+
+.rin-comment-meta-item {
+  min-width: 0;
+  overflow-wrap: anywhere;
+
+  &:not(:last-child)::after {
+    content: "·";
+    margin-left: 0.5rem;
+    opacity: 0.6;
+  }
+}

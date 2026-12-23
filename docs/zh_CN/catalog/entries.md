@@ -85,14 +85,15 @@
 ### SSR 与生命周期事件（`@openrin/blog-core/events`）
 
 - SSR 页面：`entries:home`（`/`、`/page/:page`）、`entries:archive`（`/archive`）、`entries:detail`（`/post/:slug`、`/:slug`，priority `-100`）；Live Fragment：`site:stats`（`maxAge: 30`）。
-- 编辑器对外插槽：`editor:header-actions`（如 `revisions`）、`editor:actions`（如 `ai-summary`）、`editor:meta`。
+- 编辑器对外插槽：`editor:header-actions`（如 `revisions`，传入 `entryId`、`locale`、`reloadEntry`、`pluginMeta`、`setPluginMeta` 等）、`editor:actions`（如 `ai-summary`）、`editor:meta`（传入 `entryId`、`slug`、`type`、`status`、`tagsText`、`categoryId`、`currentTranslation`、`pluginMeta`、`setPluginMeta`；`pluginMeta` 状态持久化于编辑页，关窗不丢失）。
+- `pluginMeta` 受控透传：`UpsertEntrySchema` 接受可选的 `pluginMeta` 映射（最多 `32` 个命名空间、最大嵌套深度 `16`、总 JSON 不超过 `64 KB`、递归禁止原型污染键），并透传给 `entry:write-batch`、`entry:after-create` 与 `entry:after-update`（如需显式删除服务端最后一个键，请传入 `null` 而非 `undefined`）；`EntrySummaryDTO` 与 `EntryDetailDTO` 支持通过 `setEntryPluginMeta` 输出公开插件元数据（受保护文章会自动省略 `pluginMeta`）。
 
 | 事件名 | 调用模式 | 说明 |
 | :--- | :--- | :--- |
 | `entries:filter` | `serial` | 为后台列表追加 SQL `WHERE` 条件 |
 | `entry:before-update` | `serial` | 更新前触发（携带 `previousTranslations` / `nextTranslations` 与 `statements`，供 `revisions` 留存快照） |
-| `entry:write-batch` | `serial` | 在创建/更新的同一 `db.batch()` 中追加关联写入 |
-| `entry:hydrate-batch-plan` | `serial` | 在后台查询的同一 `db.batch()` 中批量回填扩展字段 |
+| `entry:write-batch` | `serial` | 在创建/更新的同一 `db.batch()` 中追加关联写入（携带 `body` 与可选 `pluginMeta`） |
+| `entry:hydrate-batch-plan` | `serial` | 在后台查询的同一 `db.batch()` 中批量回填扩展字段（可写入 `pluginMeta`） |
 | `public:entries-contributors` / `public:entry-contributors` | `waterfall` | 向公开列表/详情追加 `FastBatchContributor` |
 | `entry:after-create` / `entry:after-update` / `entry:after-delete` | `parallel` | 单篇变更后的异步副作用钩子 |
 | `entry:after-publish` | `parallel` | 首次发布或草稿转发布时触发 |

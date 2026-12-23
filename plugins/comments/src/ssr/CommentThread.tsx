@@ -98,6 +98,20 @@ export function CommentThread({
       <p class="rin-comment-body" data-rin-comment-body="">
         {comment.content}
       </p>
+      {comment.meta && comment.meta.length > 0 && (
+        <div class="rin-comment-meta-list" data-rin-comment-meta="">
+          {comment.meta.map((item, idx) => (
+            <span
+              key={item.key ? `${item.key}-${idx}` : idx}
+              class="rin-comment-meta-item"
+              data-rin-comment-meta-key={item.key}
+              title={item.title}
+            >
+              {item.label}
+            </span>
+          ))}
+        </div>
+      )}
     </Column>
   );
 

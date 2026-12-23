@@ -22,6 +22,7 @@ export function buildUpsertEntryPayload(params: {
   clearPassword?: boolean;
   passwordHint?: string;
   allowRawHtml?: boolean;
+  pluginMeta?: Record<string, unknown>;
   translations: readonly EditableTranslation[];
 }): UpsertEntryInput {
   const compiledTranslations: UpsertTranslationInput[] = params.translations.map((tr) => ({
@@ -57,6 +58,9 @@ export function buildUpsertEntryPayload(params: {
       .map((tag) => tag.trim())
       .filter(Boolean),
     ...(params.categoryId !== undefined ? { categoryId: params.categoryId } : {}),
+    ...(params.pluginMeta && Object.keys(params.pluginMeta).length > 0
+      ? { pluginMeta: params.pluginMeta }
+      : {}),
     translations: compiledTranslations,
   };
 }

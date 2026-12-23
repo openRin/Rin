@@ -197,11 +197,40 @@ function buildCommentElement(
     ),
   );
 
+  const validMeta = Array.isArray(comment.meta)
+    ? comment.meta
+        .filter((item) => item && typeof item.label === "string" && item.label.trim().length > 0)
+        .slice(0, 8)
+    : [];
+  const metaNode =
+    validMeta.length > 0
+      ? el(
+          "div",
+          { class: "rin-comment-meta-list", dataset: { rinCommentMeta: "" } },
+          ...validMeta.map((item) =>
+            el(
+              "span",
+              {
+                class: "rin-comment-meta-item",
+                ...(typeof item.key === "string" && item.key.trim()
+                  ? { dataset: { rinCommentMetaKey: item.key.trim().slice(0, 32) } }
+                  : {}),
+                ...(typeof item.title === "string" && item.title.trim()
+                  ? { title: item.title.trim().slice(0, 160) }
+                  : {}),
+              },
+              item.label.trim().slice(0, 64),
+            ),
+          ),
+        )
+      : null;
+
   const contentColumn = el(
     "div",
     { class: "rin-column", dataset: { gap: "2", rinCommentContent: "" } },
     header,
     el("p", { class: "rin-comment-body", dataset: { rinCommentBody: "" } }, comment.content),
+    metaNode,
   );
 
   return el(
@@ -224,6 +253,15 @@ export interface AppendCommentOptions {
   pending?: boolean;
   scroll?: boolean;
   timezone?: string;
+}
+
+function dispatchCommentAppended(
+  root: HTMLElement | null,
+  detail: { comment: CommentDTO; element: HTMLLIElement; pending: boolean },
+): void {
+  if (typeof root?.dispatchEvent === "function" && typeof CustomEvent === "function") {
+    root.dispatchEvent(new CustomEvent("rin:comment-appended", { bubbles: true, detail }));
+  }
 }
 
 export function appendCommentToThread(
@@ -276,6 +314,7 @@ export function appendCommentToThread(
         replyHost.appendChild(repliesOl);
       }
       repliesOl.appendChild(newNode);
+      dispatchCommentAppended(root, { comment, element: newNode, pending });
       if (shouldScroll) newNode.scrollIntoView({ behavior: "smooth", block: "nearest" });
       return true;
     }
@@ -293,6 +332,7 @@ export function appendCommentToThread(
   if (!list) return false;
   if (list.dataset.rinCommentSort === "oldest") list.appendChild(newNode);
   else list.insertBefore(newNode, list.firstChild);
+  dispatchCommentAppended(root, { comment, element: newNode, pending });
   if (shouldScroll) newNode.scrollIntoView({ behavior: "smooth", block: "nearest" });
   return true;
 }

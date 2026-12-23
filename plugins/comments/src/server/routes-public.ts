@@ -1,4 +1,8 @@
-import { PUBLIC_ENTRY_VIEWABLE_SQL } from "@openrin/blog-core";
+import {
+  buildEventRequestContext,
+  PUBLIC_ENTRY_VIEWABLE_SQL,
+  sanitizeCommentMetaItems,
+} from "@openrin/blog-core";
 import {
   BLOG_SETTING_KEYS,
   buildEntryPath,
@@ -32,6 +36,7 @@ import {
   resolveSiteOrigin,
 } from "./comment-write-helpers.ts";
 import { resolveCommentAvatar } from "./gravatar.ts";
+import { hydrateCommentDtos } from "./hydrate-comments.ts";
 import { mapPublicCommentRow, type PublicCommentRow, sanitizeUrl } from "./mappers.ts";
 import { parseCommentsConfigJson } from "./settings.ts";
 
@@ -61,9 +66,15 @@ export function createPublicCommentsRoutes(
     const cfgRow = cfgRes?.results?.[0] as { value_json?: string } | undefined;
     const commentsCfg = parseCommentsConfigJson(cfgRow?.value_json);
     const rows = (rowsRes?.results ?? []) as PublicCommentRow[];
+    const items = rows.map((r) => mapPublicCommentRow(r, commentsCfg));
+    await hydrateCommentDtos(c.get("pluginHost"), rawDb, {
+      scope: "public",
+      entryId,
+      items,
+    });
 
     c.header("Cache-Control", "public, max-age=15, s-maxage=60, stale-while-revalidate=300");
-    return c.json({ items: rows.map((r) => mapPublicCommentRow(r, commentsCfg)) });
+    return c.json({ items });
   });
 
   app.post(
@@ -81,6 +92,7 @@ export function createPublicCommentsRoutes(
         throw new AppError("VALIDATION_ERROR", 400, "comments.guestNameRequired");
       }
 
+      const reqCtx = buildEventRequestContext(c.req.raw);
       const host = c.get("pluginHost");
       if (host) {
         const decision = await host.kernel.events.bail("comment:before-create", {
@@ -88,6 +100,7 @@ export function createPublicCommentsRoutes(
           content: input.content,
           guestName: input.guestName,
           guestEmail: input.guestEmail,
+          request: reqCtx,
         });
         if (decision && typeof decision === "object" && "reject" in decision && decision.reject) {
           throw AppError.raw(
@@ -190,10 +203,7 @@ export function createPublicCommentsRoutes(
         settingsMap.get(BLOG_SETTING_KEYS.COMMENTS_CONFIG),
       );
 
-      const ip =
-        c.req.header("cf-connecting-ip")?.trim().slice(0, 64) ||
-        c.req.header("x-forwarded-for")?.split(",")[0]?.trim().slice(0, 64) ||
-        "anon";
+      const ip = reqCtx.ip;
 
       if (!isAdmin && commentsCfg.cooldownSeconds > 0) {
         const cooldownKey = user ? `user:${user.id}` : `ip:${ip}`;
@@ -276,9 +286,7 @@ export function createPublicCommentsRoutes(
         });
       }
 
-      const rawCountry = ((c.req.raw as unknown as { cf?: { country?: string } }).cf?.country ?? "")
-        .trim()
-        .toUpperCase();
+      const rawCountry = (reqCtx.cf?.country ?? "").trim().toUpperCase();
       const emitPromise = host?.kernel.events
         .parallel("comment:after-create", {
           db: rawDb as never,
@@ -290,12 +298,24 @@ export function createPublicCommentsRoutes(
           pagePath,
           ip,
           region: /^[A-Z]{2}$/.test(rawCountry) ? rawCountry : "unknown",
-          referer: c.req.header("referer") ?? "",
+          referer: reqCtx.headers.referer ?? "",
           siteOrigin,
+          request: reqCtx,
+          comment: dto,
+          source: "public",
         })
-        .catch(() => {});
+        .catch((err) => {
+          console.error("[comments] comment:after-create hook error:", err);
+        });
 
       if (emitPromise) await emitPromise;
+      // Never leak internal pluginMeta set during after-create to public 201 responses.
+      delete dto.pluginMeta;
+      if (dto.meta !== undefined) {
+        const cleanedMeta = sanitizeCommentMetaItems(dto.meta);
+        if (cleanedMeta.length > 0) dto.meta = cleanedMeta;
+        else delete dto.meta;
+      }
       return c.json({ comment: dto }, 201);
     },
   );

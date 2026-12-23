@@ -1,6 +1,6 @@
 import type { EntryFeatures, RenderMode, SupportedLocale, TocItem } from "@openrin/contracts";
 import * as v from "@openrin/contracts/validate";
-import type { CategorySummaryDTO, EntryStatus, EntryType } from "./entries.ts";
+import type { CategorySummaryDTO, EntryStatus, EntryType, PluginMetaMap } from "./entries.ts";
 
 export const ADMIN_ENTRY_SORTS = ["updated", "created", "published"] as const;
 export type AdminEntrySort = (typeof ADMIN_ENTRY_SORTS)[number];
@@ -32,6 +32,7 @@ export interface AdminEntryListItemDTO {
   tagSlugs: string[];
   categoryId?: number | null;
   category?: CategorySummaryDTO | null;
+  pluginMeta?: PluginMetaMap;
 }
 
 export interface AdminEntryTranslationDetailDTO {
@@ -66,6 +67,7 @@ export interface AdminEntryDetailDTO {
   tagSlugs: string[];
   categoryId?: number | null;
   category?: CategorySummaryDTO | null;
+  pluginMeta?: PluginMetaMap;
   translations: AdminEntryTranslationDetailDTO[];
 }
 

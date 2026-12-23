@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useAdminI18n } from "@openrin/admin-runtime";
+import { PluginSlot } from "@openrin/admin-ui";
 import type { AdminCommentDTO, CommentStatus } from "@openrin/blog-core/contracts";
 import {
   RinBadge,
@@ -83,9 +84,22 @@ const activeTimeZone = computed(() => resolveBrowserTimeZone(props.timezone));
           <p class="rin-text" data-size="sm" style="white-space: pre-wrap; word-break: break-word;">
             {{ comment.content }}
           </p>
-          <span class="rin-text" data-size="xs" data-tone="muted">
-            {{ formatDateTimeInTz(comment.createdAt, activeTimeZone, { seconds: true }) }}
-          </span>
+          <RinRow :gap="2" align="center" wrap class="rin-text" data-size="xs" data-tone="muted">
+            <span>
+              {{ formatDateTimeInTz(comment.createdAt, activeTimeZone, { seconds: true }) }}
+            </span>
+            <template v-if="comment.meta?.length">
+              <span
+                v-for="(item, idx) in comment.meta"
+                :key="item.key ? `${item.key}-${idx}` : idx"
+                class="admin-comment-meta-item"
+                :title="item.title"
+              >
+                {{ item.label }}
+              </span>
+            </template>
+            <PluginSlot name="comments:item-meta" :slot-props="{ comment }" />
+          </RinRow>
         </RinColumn>
       </RinRow>
 
@@ -129,6 +143,17 @@ const activeTimeZone = computed(() => resolveBrowserTimeZone(props.timezone));
     color: var(--rin-accent);
     text-decoration: underline;
     text-underline-offset: 2px;
+  }
+}
+
+.admin-comment-meta-item {
+  min-width: 0;
+  overflow-wrap: anywhere;
+
+  &:not(:last-child)::after {
+    content: "·";
+    margin-left: 0.5rem;
+    opacity: 0.6;
   }
 }
 </style>

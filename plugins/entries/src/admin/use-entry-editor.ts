@@ -71,7 +71,20 @@ export function useEntryEditor() {
   const password = ref("");
   const clearPassword = ref(false);
   const passwordHint = ref("");
+  const pluginMeta = ref<Record<string, unknown>>({});
   const publishedAt = ref<string | null>(null);
+
+  const FORBIDDEN_META_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+  function setPluginMeta(key: string, value: unknown): void {
+    if (!key || FORBIDDEN_META_KEYS.has(key)) return;
+    const next: Record<string, unknown> = { ...pluginMeta.value };
+    if (value === undefined) {
+      delete next[key];
+    } else {
+      next[key] = value;
+    }
+    pluginMeta.value = next;
+  }
   const updatedAt = ref<string | null>(null);
   const permalinkFormat = ref<PostPermalinkFormat>(DEFAULT_POST_PERMALINK_FORMAT);
 
@@ -151,6 +164,7 @@ export function useEntryEditor() {
         password.value = "";
         clearPassword.value = false;
         passwordHint.value = detail.passwordHint ?? "";
+        pluginMeta.value = detail.pluginMeta ? { ...detail.pluginMeta } : {};
         publishedAt.value = detail.publishedAt ?? null;
         updatedAt.value = detail.updatedAt ?? null;
 
@@ -178,6 +192,7 @@ export function useEntryEditor() {
         password.value = "";
         clearPassword.value = false;
         passwordHint.value = "";
+        pluginMeta.value = {};
         publishedAt.value = null;
         updatedAt.value = null;
         const def = bootstrap.site.i18n.defaultLocale;
@@ -217,6 +232,7 @@ export function useEntryEditor() {
         password: password.value,
         clearPassword: clearPassword.value,
         passwordHint: passwordHint.value,
+        pluginMeta: Object.keys(pluginMeta.value).length > 0 ? pluginMeta.value : undefined,
         translations,
       });
 
@@ -291,6 +307,8 @@ export function useEntryEditor() {
     password,
     clearPassword,
     passwordHint,
+    pluginMeta,
+    setPluginMeta,
     translations,
     loading,
     saving,

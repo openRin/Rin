@@ -423,6 +423,7 @@ export async function fetchPublishedEntriesBatchFast(
           trByEntry,
           tagsByEntry,
           categoryByEntry,
+          pluginMetaByEntry: batchState.pluginMetaByEntry,
           variantsByUrl,
           blurhashByUrl,
           site,

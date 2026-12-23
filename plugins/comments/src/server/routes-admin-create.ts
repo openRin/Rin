@@ -1,3 +1,4 @@
+import { buildEventRequestContext, sanitizeCommentMetaItems } from "@openrin/blog-core";
 import {
   AdminCreateCommentSchema,
   type BatchCommentsResponse,
@@ -5,7 +6,7 @@ import {
   BLOG_SETTING_KEYS,
   type CommentStatus,
 } from "@openrin/blog-core/contracts";
-import type { InferOutput } from "@openrin/contracts";
+import type { InferOutput, RinD1Database } from "@openrin/contracts";
 import type { Router } from "@openrin/contracts/router";
 import { parseCacheEpochFromBatchResult, prepareCacheEpochBumpStatement } from "@openrin/core";
 import { batchStatements, chunkArray } from "@openrin/db";
@@ -145,6 +146,19 @@ export function registerAdminCommentWriteRoutes(
         const siteOrigin = resolveSiteOrigin(c.env.SITE_ORIGIN, c.req.url);
         await enqueueApprovedCommentNotifications(rawDb, c.env, previouslyPendingIds, siteOrigin);
       }
+      const host = c.get("pluginHost");
+      if (host && affectedIds.length > 0) {
+        await host.kernel.events
+          .parallel("comment:after-batch", {
+            db: rawDb as unknown as RinD1Database,
+            env: c.env as unknown as Record<string, unknown>,
+            commentIds: affectedIds,
+            action: input.action,
+          })
+          .catch((err) => {
+            console.error("[comments] comment:after-batch hook error:", err);
+          });
+      }
 
       return c.json({
         ok: true,
@@ -237,6 +251,35 @@ export function registerAdminCommentWriteRoutes(
       ),
       Boolean(inserted.user_id),
     );
+    const reqCtx = buildEventRequestContext(c.req.raw);
+    const host = c.get("pluginHost");
+    if (host) {
+      const rawCountry = (reqCtx.cf?.country ?? "").trim().toUpperCase();
+      await host.kernel.events
+        .parallel("comment:after-create", {
+          db: rawDb as unknown as RinD1Database,
+          env: c.env as unknown as Record<string, unknown>,
+          commentId: dto.id,
+          entryId: input.entryId,
+          status: dto.status,
+          authorName: dto.authorName || "Admin",
+          ip: reqCtx.ip,
+          region: /^[A-Z]{2}$/.test(rawCountry) ? rawCountry : "unknown",
+          referer: reqCtx.headers.referer ?? "",
+          siteOrigin: resolveSiteOrigin(c.env.SITE_ORIGIN, c.req.url),
+          request: reqCtx,
+          comment: dto,
+          source: "admin",
+        })
+        .catch((err) => {
+          console.error("[comments] comment:after-create hook error:", err);
+        });
+    }
+    if (dto.meta !== undefined) {
+      const cleanedMeta = sanitizeCommentMetaItems(dto.meta);
+      if (cleanedMeta.length > 0) dto.meta = cleanedMeta;
+      else delete dto.meta;
+    }
     return c.json({ comment: dto, cacheEpoch }, 201);
   });
 }

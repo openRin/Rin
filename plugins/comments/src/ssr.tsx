@@ -1,4 +1,5 @@
 /** @jsxImportSource @openrin/jsx */
+import { resolveCommentMetaItems } from "@openrin/blog-core";
 import {
   BLOG_SETTING_KEYS,
   type CommentDTO,
@@ -98,11 +99,19 @@ export const commentsSsrPlugin = defineSsrPlugin({
           turnstileSiteKey?: string;
           timezone?: string;
         };
-        const m = model as { entry: { id: number }; comments: CommentDTO[] };
+        const m = model as {
+          entry: { id: number };
+          comments: CommentDTO[];
+          extras?: Record<string, unknown>;
+        };
+        const resolvedComments = (m.comments ?? []).map((comment) => {
+          const meta = resolveCommentMetaItems(comment, m.extras);
+          return meta.length > 0 ? { ...comment, meta } : comment;
+        });
         const timezone = resolveEffectiveTimeZone(s.timezone, s.defaultLocale ?? s.locale);
         return StaticComments({
           entryId: m.entry.id,
-          comments: m.comments ?? [],
+          comments: resolvedComments,
           locale: s.locale,
           timezone,
           turnstileSiteKey: s.turnstileSiteKey,
