@@ -1214,7 +1214,7 @@ describe("Track 1 — Spec & Invariant (strict contract)", () => {
       includeComments: true,
     });
     expect(stats.importedComments).toBe(websites.length);
-    for (const [name, expected] of websites.map(([n, , w]) => [n, w])) {
+    for (const [name, expected] of websites.map(([n, , w]) => [n, w] as const)) {
       const row = target.sqlite
         .prepare("SELECT guest_website FROM comments WHERE guest_name = ?")
         .get(name) as { guest_website: string };
