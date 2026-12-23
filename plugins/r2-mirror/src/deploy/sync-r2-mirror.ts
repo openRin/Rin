@@ -9,6 +9,7 @@ export {
 } from "./cf-r2-mirror-api.ts";
 export {
   computeClientAssetsFingerprint,
+  readClientManifestAssetHash,
   type TriggerDeployRefreshParams,
   type TriggerDeployRefreshResult,
   triggerDeployMirrorRefreshIfNeeded,

@@ -9,12 +9,18 @@ import { requirePermission } from "@openrin/server/auth";
 import { skipD1Bookmark } from "@openrin/server/d1-session";
 import { AppError } from "@openrin/server/errors";
 import { safeJsonParse } from "@openrin/server/utils";
+import { getWorkerAssetManifestHash } from "../mirror/asset-fingerprint.ts";
 import {
   invalidateMirrorStatusCache,
   readLatestMirrorJob,
   readMirrorStatusSnapshot,
 } from "../mirror/storage.ts";
-import { DEPLOY_NONCE_HEADER, DEPLOY_NONCE_KEY } from "../mirror/types.ts";
+import {
+  DEPLOY_ASSETS_HASH_HEADER,
+  DEPLOY_FINGERPRINT_HEADER,
+  DEPLOY_NONCE_HEADER,
+  DEPLOY_NONCE_KEY,
+} from "../mirror/types.ts";
 import { fullSync, sendFullMirrorJob } from "./mirror-dispatch.ts";
 import type { MirrorSyncHandler } from "./types.ts";
 
@@ -48,6 +54,17 @@ export function createPublicMirrorRoutes() {
     const queue = resolveTaskQueue(c.env);
     if (!bucket || !queue || !DEPLOY_NONCE_HEX_RE.test(raw)) return reject();
 
+    // Check asset manifest BEFORE consuming nonce so stale HTTP isolates trigger backoff retry.
+    const expectedAssetsHash = c.req.header(DEPLOY_ASSETS_HASH_HEADER)?.trim() || "";
+    const deployAssetsFingerprint = c.req.header(DEPLOY_FINGERPRINT_HEADER)?.trim() || "";
+    const workerAssetsHash = await getWorkerAssetManifestHash();
+    if (expectedAssetsHash && workerAssetsHash && workerAssetsHash !== expectedAssetsHash) {
+      return c.json(
+        { ok: false, error: "Stale worker isolate asset manifest", workerAssetsHash },
+        503,
+      );
+    }
+
     const obj = await bucket.get(DEPLOY_NONCE_KEY).catch(() => null);
     if (!obj) return reject();
     const text = await obj.text().catch(() => null);
@@ -75,12 +92,15 @@ export function createPublicMirrorRoutes() {
     ) {
       return c.json({ ok: true, queued: false, skipped: "site-uninitialized" }, 200);
     }
+    const resolvedExpectedHash = expectedAssetsHash || workerAssetsHash || undefined;
     const data = {
       ...fullSync,
       origin: c.env.SITE_ORIGIN?.trim() || new URL(c.req.url).origin,
       pathname: "/api/v1/mirror/deploy-refresh",
       method: "POST",
       startedAt: new Date().toISOString(),
+      ...(resolvedExpectedHash ? { expectedAssetsHash: resolvedExpectedHash } : {}),
+      ...(deployAssetsFingerprint ? { deployAssetsFingerprint } : {}),
     };
     const source = bootstrap ? "deploy-bootstrap" : "deploy-refresh";
     await sendFullMirrorJob(db, queue.binding, data, { scope: "full", source });

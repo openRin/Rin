@@ -1,4 +1,5 @@
 import type { MirrorStatusDTO } from "@openrin/blog-core/contracts";
+import { getWorkerAssetManifestHash } from "./asset-fingerprint.ts";
 import { putR2WithRetry } from "./r2-retry.ts";
 import { MANIFEST_KEY, MIRROR_DIRTY_KEY, type MirrorSummary, SUMMARY_KEY } from "./types.ts";
 
@@ -86,9 +87,15 @@ export async function writeMirrorSummary(bucket: R2Bucket, summary: MirrorSummar
   invalidateMirrorStatusCache(bucket);
 }
 
-function parseSummaryPayload(raw: string): { pageCount: number; epoch: number | null } | null {
+function parseSummaryPayload(
+  raw: string,
+): { pageCount: number; epoch: number | null; assetsHash: string | null } | null {
   try {
-    const parsed = JSON.parse(raw) as { epoch?: unknown; pageCount?: unknown };
+    const parsed = JSON.parse(raw) as {
+      epoch?: unknown;
+      pageCount?: unknown;
+      assetsHash?: unknown;
+    };
     if (
       typeof parsed?.pageCount !== "number" ||
       !Number.isFinite(parsed.pageCount) ||
@@ -98,9 +105,12 @@ function parseSummaryPayload(raw: string): { pageCount: number; epoch: number | 
     }
     const epoch =
       typeof parsed.epoch === "number" && Number.isFinite(parsed.epoch) ? parsed.epoch : null;
+    const assetsHash =
+      typeof parsed.assetsHash === "string" && parsed.assetsHash ? parsed.assetsHash : null;
     return {
       pageCount: Math.floor(parsed.pageCount),
       epoch,
+      assetsHash,
     };
   } catch {
     return null;
@@ -127,7 +137,8 @@ export async function readMirrorStatusSnapshot(
   options?: { prefix?: string; now?: number; bypassCache?: boolean },
 ): Promise<MirrorStatusSnapshot> {
   const now = options?.now ?? Date.now();
-  const cacheKey = getBucketCacheKey(bucket, options?.prefix ?? "");
+  const workerAssetsHash = await getWorkerAssetManifestHash();
+  const cacheKey = `${getBucketCacheKey(bucket, options?.prefix ?? "")}:${workerAssetsHash ?? ""}`;
   if (!options?.bypassCache) {
     const cached = getCachedSnapshot(cacheKey, now);
     if (cached) return cached;
@@ -140,6 +151,7 @@ export async function readMirrorStatusSnapshot(
 
   let pageCount = 0;
   let epoch: number | null = null;
+  let summaryAssetsHash: string | null = null;
   let initialized = false;
   let summaryValid = false;
 
@@ -149,6 +161,7 @@ export async function readMirrorStatusSnapshot(
       pageCount = parsedSummary.pageCount;
       initialized = pageCount > 0;
       epoch = parsedSummary.epoch;
+      summaryAssetsHash = parsedSummary.assetsHash;
       summaryValid = true;
     }
   }
@@ -160,6 +173,7 @@ export async function readMirrorStatusSnapshot(
         const parsed = JSON.parse(await manifestObj.text()) as {
           epoch?: unknown;
           keys?: unknown;
+          assetsHash?: unknown;
         };
         if (Array.isArray(parsed.keys)) {
           pageCount = parsed.keys.length;
@@ -168,9 +182,13 @@ export async function readMirrorStatusSnapshot(
         if (typeof parsed.epoch === "number" && Number.isFinite(parsed.epoch)) {
           epoch = parsed.epoch;
         }
+        if (typeof parsed.assetsHash === "string" && parsed.assetsHash) {
+          summaryAssetsHash = parsed.assetsHash;
+        }
         if (Array.isArray(parsed.keys) && epoch !== null) {
           await writeMirrorSummary(bucket, {
             epoch,
+            ...(summaryAssetsHash ? { assetsHash: summaryAssetsHash } : {}),
             pageCount,
             updatedAt: new Date(now).toISOString(),
           }).catch(() => {});
@@ -184,7 +202,10 @@ export async function readMirrorStatusSnapshot(
   const dirty = dirtyObj
     ? parseDirtyPayload(await dirtyObj.text().catch(() => ""))
     : { dirty: false, updatedAt: null };
-  const needsRebuild = Boolean(initialized && dirty.dirty);
+  const assetsStale = Boolean(
+    initialized && workerAssetsHash && summaryAssetsHash && summaryAssetsHash !== workerAssetsHash,
+  );
+  const needsRebuild = Boolean(initialized && (dirty.dirty || assetsStale));
 
   const snapshot: MirrorStatusSnapshot = {
     initialized,

@@ -7,6 +7,7 @@ import {
   syncPageInputDepsInR2,
 } from "@openrin/server/input-provenance";
 import { findActiveJobByDedupeKey } from "@openrin/server/task-manager";
+import { assertWorkerAssetsFresh, getWorkerAssetManifestHash } from "./asset-fingerprint.ts";
 import { collectPurgeUrls, filterKeyGroups, r2KeyToPublicPath } from "./paths.ts";
 import type { PreparedMirrorPlan } from "./plan.ts";
 import { isR2RateLimitError } from "./r2-retry.ts";
@@ -22,6 +23,7 @@ import {
 } from "./storage.ts";
 import { finishMirrorTaskIfLive, isMirrorTaskSuperseded } from "./task-job-sync.ts";
 import {
+  ASSETS_HASH_KEY,
   CONCURRENCY,
   type MirrorChunkReceipt,
   type MirrorJobPlan,
@@ -79,7 +81,7 @@ export function mergeMirrorKeys(
 
 type FinalizeOptions = Pick<
   MirrorRenderBatchPayload,
-  "trackProgress" | "taskJobId" | "taskGeneration"
+  "trackProgress" | "taskJobId" | "taskGeneration" | "deployAssetsFingerprint"
 > &
   Pick<MirrorJobPlan, "startedAt"> &
   Partial<Omit<RenderBatchResult, "writtenKeys">>;
@@ -171,8 +173,13 @@ export async function finalizeSmallMirrorPlan(
       await syncPageInputDepsInR2(bucket, depEntries, [...deletedPaths]);
     }
   }
+  const workerAssetsHash = await getWorkerAssetManifestHash();
+  const prevAssetsHash = "prevAssetsHash" in plan ? plan.prevAssetsHash : undefined;
+  const fullClean = plan.scope === "full" && !failedKeys.length;
+  const assetsHash = fullClean ? (workerAssetsHash ?? prevAssetsHash) : prevAssetsHash;
   await writeMirrorManifest(bucket, {
     epoch: plan.epoch,
+    ...(assetsHash ? { assetsHash } : {}),
     keys,
     hashes,
     entryKeys: survivingGroups(plan.entryKeys),
@@ -182,7 +189,17 @@ export async function finalizeSmallMirrorPlan(
     env,
     collectPurgeUrls(origin, [...writtenKeys, ...allKeysToDelete]),
   );
-  if (plan.scope === "full" && !failedKeys.length) {
+  if (fullClean) {
+    const fingerprint =
+      outcome.deployAssetsFingerprint ??
+      ("deployAssetsFingerprint" in plan ? plan.deployAssetsFingerprint : undefined);
+    if (fingerprint || workerAssetsHash) {
+      await writeMirrorJson(bucket, ASSETS_HASH_KEY, {
+        hash: fingerprint ?? workerAssetsHash,
+        ...(workerAssetsHash ? { manifestHash: workerAssetsHash } : {}),
+        updatedAt: new Date().toISOString(),
+      });
+    }
     let supersededByNewer = false;
     if (env.DB) {
       const activeFull = await findActiveJobByDedupeKey(env.DB, "mirror:full");
@@ -242,6 +259,7 @@ export async function processMirrorFinalize(
   const planKey = mirrorJobPlanKey(jobId);
   const plan = await readMirrorJson<MirrorJobPlan>(bucket, planKey);
   if (!plan) return;
+  await assertWorkerAssetsFresh(plan.expectedAssetsHash);
   if (plan.taskJobId && data.taskJobId && plan.taskJobId !== data.taskJobId) return;
   if (
     plan.taskGeneration !== undefined &&

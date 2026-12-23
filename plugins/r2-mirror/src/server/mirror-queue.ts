@@ -1,8 +1,10 @@
 import type { RinEnv } from "@openrin/server";
-import { resolveTaskQueue } from "@openrin/server/bindings";
+import { resolveMirrorBucket, resolveTaskQueue } from "@openrin/server/bindings";
 import { isD1QuotaError } from "@openrin/server/errors";
 import { getJobById } from "@openrin/server/task-manager";
 import type { BackgroundTaskJobEnvelope } from "@openrin/server/task-queue";
+import { getWorkerAssetManifestHash, retryMessageWithDelay } from "../mirror/asset-fingerprint.ts";
+import { markMirrorDirty } from "../mirror/storage.ts";
 import { finishMirrorTaskIfLive } from "../mirror/task-job-sync.ts";
 import type { MirrorMutationHint, MirrorRenderBatchPayload } from "../mirror/types.ts";
 import { dispatchMirrorSyncChunked } from "./mirror.ts";
@@ -107,7 +109,7 @@ function planDispatch(group: PendingSync[], full: boolean) {
   const defaults: Pick<PendingSync, "data" | "job"> = full
     ? { data: { trackProgress: false }, job: undefined }
     : first;
-  let { trackProgress, startedAt } = defaults.data;
+  let { trackProgress, startedAt, expectedAssetsHash, deployAssetsFingerprint } = defaults.data;
   const origin = first.origin;
   let primary = defaults.job;
   const jobs: BackgroundTaskJobEnvelope[] = [];
@@ -122,6 +124,8 @@ function planDispatch(group: PendingSync[], full: boolean) {
     }
     if (data.trackProgress) trackProgress = true;
     if (data.startedAt) startedAt = data.startedAt;
+    if (data.expectedAssetsHash) expectedAssetsHash = data.expectedAssetsHash;
+    if (data.deployAssetsFingerprint) deployAssetsFingerprint = data.deployAssetsFingerprint;
     if (!job?.id) continue;
     if (!full && primary?.id && primary.id !== job.id) {
       jobs.push(primary);
@@ -137,6 +141,8 @@ function planDispatch(group: PendingSync[], full: boolean) {
     d1Bookmark,
     trackProgress,
     startedAt,
+    expectedAssetsHash,
+    deployAssetsFingerprint,
     taskJobId: primary?.id,
     taskGeneration: primary?.generation,
   };
@@ -145,6 +151,26 @@ function planDispatch(group: PendingSync[], full: boolean) {
 
 async function dispatchGroup(env: RinEnv, group: PendingSync[], full: boolean): Promise<void> {
   const { origin, hint, options, jobs } = planDispatch(group, full);
+  if (options.expectedAssetsHash) {
+    const workerHash = await getWorkerAssetManifestHash();
+    if (workerHash && workerHash !== options.expectedAssetsHash) {
+      console.warn(
+        `[queue] Deferring mirror:sync on stale Worker isolate (have=${workerHash.slice(0, 12)}, want=${options.expectedAssetsHash.slice(0, 12)})`,
+      );
+      const exhausted = group.every(
+        (sync) => Number((sync.message as { attempts?: number }).attempts ?? 1) >= 6,
+      );
+      if (!exhausted) {
+        for (const { message } of group) retryMessageWithDelay(message, 10);
+        return;
+      }
+      const bucket = resolveMirrorBucket(env)?.bucket;
+      if (bucket) await markMirrorDirty(bucket, "deploy:stale-worker-isolate").catch(() => {});
+      await finishTrackedJobs(env.DB, jobs, "failed", "Stale worker isolate asset manifest");
+      for (const { message } of group) message.ack();
+      return;
+    }
+  }
   let action: "ack" | "retry" = "ack";
   try {
     const absorbed = [

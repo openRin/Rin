@@ -1,6 +1,7 @@
 import type { RinEnv } from "@openrin/server";
 import { resolveMirrorBucket, resolveTaskQueue } from "@openrin/server/bindings";
 import { AppError } from "@openrin/server/errors";
+import { assertWorkerAssetsFresh, getWorkerAssetManifestHash } from "./asset-fingerprint.ts";
 import { canRenderInline, enqueueChunks, processLegacyBatch } from "./chunk-queue.ts";
 import { publicPathToR2Key } from "./paths.ts";
 import { chunkValues, type PreparedMirrorPlan, prepareMirrorPlan } from "./plan.ts";
@@ -41,7 +42,13 @@ export { claimFinalizeLock, processMirrorFinalize };
 
 type SyncOptions = Pick<
   MirrorRenderBatchPayload,
-  "taskJobId" | "taskGeneration" | "startedAt" | "trackProgress" | "d1Bookmark"
+  | "taskJobId"
+  | "taskGeneration"
+  | "startedAt"
+  | "trackProgress"
+  | "d1Bookmark"
+  | "expectedAssetsHash"
+  | "deployAssetsFingerprint"
 > &
   Pick<MirrorJobPlan, "absorbedJobs"> & { retryDelayMs?: number };
 
@@ -172,12 +179,15 @@ async function dispatchPlan(
     site && TEXT_ENCODER.encode(JSON.stringify(site)).byteLength <= 32_768 ? site : undefined;
   const r2Cache = plan.r2Cache ?? (await readMirrorR2CacheConfig(resolveMirrorDb(env, d1Bookmark)));
   const jobId = crypto.randomUUID();
+  const expectedAssetsHash =
+    options.expectedAssetsHash ?? (await getWorkerAssetManifestHash()) ?? undefined;
   const info = {
     jobId,
     startedAt,
     taskJobId,
     taskGeneration,
     r2Cache,
+    expectedAssetsHash,
     totalChunks: chunks.length,
     totalPaths: total,
   };
@@ -185,6 +195,7 @@ async function dispatchPlan(
     absorbedJobs: options.absorbedJobs,
     ...storedPlan,
     ...info,
+    deployAssetsFingerprint: options.deployAssetsFingerprint,
     writtenKeys: [],
     initialWrittenCount: 0,
   };
@@ -244,6 +255,7 @@ export async function processMirrorRenderBatch(
   const { bucket } = mirror;
   const { jobId, origin, chunkIndex, totalChunks, paths } = data;
   const { taskJobId, taskGeneration, trackProgress } = data;
+  await assertWorkerAssetsFresh(data.expectedAssetsHash);
   if (await isMirrorTaskSuperseded(env.DB, taskJobId, taskGeneration)) return;
   if (chunkIndex === undefined || !totalChunks || !paths) {
     return processLegacyBatch(bucket, env, data);

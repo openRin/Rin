@@ -43,6 +43,7 @@ export interface PreparedMirrorPlan
   entryKeys: Record<string, string[]>;
   preloadedSite?: PublicSiteConfig;
   depsByPath?: Record<string, string[]>;
+  prevAssetsHash?: string;
 }
 
 function lookupDirectTargetsInSnapshot(
@@ -178,6 +179,7 @@ async function planInventory(
     keysToDelete,
     prevKeys,
     prevHashes,
+    prevAssetsHash: previous?.assetsHash,
     entryKeys,
     pluginKeys,
   };
@@ -226,6 +228,7 @@ export async function prepareMirrorPlan(
         pathsToWrite: [...paths.values()],
         baseKeys: previous.keys.filter((key) => !paths.has(key)),
         prevKeys: previous.keys,
+        prevAssetsHash: previous.assetsHash,
         keysToDelete: [],
         prevHashes: previous.hashes,
         pluginKeys: previous.pluginKeys,
