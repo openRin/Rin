@@ -380,6 +380,9 @@ describe("entries-update route invariants (black-box)", () => {
       expect(h.queue?.messages.length).toBe(1);
       expect(h.translationRows(1)[0]?.render_version).toBe(0);
       expect(h.translationRows(1)[0]?.rendered_html).toBe("<p>Body text</p>");
+      expect(h.events.findLast((e) => e.name === "entry:after-update")?.payload.skipFtsSync).toBe(
+        false,
+      );
 
       // Body-only edit WITH pluginMeta does NOT defer mirror.
       const withPluginMeta = await h.put(
