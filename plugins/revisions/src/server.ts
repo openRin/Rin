@@ -16,8 +16,21 @@ export const revisionsServerPlugin = defineServerPlugin({
   defaultEnabled: false,
   ownedTables: ["entry_revisions"],
   migrations: REVISIONS_MIGRATIONS,
-  inject: { required: ["router"] },
+  inject: { required: ["router"], optional: ["cache"] },
   apply(ctx) {
+    ctx.inject(["cache"], (cacheCtx) => {
+      const cache = cacheCtx.require("cache");
+      if (cache.registerTableProvenance) {
+        cacheCtx.onDispose(
+          cache.registerTableProvenance({
+            table: "entry_revisions",
+            ignore: true,
+            privateFallback: true,
+          }),
+        );
+      }
+    });
+
     const router = ctx.require("router");
     ctx.onDispose(
       router.lazy("/v1/admin/entries", () =>

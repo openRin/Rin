@@ -19,12 +19,20 @@ export const tagsEntriesContributor: FastBatchContributor = {
       rtt1Statements: [
         session
           .prepare(
-            `SELECT t.id, t.slug, t.name FROM tags t WHERE t.slug = ? AND EXISTS (SELECT 1 FROM entry_tags et INNER JOIN entries e ON e.id = et.entry_id WHERE et.tag_id = t.id AND e.type = ? AND ${PUBLIC_ENTRY_LISTED_SQL}) LIMIT 1`,
+            `SELECT t.id AS tag_id, t.slug, t.name FROM tags t WHERE t.slug = ? AND EXISTS (SELECT 1 FROM entry_tags et INNER JOIN entries e ON e.id = et.entry_id WHERE et.tag_id = t.id AND e.type = ? AND ${PUBLIC_ENTRY_LISTED_SQL}) LIMIT 1`,
           )
           .bind(tagSlug, type),
       ],
       parseRtt1(results, offset, state) {
-        state.matchedTag = (results[offset]?.results?.[0] ?? null) as TagDTO | null;
+        const raw = (results[offset]?.results?.[0] ?? null) as {
+          id?: number;
+          tag_id?: number;
+          slug: string;
+          name: string;
+        } | null;
+        state.matchedTag = raw
+          ? { id: raw.tag_id ?? raw.id!, slug: raw.slug, name: raw.name }
+          : null;
         return 1;
       },
     };

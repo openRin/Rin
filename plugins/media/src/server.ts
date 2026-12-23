@@ -26,7 +26,7 @@ export const mediaServerPlugin = defineServerPlugin({
   defaultEnabled: true,
   ownedTables: ["media_assets", "media_variants", "media_references"],
   migrations: MEDIA_MIGRATIONS,
-  inject: { required: ["router"], optional: ["queue", "mcp", "db"] },
+  inject: { required: ["router"], optional: ["queue", "mcp", "db", "cache"] },
   apply(ctx) {
     setMediaEventEmitter(ctx.emit);
     ctx.onDispose(() => {
@@ -40,6 +40,19 @@ export const mediaServerPlugin = defineServerPlugin({
     );
 
     let dbService: { raw: unknown } | null = null;
+    ctx.inject(["cache"], (cacheCtx) => {
+      const cache = cacheCtx.require("cache");
+      if (cache.registerTableProvenance) {
+        cacheCtx.onDispose(
+          cache.registerTableProvenance({
+            table: "media_references",
+            ignore: true,
+            privateFallback: true,
+          }),
+        );
+      }
+    });
+
     ctx.inject(["db"], (dbCtx) => {
       dbService = dbCtx.require("db");
       dbCtx.onDispose(() => {

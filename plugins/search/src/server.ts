@@ -79,10 +79,23 @@ export default defineServerPlugin({
   defaultEnabled: true,
   ownedTables: ["entries_fts"],
   migrations: SEARCH_MIGRATIONS,
-  inject: { required: ["db", "router"], optional: ["mcp", "queue"] },
+  inject: { required: ["db", "router"], optional: ["mcp", "queue", "cache"] },
   apply(ctx) {
     const dbSvc = ctx.require("db");
     const router = ctx.require("router");
+
+    ctx.inject(["cache"], (cacheCtx) => {
+      const cache = cacheCtx.require("cache");
+      if (cache.registerTableProvenance) {
+        cacheCtx.onDispose(
+          cache.registerTableProvenance({
+            table: "entries_fts",
+            ignore: true,
+            privateFallback: true,
+          }),
+        );
+      }
+    });
 
     ctx.provide("search", {
       async search(query, options) {

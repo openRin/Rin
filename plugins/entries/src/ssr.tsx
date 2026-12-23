@@ -123,6 +123,8 @@ const detail: kernel.SsrPageDefinition<DetailData> = {
   async load(ctx, { lookup, type, decodedPath }) {
     if (!lookup || typeof ctx.db?.batch !== "function") return null;
     const { db, preloadedSite, locale, contributors, fallback } = batchContext(ctx, "entry");
+    const readDeps = provenance.getActiveReadTraceDeps(db);
+    const hadEntriesList = readDeps?.has("entries:list") ?? false;
     const expectedType = type === "post" ? "post" : "page";
     const batch = await reader.fetchEntryPageFast(db, lookup, preloadedSite, {
       type: expectedType,
@@ -134,6 +136,10 @@ const detail: kernel.SsrPageDefinition<DetailData> = {
     if (data?.entry.type !== expectedType) return null;
 
     const { entry } = data;
+    if (readDeps) {
+      if (!hadEntriesList) readDeps.delete("entries:list");
+      readDeps.add(`entry:${entry.id}`);
+    }
     if (hasEmbeds(entry) && ctx.loadProseEmbeds) {
       const embeds = await ctx.loadProseEmbeds(entry.renderedHtml, {
         entry: entry as unknown as Record<string, unknown>,
