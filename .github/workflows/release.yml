@@ -95,17 +95,20 @@ jobs:
           bun run blog:version "${VERSION}" --sdk "${SDK_VERSION}"
           SENTINELS=("@openrin/cli" "@openrin/contracts" "@openrin/web-host" "@openrin/plugin-themes" "@openrin/server")
           for pkg in "${SENTINELS[@]}"; do
-            for i in $(seq 1 36); do
+            for i in $(seq 1 60); do
               v=$(npm view "${pkg}@${SDK_VERSION}" version 2>/dev/null || echo "")
               if [ "${v}" = "${SDK_VERSION}" ]; then
                 echo "Resolved ${pkg}@${SDK_VERSION} on npm."
                 break
               fi
-              if [ "${i}" = "36" ]; then
+              if [ $((i % 6)) -eq 0 ]; then
+                echo "Still waiting for ${pkg}@${SDK_VERSION} on npm (${i}/60)..."
+              fi
+              if [ "${i}" = "60" ]; then
                 echo "::error::Timed out waiting for ${pkg}@${SDK_VERSION} on npm."
                 exit 1
               fi
-              sleep 5
+              sleep 10
             done
           done
           for attempt in 1 2 3; do
