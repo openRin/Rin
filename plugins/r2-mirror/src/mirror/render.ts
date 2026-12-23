@@ -6,90 +6,77 @@ import {
 } from "@openrin/contracts";
 import type { RinEnv } from "@openrin/server";
 import type { PageInputDepsEntry } from "@openrin/server/input-provenance";
+import { fetchSiteContextWithConfig, handleMetaRequest, handleSsrRequest } from "@openrin/web-host";
 import { FEED_OR_META_PATH_RE, publicPathToR2Key } from "./paths.ts";
 import { putR2WithRetry } from "./r2-retry.ts";
-import { readMirrorR2CacheConfig, resolveMirrorDb } from "./storage.ts";
-import { CONCURRENCY } from "./types.ts";
-
-const HTML_NO_CACHE_DEFAULT = "no-cache, max-age=0, must-revalidate";
-const HASH_TEXT_ENCODER = new TextEncoder();
+import { resolveMirrorDb } from "./storage.ts";
+import { CONCURRENCY, type MirrorChunkReceipt } from "./types.ts";
 
 export interface RenderPathResult {
-  status: "written" | "unchanged" | "failed";
+  status: "written" | "unchanged" | "gone" | "failed";
   key: string;
   pathname: string;
-  deps: string[];
+  deps?: string[];
   hash?: string;
   httpStatus?: number;
-  error?: string;
 }
 
 export interface RenderBatchResult {
   writtenKeys: string[];
   unchangedKeys: string[];
+  goneKeys: string[];
   failedKeys: string[];
   hashes: Record<string, string>;
   depEntries: PageInputDepsEntry[];
+}
+
+// Older batch producers omit goneKeys when they have no deletions to report.
+type CompatibleBatchResult = Omit<RenderBatchResult, "goneKeys"> &
+  Pick<MirrorChunkReceipt, "goneKeys">;
+
+export function emptyRenderBatch(): RenderBatchResult {
+  return {
+    writtenKeys: [],
+    unchangedKeys: [],
+    goneKeys: [],
+    failedKeys: [],
+    hashes: {},
+    depEntries: [],
+  };
 }
 
 export async function computeMirrorContentHash(
   contentType: string,
   cacheControl: string,
   bytes: Uint8Array,
-): Promise<string> {
-  const header = HASH_TEXT_ENCODER.encode(`${contentType}\0${cacheControl}\0`);
-  const combined = new Uint8Array(header.byteLength + bytes.byteLength);
-  combined.set(header, 0);
-  combined.set(bytes, header.byteLength);
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", combined));
-  let hex = "";
-  for (let i = 0; i < 8; i += 1) {
-    hex += digest[i]!.toString(16).padStart(2, "0");
-  }
-  return hex;
+) {
+  const header = new TextEncoder().encode(`${contentType}\n${cacheControl}\n`);
+  const input = new Uint8Array(header.length + bytes.length);
+  input.set(header);
+  input.set(bytes, header.length);
+  const digest = await crypto.subtle.digest("SHA-256", input);
+  return Array.from(new Uint8Array(digest, 0, 8), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-function resolveHtmlCacheControl(rule: R2CacheConfig["html"]): string {
-  const raw = buildR2CacheControl(rule, HTML_NO_CACHE_DEFAULT);
-  if (rule.policy === "no-cache" && raw === "no-cache") {
-    return HTML_NO_CACHE_DEFAULT;
-  }
-  if (rule.policy === "revalidate") {
-    const parts = raw
-      .split(",")
-      .map((part) => part.trim())
-      .filter(Boolean);
-    const missing: string[] = [];
-    if (!parts.some((part) => /^max-age=0$/i.test(part))) missing.push("max-age=0");
-    if (!parts.some((part) => /^must-revalidate$/i.test(part))) missing.push("must-revalidate");
-    if (missing.length > 0) {
-      const noCacheIdx = parts.findIndex((part) => /^no-cache$/i.test(part));
-      const maxAge0Idx = parts.findIndex((part) => /^max-age=0$/i.test(part));
-      const insertAt =
-        missing.length === 1 && missing[0] === "must-revalidate" && maxAge0Idx >= 0
-          ? maxAge0Idx + 1
-          : noCacheIdx >= 0
-            ? noCacheIdx + 1
-            : parts.length;
-      parts.splice(insertAt, 0, ...missing);
-      return parts.join(", ");
-    }
-  }
-  return raw;
+export function resolveHtmlCacheControl(config: R2CacheConfig) {
+  return buildR2CacheControl(config.html, "no-cache, max-age=0, must-revalidate");
 }
 
-export async function runBounded<T>(
+export async function runBounded<T, R>(
   items: readonly T[],
-  fn: (item: T) => Promise<void>,
-): Promise<void> {
-  let idx = 0;
-  const workers = Array.from({ length: Math.min(CONCURRENCY, items.length) }, async () => {
-    while (idx < items.length) {
-      const item = items[idx++]!;
-      await fn(item);
+  limit: number,
+  fn: (item: T, index: number) => Promise<R>,
+) {
+  const results = new Array<R>(items.length);
+  let cursor = 0;
+  async function worker() {
+    while (cursor < items.length) {
+      const i = cursor++;
+      results[i] = await fn(items[i]!, i);
     }
-  });
-  await Promise.all(workers);
+  }
+  await Promise.all(Array.from({ length: Math.min(items.length, limit) }, worker));
+  return results;
 }
 
 export async function renderPathToR2Detailed(
@@ -98,88 +85,58 @@ export async function renderPathToR2Detailed(
   origin: string,
   pathname: string,
   d1Bookmark?: string,
-  r2Cache?: R2CacheConfig,
+  cache = DEFAULT_R2_CACHE_CONFIG,
   preloadedSite?: PublicSiteConfig,
   prevHash?: string,
 ): Promise<RenderPathResult> {
   const key = publicPathToR2Key(pathname);
-  const req = new Request(`${origin.replace(/\/+$/, "")}${pathname}`, {
-    method: "GET",
-    headers: d1Bookmark ? { Cookie: `rin_d1_bm=${d1Bookmark}` } : undefined,
-  });
-  const isMeta = FEED_OR_META_PATH_RE.test(pathname);
-  const deps = new Set<string>();
-  const siteOpts = preloadedSite ? { preloadedSite, traceDeps: deps } : { traceDeps: deps };
-  let res: Response;
   try {
-    const webHost = await import("@openrin/web-host");
-    res = isMeta
-      ? await webHost.handleMetaRequest(req, env, undefined, siteOpts)
-      : await webHost.handleSsrRequest(req, env, undefined, siteOpts);
-  } catch (err) {
-    return {
-      status: "failed",
-      key,
-      pathname,
-      deps: [...deps],
-      error: err instanceof Error ? err.message : String(err),
-    };
-  }
-  if (res.status !== 200) {
-    await res.body?.cancel().catch(() => {});
-    return {
-      status: "failed",
-      key,
-      pathname,
-      deps: [...deps],
-      httpStatus: res.status,
-      error: `HTTP ${res.status} for ${pathname}`,
-    };
-  }
-  const bytes = new Uint8Array(await res.arrayBuffer());
-  const contentType =
-    res.headers.get("content-type") ||
-    (pathname === "/robots.txt"
-      ? "text/plain; charset=utf-8"
-      : pathname === "/sitemap.xsl"
+    const traceDeps = new Set<string>();
+    const request = new Request(new URL(pathname, origin));
+    const meta = FEED_OR_META_PATH_RE.test(pathname);
+    const handle = meta ? handleMetaRequest : handleSsrRequest;
+    const response = await handle(
+      request,
+      d1Bookmark ? { ...env, DB: resolveMirrorDb(env, d1Bookmark) } : env,
+      undefined,
+      { preloadedSite, traceDeps },
+    );
+    if (!response) return { key, pathname, status: "failed" };
+    if (response.status !== 200) {
+      const httpStatus = response.status;
+      await response.body?.cancel();
+      return {
+        key,
+        pathname,
+        httpStatus,
+        status: httpStatus === 404 || httpStatus === 410 ? "gone" : "failed",
+      };
+    }
+    const contentType =
+      pathname === "/sitemap.xsl"
         ? "application/xslt+xml; charset=utf-8"
-        : "text/html; charset=utf-8");
-  const cfg = r2Cache ?? DEFAULT_R2_CACHE_CONFIG;
-  const cacheControl =
-    pathname === "/robots.txt" || pathname === "/sitemap.xsl"
-      ? "public, max-age=86400"
-      : isMeta
-        ? buildR2CacheControl(cfg.feeds, "public, max-age=300, s-maxage=600")
-        : resolveHtmlCacheControl(cfg.html);
-  const hash = await computeMirrorContentHash(contentType, cacheControl, bytes);
-  if (prevHash && prevHash === hash) {
-    return { status: "unchanged", key, pathname, deps: [...deps], hash };
+        : (response.headers.get("content-type") ?? "text/html; charset=utf-8");
+    const cacheControl =
+      pathname === "/robots.txt" || pathname === "/sitemap.xsl"
+        ? "public, max-age=86400"
+        : meta
+          ? buildR2CacheControl(cache.feeds, "public, max-age=300, s-maxage=600")
+          : resolveHtmlCacheControl(cache);
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    const hash = await computeMirrorContentHash(contentType, cacheControl, bytes);
+    const result = { key, pathname, deps: [...traceDeps], hash };
+    if (hash === prevHash) return { ...result, status: "unchanged" };
+    await putR2WithRetry(bucket, key, bytes, { httpMetadata: { contentType, cacheControl } });
+    return { ...result, status: "written" };
+  } catch (err) {
+    console.warn("[mirror] Failed to render", pathname, err);
+    return { key, pathname, status: "failed" };
   }
-  await putR2WithRetry(bucket, key, bytes, { httpMetadata: { contentType, cacheControl } });
-  return { status: "written", key, pathname, deps: [...deps], hash };
 }
 
-export async function renderPathToR2(
-  bucket: R2Bucket,
-  env: RinEnv,
-  origin: string,
-  pathname: string,
-  d1Bookmark?: string,
-  r2Cache?: R2CacheConfig,
-  preloadedSite?: PublicSiteConfig,
-  prevHash?: string,
-): Promise<string | null> {
-  const result = await renderPathToR2Detailed(
-    bucket,
-    env,
-    origin,
-    pathname,
-    d1Bookmark,
-    r2Cache,
-    preloadedSite,
-    prevHash,
-  );
-  return result.status === "failed" ? null : result.key;
+export async function renderPathToR2(...args: Parameters<typeof renderPathToR2Detailed>) {
+  const result = await renderPathToR2Detailed(...args);
+  return result.status === "written" || result.status === "unchanged" ? result.key : null;
 }
 
 export async function renderBatchToR2Detailed(
@@ -188,83 +145,33 @@ export async function renderBatchToR2Detailed(
   origin: string,
   paths: readonly string[],
   d1Bookmark?: string,
-  r2Cache?: R2CacheConfig,
-  prevHashes?: Readonly<Record<string, string>>,
-  onProgress?: (completed: number, total: number) => void | Promise<void>,
-): Promise<RenderBatchResult> {
-  if (paths.length === 0) {
-    return { writtenKeys: [], unchangedKeys: [], failedKeys: [], hashes: {}, depEntries: [] };
+  cache = DEFAULT_R2_CACHE_CONFIG,
+  preloadedSite?: PublicSiteConfig,
+  prevHashes?: Record<string, string>,
+): Promise<CompatibleBatchResult> {
+  const site =
+    preloadedSite ?? (await fetchSiteContextWithConfig(resolveMirrorDb(env, d1Bookmark)));
+  const results = await runBounded(paths, CONCURRENCY, (path) =>
+    renderPathToR2Detailed(
+      bucket,
+      env,
+      origin,
+      path,
+      d1Bookmark,
+      cache,
+      site,
+      prevHashes?.[publicPathToR2Key(path)],
+    ),
+  );
+  const batch = emptyRenderBatch();
+  for (const { status, key, pathname, hash, deps } of results) {
+    batch[`${status}Keys`].push(key);
+    if (hash) batch.hashes[key] = hash;
+    if (deps) batch.depEntries.push({ path: pathname, tags: deps });
   }
-  const db = resolveMirrorDb(env.DB, d1Bookmark);
-  const { fetchSiteContextWithConfig } = await import("@openrin/web-host");
-  const [resolvedCache, preloadedSite] = await Promise.all([
-    r2Cache ? Promise.resolve(r2Cache) : readMirrorR2CacheConfig(db),
-    fetchSiteContextWithConfig(db).catch(() => undefined),
-  ]);
-  const results: Array<RenderPathResult | null> = new Array(paths.length).fill(null);
-  let idx = 0;
-  let done = 0;
-  const workers = Array.from({ length: Math.min(CONCURRENCY, paths.length) }, async () => {
-    while (idx < paths.length) {
-      const current = idx++;
-      const pathname = paths[current]!;
-      const key = publicPathToR2Key(pathname);
-      results[current] = await renderPathToR2Detailed(
-        bucket,
-        env,
-        origin,
-        pathname,
-        d1Bookmark,
-        resolvedCache,
-        preloadedSite,
-        prevHashes?.[key],
-      );
-      done += 1;
-      if (onProgress) {
-        await Promise.resolve(onProgress(done, paths.length)).catch(() => {});
-      }
-    }
-  });
-  await Promise.all(workers);
-  const writtenKeys: string[] = [];
-  const unchangedKeys: string[] = [];
-  const failedKeys: string[] = [];
-  const hashes: Record<string, string> = {};
-  const depEntries: PageInputDepsEntry[] = [];
-  for (const res of results) {
-    if (!res) continue;
-    if (res.status === "written") {
-      writtenKeys.push(res.key);
-      if (res.hash) hashes[res.key] = res.hash;
-      if (res.deps.length > 0) depEntries.push({ path: res.pathname, tags: res.deps });
-    } else if (res.status === "unchanged") {
-      unchangedKeys.push(res.key);
-      if (res.hash) hashes[res.key] = res.hash;
-      if (res.deps.length > 0) depEntries.push({ path: res.pathname, tags: res.deps });
-    } else {
-      failedKeys.push(res.key);
-    }
-  }
-  return { writtenKeys, unchangedKeys, failedKeys, hashes, depEntries };
+  return batch;
 }
 
-export async function renderBatchToR2(
-  bucket: R2Bucket,
-  env: RinEnv,
-  origin: string,
-  paths: readonly string[],
-  d1Bookmark?: string,
-  r2Cache?: R2CacheConfig,
-  prevHashes?: Readonly<Record<string, string>>,
-): Promise<string[]> {
-  const result = await renderBatchToR2Detailed(
-    bucket,
-    env,
-    origin,
-    paths,
-    d1Bookmark,
-    r2Cache,
-    prevHashes,
-  );
-  return [...result.writtenKeys, ...result.unchangedKeys];
+export async function renderBatchToR2(...args: Parameters<typeof renderBatchToR2Detailed>) {
+  return (await renderBatchToR2Detailed(...args)).writtenKeys;
 }
