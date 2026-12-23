@@ -304,15 +304,13 @@ describe("sync-chunked invariants (black-box)", () => {
     expect(r1).toEqual({ queued: true, written: 0, total: 12 });
     expect(q1.stats().sendBatchAttempts).toBe(2);
     expect(q1.stats().sendSingleAttempts).toBe(0);
-    const allMsgs = q1.sentBatches
-      .flat()
-      .map(
-        (m) =>
-          m.body as {
-            type: string;
-            data: { paths: string[]; prevHashes?: Record<string, string> };
-          },
-      );
+    const allMsgs = q1.sentBatches.flat().map(
+      (m) =>
+        m.body as {
+          type: string;
+          data: { paths: string[]; prevHashes?: Record<string, string> };
+        },
+    );
     expect(allMsgs).toHaveLength(6);
     for (const msg of allMsgs) {
       expect(msg.type).toBe("mirror:render-batch");
