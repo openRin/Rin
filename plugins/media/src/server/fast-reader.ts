@@ -13,6 +13,7 @@ import {
   type MediaVariantsLookup,
 } from "@openrin/contracts/lite";
 import { isMissingBlurhashColumnError } from "../lib/media-constants.ts";
+import { traceMediaLookup } from "../provenance.ts";
 
 interface RawMediaVariantLookupRow {
   asset_url: string;
@@ -29,6 +30,7 @@ interface RawMediaVariantLookupRow {
 }
 
 interface RawMediaBlurHashLookupRow {
+  asset_id?: number;
   url: string;
   blurhash?: string | null;
   width?: number | null;
@@ -55,11 +57,6 @@ interface RawMediaUrlMetadataRow {
 export interface MediaLookupResult {
   variantsByUrl: MediaVariantsLookup;
   blurhashByUrl: MediaBlurHashLookup;
-}
-
-function isMissingMediaViewError(err: unknown): boolean {
-  const msg = err instanceof Error ? err.message : String(err);
-  return /no such table:\s*(?:main\.)?v_media_url_metadata/i.test(msg);
 }
 
 export function collectCandidateMediaUrls(urls: Iterable<string | null | undefined>): string[] {
@@ -98,6 +95,7 @@ function parseMediaVariantsLookup(
   if (rows.length === 0) return new Map();
   const grouped = new Map<string, MediaVariantDTO[]>();
   for (const row of rows) {
+    if (row.id == null) continue;
     const list = grouped.get(row.asset_url) ?? [];
     list.push({
       id: row.id,
@@ -200,16 +198,18 @@ function buildChunkedUrlStatements(
   return stmts;
 }
 
-async function runAndCollectRows<T>(
+async function runAndCollectRows<T extends { asset_id?: number | null }>(
   session: FastD1Client,
   stmts: D1PreparedStatement[],
 ): Promise<T[]> {
   if (stmts.length === 0) return [];
+  const record = traceMediaLookup(session);
   const results = stmts.length === 1 ? [await stmts[0]!.all()] : await session.batch(stmts);
   const rows: T[] = [];
   for (const res of results) {
     if (res.results) rows.push(...(res.results as T[]));
   }
+  record(rows);
   return rows;
 }
 
@@ -221,7 +221,7 @@ function buildMediaVariantsQueryStatements(
     session,
     urls,
     (placeholders) =>
-      `SELECT a.url AS asset_url, v.id, v.asset_id, v.preset, v.width, v.height, v.key, v.url, v.mime_type, v.size_bytes, v.created_at FROM media_variants v INNER JOIN media_assets a ON a.id = v.asset_id WHERE a.url IN (${placeholders})`,
+      `SELECT a.url AS asset_url, v.id, a.id AS asset_id, v.preset, v.width, v.height, v.key, v.url, v.mime_type, v.size_bytes, v.created_at FROM media_assets a LEFT JOIN media_variants v ON a.id = v.asset_id WHERE a.url IN (${placeholders})`,
   );
 }
 
@@ -233,7 +233,11 @@ function buildMediaUrlMetadataQueryStatements(
     session,
     urls,
     (placeholders) =>
-      `SELECT asset_url, blurhash, asset_width, asset_height, variant_id, asset_id, preset, variant_width, variant_height, variant_key, variant_url, variant_mime_type, variant_size_bytes, variant_created_at FROM v_media_url_metadata WHERE asset_url IN (${placeholders})`,
+      `SELECT a.url AS asset_url, a.blurhash, a.width AS asset_width, a.height AS asset_height,
+      v.id AS variant_id, a.id AS asset_id, v.preset, v.width AS variant_width, v.height AS variant_height,
+      v.key AS variant_key, v.url AS variant_url, v.mime_type AS variant_mime_type,
+      v.size_bytes AS variant_size_bytes, v.created_at AS variant_created_at
+      FROM media_assets a LEFT JOIN media_variants v ON v.asset_id = a.id WHERE a.url IN (${placeholders})`,
   );
 }
 
@@ -246,7 +250,8 @@ function buildMediaBlurHashQueryStatements(
   return buildChunkedUrlStatements(
     session,
     urls,
-    (placeholders) => `SELECT ${cols} FROM media_assets WHERE url IN (${placeholders})`,
+    (placeholders) =>
+      `SELECT id AS asset_id, ${cols} FROM media_assets WHERE url IN (${placeholders})`,
   );
 }
 
@@ -296,53 +301,6 @@ export async function fetchMediaBlurHashesForUrls(
   }
 }
 
-async function fetchMediaMetadataLegacy(
-  session: FastD1Client,
-  candidates: readonly string[],
-): Promise<MediaLookupResult> {
-  const variantStmts = buildMediaVariantsQueryStatements(session, candidates);
-  const blurhashStmts = buildMediaBlurHashQueryStatements(session, candidates, true);
-  try {
-    const results = await session.batch([...variantStmts, ...blurhashStmts]);
-    const collectSlice = <T>(start: number, end: number): T[] => {
-      const rows: T[] = [];
-      for (let i = start; i < end; i += 1) {
-        const res = results[i];
-        if (res?.results) rows.push(...(res.results as T[]));
-      }
-      return rows;
-    };
-    return {
-      variantsByUrl: parseMediaVariantsLookup(
-        collectSlice<RawMediaVariantLookupRow>(0, variantStmts.length),
-      ),
-      blurhashByUrl: parseMediaBlurHashLookup(
-        collectSlice<RawMediaBlurHashLookupRow>(variantStmts.length, results.length),
-      ),
-    };
-  } catch (err) {
-    if (isMissingBlurhashColumnError(err)) {
-      const variantsByUrl = await fetchMediaVariantsForUrls(session, candidates);
-      let blurhashByUrl: MediaBlurHashLookup = new Map();
-      try {
-        blurhashByUrl = parseMediaBlurHashLookup(
-          await runAndCollectRows<RawMediaBlurHashLookupRow>(
-            session,
-            buildMediaBlurHashQueryStatements(session, candidates, false),
-          ),
-        );
-      } catch (fallbackErr) {
-        if (!isMissingTableError(fallbackErr)) throw fallbackErr;
-      }
-      return { variantsByUrl, blurhashByUrl };
-    }
-    if (isMissingTableError(err)) {
-      return { variantsByUrl: new Map(), blurhashByUrl: new Map() };
-    }
-    throw err;
-  }
-}
-
 export async function fetchMediaMetadataForUrls(
   session: FastD1Client,
   urls: Iterable<string | null | undefined>,
@@ -357,8 +315,10 @@ export async function fetchMediaMetadataForUrls(
       await runAndCollectRows<RawMediaUrlMetadataRow>(session, unifiedStmts),
     );
   } catch (err) {
-    if (isMissingMediaViewError(err) || isMissingBlurhashColumnError(err)) {
-      return fetchMediaMetadataLegacy(session, candidates);
+    if (isMissingBlurhashColumnError(err)) {
+      const variantsByUrl = await fetchMediaVariantsForUrls(session, candidates);
+      const blurhashByUrl = await fetchMediaBlurHashesForUrls(session, candidates);
+      return { variantsByUrl, blurhashByUrl };
     }
     if (isMissingTableError(err)) {
       return { variantsByUrl: new Map(), blurhashByUrl: new Map() };

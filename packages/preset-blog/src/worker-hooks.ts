@@ -1,6 +1,8 @@
 import { registerBlogPermissions } from "@openrin/blog-core/rbac";
+import type { RouterContext } from "@openrin/contracts/router";
 import { isMissingTableError } from "@openrin/core";
 import type { RinEnv, Router, ServerEnv } from "@openrin/server";
+import { attachWriteProvenance } from "@openrin/server/input-provenance";
 import type { WorkerLifecycleHooks } from "@openrin/web-host";
 
 registerBlogPermissions();
@@ -59,6 +61,26 @@ export const hooks: WorkerLifecycleHooks = {
   metaExtraRoutes: [registerLazyFeedRoutes, registerLazySitemapRoute],
   onApiKernelInit: (kernel) => {
     registerBlogPermissions();
+    kernel
+      .service("cache")
+      ?.registerTableProvenance?.({ table: "notification_channels", privateFallback: true });
+    kernel.service("router")?.use("/v1/admin/modules", async (ctx, next) => {
+      await next();
+      const c = ctx as RouterContext<ServerEnv>;
+      if (c.req.method !== "PATCH" || !c.res.ok) return;
+      const tracker = c.get("writeProvenance");
+      const manifests = c.get("pluginHost")?.getAllManifests();
+      const input = c.req.valid<{ modules: Record<string, boolean> }>("json");
+      if (!tracker || !input?.modules || !manifests) return;
+      const privateOnly = Object.keys(input.modules).every((id) =>
+        manifests.some((m) => m.id === id && m.affectsPublicSite === false),
+      );
+      if (!privateOnly) return;
+      tracker.structuralTables.delete("setting:modules.states");
+      tracker.mutatedTags.delete("site:modules");
+      // Kernel middleware wraps d1SessionMiddleware, which already took its snapshot.
+      attachWriteProvenance(c.res, tracker);
+    });
     kernel.provide(
       "mirrorSync" as never,
       (async (origin: string, env: RinEnv, options?: { background?: boolean }) => {

@@ -159,8 +159,8 @@ describe("r2-mirror unified task manager integration", () => {
     expect(depsJob!.generation).toBe(2);
     expect(depsJob!.meta?.paths).toEqual([
       "/post/alpha",
-      "/zh-cn/post/alpha",
       "/post/beta",
+      "/zh-cn/post/alpha",
       "/zh-cn/post/beta",
     ]);
     const depsRows = sqlite

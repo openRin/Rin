@@ -189,7 +189,7 @@ describe("r2-mirror plan invariants (black-box)", () => {
     }
   });
 
-  test("deps scope reuses manifest fast path, canonicalizes paths, escalates on structuralTables or missing manifest, and skips uninitialized sites", async () => {
+  test("deps scope reuses manifest fast path, canonicalizes paths, reconciles structuralTables, escalates on missing manifest, and skips uninitialized sites", async () => {
     const manifest: MirrorManifest = {
       epoch: 1,
       keys: ["index.html", "archive/index.html"],
@@ -228,7 +228,10 @@ describe("r2-mirror plan invariants (black-box)", () => {
         paths: ["/"],
         structuralTables: ["entries"],
       });
-      expect(plan?.scope).toBe("full");
+      expect(plan?.scope).toBe("deps");
+      expect(plan!.pathsToWrite).toContain("/");
+      expect(plan!.pathsToWrite).not.toContain("/archive");
+      expect(plan!.baseKeys).toEqual(["archive/index.html"]);
       assertPlanInvariants(plan!);
     } finally {
       escalate.close();
@@ -408,4 +411,61 @@ describe("r2-mirror plan invariants (black-box)", () => {
       invalid.close();
     }
   });
+});
+
+test("reconciliation targets existing archives and all localized ancestor pages without touching unrelated details", async () => {
+  const f = createFixture({
+    seedSql:
+      RICH_SEED +
+      `
+    INSERT INTO categories (id, slug, name, parent_id) VALUES (2, 'child', 'Child', 1), (3,'other','Other',NULL);
+    UPDATE entries SET category_id = 2 WHERE id IN (1,2,3);
+  `,
+  });
+  const collect = spyOn(webHostMod, "collectPluginMirrorPaths").mockResolvedValue([]);
+  try {
+    const initial = (await prepareMirrorPlan(f.env, { scope: "full" }))!;
+    const keys = initial.pathsToWrite.map(publicPathToR2Key);
+    const bucket = f.env.SITE_BUCKET as R2Bucket;
+    await bucket.put(
+      MANIFEST_KEY,
+      JSON.stringify({ epoch: initial.epoch, keys, entryKeys: initial.entryKeys }),
+    );
+    const plan = (await prepareMirrorPlan(f.env, {
+      scope: "deps",
+      structuralTables: ["entry_tags", "entries"],
+      targets: ["entry:1"],
+      paths: [],
+    }))!;
+    assertPlanInvariants(plan);
+    for (const path of [
+      "/tags/edge",
+      "/tags/ts",
+      "/categories/notes",
+      "/categories/child",
+      "/categories/notes/page/2",
+      "/zh-cn/categories/child/page/2",
+    ]) {
+      expect(initial.pathsToWrite).toContain(path);
+      expect(plan.pathsToWrite).toContain(path);
+      expect(plan.baseKeys).not.toContain(publicPathToR2Key(path));
+    }
+    expect(plan.pathsToWrite).not.toContain("/categories/other");
+    expect(plan.pathsToWrite).not.toContain("/post/beta");
+    f.sqlite.exec("DELETE FROM entry_tags WHERE tag_id = 20");
+    const removal = (await prepareMirrorPlan(f.env, {
+      scope: "deps",
+      structuralTables: ["entry_tags"],
+      paths: [],
+    }))!;
+    expect(removal.pathsToWrite).toEqual([]);
+    expect(removal.keysToDelete.sort()).toEqual([
+      "tags/edge/index.html",
+      "zh-cn/tags/edge/index.html",
+    ]);
+    assertPlanInvariants(removal);
+  } finally {
+    collect.mockRestore();
+    f.close();
+  }
 });

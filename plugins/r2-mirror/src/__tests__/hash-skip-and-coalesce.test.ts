@@ -286,7 +286,13 @@ describe("r2-mirror hash-skip, failure accuracy, category filter & coalescing", 
         for (const s of stmts) executedSql.push(s._sql);
         return stmts.map((s) => {
           if (s._sql.includes("FROM categories")) {
-            return { results: [{ slug: "old-cat" }, { slug: "new-cat" }, { slug: "other" }] };
+            return {
+              results: [
+                { id: 1, slug: "old-cat" },
+                { id: 2, slug: "new-cat" },
+                { id: 3, slug: "other" },
+              ],
+            };
           }
           if (s._sql.includes("FROM entries")) {
             return { results: [{ id: 1, slug: "a", type: "post", listed: 1 }] };
@@ -300,7 +306,7 @@ describe("r2-mirror hash-skip, failure accuracy, category filter & coalescing", 
       { DB: mockDb, SITE_BUCKET: bucket } as unknown as RinEnv,
       { scope: "full" },
     );
-    expect(executedSql).toContain("SELECT slug FROM categories");
+    expect(executedSql).toContain("SELECT id, parent_id, slug FROM categories");
     for (const slug of ["old-cat", "new-cat", "other"]) {
       expect(fullPlan!.pathsToWrite).toContain(`/categories/${slug}`);
       expect(fullPlan!.pathsToWrite).toContain(`/zh-cn/categories/${slug}`);

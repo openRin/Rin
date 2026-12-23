@@ -166,7 +166,9 @@ async function finalizeDeleteMediaAssets(
 
   const deleteAssetStmts = chunkArray(matchedIds, 80).map((chunk) =>
     rawDb
-      .prepare(`DELETE FROM media_assets WHERE id IN (${chunk.map(() => "?").join(", ")})`)
+      .prepare(
+        `DELETE FROM media_assets WHERE id IN (${chunk.map(() => "?").join(", ")}) RETURNING id`,
+      )
       .bind(...chunk),
   );
   const deleteRefStmts =

@@ -14,6 +14,7 @@ import { requirePermission } from "@openrin/server/auth";
 import { resolveTaskQueue } from "@openrin/server/bindings";
 import { AppError, validateJson } from "@openrin/server/errors";
 import { parseIdParam, parseOptionalPagination } from "@openrin/server/utils";
+import { captureCommentWrites } from "../provenance.ts";
 import { enqueueApprovedCommentNotifications } from "./comment-notifications.ts";
 import {
   parseIsoDateOrThrow,
@@ -182,6 +183,7 @@ export function createAdminCommentsRoutes(emit?: PluginRuntimeContext["emit"]) {
       if (affectsPublic) {
         stmts.push(prepareCacheEpochBumpStatement(rawDb, nowIso));
       }
+      const refine = captureCommentWrites(c.get("writeProvenance"));
       const batchResults = await rawDb.batch(stmts);
 
       const updatedRow = batchResults[0]?.results?.[0] as TableRow<"comments"> | undefined;
@@ -189,6 +191,7 @@ export function createAdminCommentsRoutes(emit?: PluginRuntimeContext["emit"]) {
         throw new AppError("NOT_FOUND", 404, "comments.notFound");
       }
 
+      refine(affectsPublic ? [updatedRow.entry_id] : []);
       const cacheEpoch = affectsPublic
         ? parseCacheEpochFromBatchResult(
             batchResults[1] as D1Result<{ value_json?: string }> | undefined,
@@ -233,24 +236,17 @@ export function createAdminCommentsRoutes(emit?: PluginRuntimeContext["emit"]) {
     const rawDb = c.get("rawDb");
     const nowIso = new Date().toISOString();
 
-    const existing = await rawDb
-      .prepare("SELECT id, status FROM comments WHERE id = ? LIMIT 1")
-      .bind(id)
-      .first<{ id?: number; status?: string }>();
-    if (!existing?.id) {
-      throw new AppError("NOT_FOUND", 404, "comments.notFound");
-    }
-    const affectsPublic = existing.status === "approved";
-
+    const refine = captureCommentWrites(c.get("writeProvenance"));
     const deleteStmts: D1PreparedStatement[] = [
-      rawDb.prepare("UPDATE comments SET parent_id = NULL WHERE parent_id = ?").bind(id),
+      rawDb
+        .prepare(
+          "UPDATE comments SET parent_id = NULL WHERE parent_id = ? RETURNING entry_id, status",
+        )
+        .bind(id),
       rawDb
         .prepare("DELETE FROM comments WHERE id = ? RETURNING id, entry_id, content, status")
         .bind(id),
     ];
-    if (affectsPublic) {
-      deleteStmts.push(prepareCacheEpochBumpStatement(rawDb, nowIso));
-    }
     const batchResults = await rawDb.batch(deleteStmts);
 
     const deletedRow = batchResults[1]?.results?.[0] as
@@ -260,10 +256,14 @@ export function createAdminCommentsRoutes(emit?: PluginRuntimeContext["emit"]) {
       throw new AppError("NOT_FOUND", 404, "comments.notFound");
     }
 
-    const cacheEpoch = affectsPublic
-      ? parseCacheEpochFromBatchResult(
-          batchResults[2] as D1Result<{ value_json?: string }> | undefined,
-        )
+    const visible = batchResults.flatMap((result) =>
+      (result.results as { entry_id: number; status: string }[])
+        .filter((row) => row.status === "approved")
+        .map((row) => row.entry_id),
+    );
+    refine(visible);
+    const cacheEpoch = visible.length
+      ? parseCacheEpochFromBatchResult(await prepareCacheEpochBumpStatement(rawDb, nowIso).run())
       : undefined;
     const extractedKeys =
       ((await emit?.bail(

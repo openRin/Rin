@@ -117,6 +117,9 @@ export async function finalizeSmallMirrorPlan(
   const hashes = { ...(plan.prevHashes ?? fallback?.hashes), ...outcome.hashes };
   for (const key of allKeysToDelete) delete hashes[key];
 
+  if (await isMirrorTaskSuperseded(env.DB, taskJobId, taskGeneration)) {
+    return { deleted: 0, purged: 0, durationMs: 0 };
+  }
   await deleteR2KeysBulk(bucket, allKeysToDelete);
   if (depEntries.length || allKeysToDelete.length) {
     const deletedPaths = new Set<string>();
@@ -144,7 +147,7 @@ export async function finalizeSmallMirrorPlan(
       const activeFull = await findActiveJobByDedupeKey(env.DB, "mirror:full");
       if (
         activeFull &&
-        activeFull.status === "scheduled" &&
+        (activeFull.status === "scheduled" || activeFull.status === "queued") &&
         (!taskJobId ||
           activeFull.id !== taskJobId ||
           (taskGeneration !== undefined && activeFull.generation > taskGeneration))
@@ -159,6 +162,16 @@ export async function finalizeSmallMirrorPlan(
     purged,
     durationMs: Math.max(0, Date.now() - Date.parse(startedAt)),
   };
+  if ("absorbedJobs" in plan) {
+    for (const job of plan.absorbedJobs ?? []) {
+      await finishMirrorTaskIfLive(
+        env.DB,
+        job.id,
+        job.generation,
+        failedKeys.length ? "failed" : "completed",
+      );
+    }
+  }
   await finishMirrorTaskIfLive(
     env.DB,
     taskJobId,
@@ -188,8 +201,15 @@ export async function processMirrorFinalize(
   const planKey = mirrorJobPlanKey(jobId);
   const plan = await readMirrorJson<MirrorJobPlan>(bucket, planKey);
   if (!plan) return;
-  const taskJobId = data.taskJobId ?? plan.taskJobId;
-  const taskGeneration = data.taskGeneration ?? plan.taskGeneration;
+  if (plan.taskJobId && data.taskJobId && plan.taskJobId !== data.taskJobId) return;
+  if (
+    plan.taskGeneration !== undefined &&
+    data.taskGeneration !== undefined &&
+    plan.taskGeneration !== data.taskGeneration
+  )
+    return;
+  const taskJobId = plan.taskJobId ?? data.taskJobId;
+  const taskGeneration = plan.taskGeneration ?? data.taskGeneration;
   const receipts = Array.from({ length: plan.totalChunks ?? 0 }, (_, i) =>
     mirrorJobChunkKey(jobId, i),
   );

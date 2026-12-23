@@ -1,7 +1,8 @@
 /** @jsxImportSource @openrin/jsx */
+
 import type { MediaBlurHashLookup, MediaVariantsLookup } from "@openrin/contracts/lite";
 import { defineSsrPlugin } from "@openrin/plugin-kernel/ssr";
-import { registerTableProvenance } from "@openrin/server/input-provenance";
+import { getActiveReadTraceDeps, registerTableProvenance } from "@openrin/server/input-provenance";
 import {
   buildPaginationHref,
   type RinTheme,
@@ -11,6 +12,7 @@ import {
 import { Column, Container, Row, Text } from "@openrin/ui/ssr";
 import { registerMomentsPublicI18n } from "./i18n/public.ts";
 import { scopeMomentStyleBlocks } from "./lib/scope-styles.ts";
+import { MOMENT_RULE } from "./provenance.ts";
 import { fetchMomentsPageFast } from "./server/fast-reader.ts";
 
 registerMomentsPublicI18n();
@@ -29,7 +31,7 @@ export const momentsSsrPlugin = defineSsrPlugin({
   apply(ctx) {
     const ssr = ctx.require("ssr");
     const ssrMedia = ctx.service("ssrMedia");
-    ctx.onDispose(registerTableProvenance({ table: "moments", structural: true }));
+    ctx.onDispose(registerTableProvenance(MOMENT_RULE));
     ctx.onDispose(
       ssr.addNavItem(
         (site) => {
@@ -84,6 +86,10 @@ export const momentsSsrPlugin = defineSsrPlugin({
               ? (client, urls) => mediaSvc.fetchVariants(client, urls)
               : undefined,
           });
+          const deps = getActiveReadTraceDeps(db);
+          if (deps) {
+            for (const item of batch.localizeMoments().items) deps.add(`moment:${item.id}`);
+          }
           return {
             data: { ...batch, page, pageSize: MOMENTS_PAGE_SIZE },
             site: batch.site as unknown as Record<string, unknown>,

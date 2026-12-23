@@ -30,10 +30,10 @@ Under **Admin → Settings**, this plugin registers two sections:
 Exports `./types`, `./mirror`, and `./mirror-hooks` for `@openrin/web-host`:
 
 1. `onApiKernelInit: registerMirrorKernelService` — Registers `mirrorSync` service for async full rebuilds.
-2. `onAfterApiMutation: handleMirrorAfterApiMutation` — Uses `@openrin/server/cache-scope` and path classification:
-   - `"none"`: Skipped (analytics, media, tokens, notifications, migrations).
-   - `"entry" | "comment" | "moments" | "friends"` (supports batch `entry:1,2` and declarative resources): Enqueues incremental `mirror:sync` carrying `X-D1-Bookmark`.
-   - `"full"` (explicit global allowlist only): Writes `_rin_mirror_dirty.json` and sets `X-Rin-Mirror-Rebuild-Required: 1`, surfaced by the `root:overlay` prompt.
+2. `onAfterApiMutation: handleMirrorAfterApiMutation` uses the public inputs recorded for each page in `_rin_mirror_deps.json`. Draft edits, pending-only moderation and backend-only settings skip rendering.
+   - Content changes refresh readers of the changed inputs. Body-only edits wait for compilation.
+   - Structural changes compare current routes with the last manifest. The mirror renders new pages, dependency matches and affected archive pages, including parent categories. It deletes obsolete routes even when there is nothing to render.
+   - Global changes, missing indexes and oversized jobs fall back to a full rebuild.
 3. `onQueueBatch: handleMirrorQueueBatch` — Consumes `mirror:sync`, `mirror:render-batch`, and `mirror:finalize`, plus `entries:compile-translation` and `media:rewrite-urls`.
 
 ### HTTP API
@@ -48,9 +48,11 @@ Exports `./types`, `./mirror`, and `./mirror-hooks` for `@openrin/web-host`:
 
 | Task `type` | Purpose |
 | :--- | :--- |
-| `mirror:sync` | Deduplicates by `origin + scope + entryId` within each batch; splits large plans into chunks |
+| `mirror:sync` | Merges paths and structural changes by origin. Conflicting D1 bookmarks use `first-primary`. Jobs over 16,384 UTF-8 bytes become compact full rebuilds. |
 | `mirror:render-batch` | Renders `paths` in parallel to R2 with per-chunk receipts; triggers `mirror:finalize` once via atomic lock |
 | `mirror:finalize` | Merges receipts, bulk-deletes stale keys, writes manifest, clears dirty flag, and runs Zone Cache Purge |
+
+Tracked jobs publish one generation at a time. Mutations arriving during publication can schedule a follow-up. Combined jobs finish after the manifest and dependencies are saved. Direct R2 reads can still show the previous version while the queue drains.
 
 ### R2 Keys & Metadata Files
 

@@ -102,52 +102,55 @@ function captureAllSsrPlugins() {
   }
 
   const buildContributors = (kind: string) =>
-    (batchExtensions.get(kind) ?? []).map((factory) => ({
-      buildFilter: (session: unknown, params: Record<string, unknown>) => {
-        const ext = factory({ db: session, params }) as {
-          filter?: {
-            whereSql: string;
-            whereArgs: unknown[];
-            rtt1Statements?: unknown[];
-            parseRtt1?: (results: unknown[], state: Record<string, unknown>) => void;
+    (batchExtensions.get(kind) ?? []).map((factory) => {
+      // As in web-host, parse using the contributor that built the statements and captured the traced DB.
+      let active: {
+        statements?: unknown[];
+        parse?: (results: unknown[], state: Record<string, unknown>) => void;
+      } | null = null;
+      return {
+        buildFilter: (session: unknown, params: Record<string, unknown>) => {
+          const ext = factory({ db: session, params }) as {
+            filter?: {
+              whereSql: string;
+              whereArgs: unknown[];
+              rtt1Statements?: unknown[];
+              parseRtt1?: (results: unknown[], state: Record<string, unknown>) => void;
+            } | null;
           } | null;
-        } | null;
-        if (!ext?.filter) return null;
-        const filter = ext.filter;
-        return {
-          whereSql: filter.whereSql,
-          whereArgs: filter.whereArgs,
-          rtt1Statements: filter.rtt1Statements ?? [],
-          parseRtt1: filter.parseRtt1
-            ? (results: unknown[], offset: number, state: Record<string, unknown>) => {
-                filter.parseRtt1!(
-                  results.slice(offset, offset + (filter.rtt1Statements?.length ?? 0)),
-                  state,
-                );
-                return filter.rtt1Statements?.length ?? 0;
-              }
-            : undefined,
-        };
-      },
-      buildStatements: (session: unknown, params: Record<string, unknown>) => {
-        const ext = factory({ db: session, params }) as { statements?: unknown[] } | null;
-        return ext?.statements ?? [];
-      },
-      parseResults: (
-        results: unknown[],
-        offset: number,
-        state: Record<string, unknown>,
-        _variants: unknown,
-        stmtCount = 0,
-      ) => {
-        const ext = factory({ db: state.__db, params: state.__params ?? {} }) as {
-          parse?: (results: unknown[], state: Record<string, unknown>) => void;
-        } | null;
-        if (!ext?.parse) return stmtCount;
-        ext.parse(results.slice(offset, offset + stmtCount), state);
-        return stmtCount;
-      },
-    }));
+          if (!ext?.filter) return null;
+          const filter = ext.filter;
+          return {
+            whereSql: filter.whereSql,
+            whereArgs: filter.whereArgs,
+            rtt1Statements: filter.rtt1Statements ?? [],
+            parseRtt1: filter.parseRtt1
+              ? (results: unknown[], offset: number, state: Record<string, unknown>) => {
+                  filter.parseRtt1!(
+                    results.slice(offset, offset + (filter.rtt1Statements?.length ?? 0)),
+                    state,
+                  );
+                  return filter.rtt1Statements?.length ?? 0;
+                }
+              : undefined,
+          };
+        },
+        buildStatements: (session: unknown, params: Record<string, unknown>) => {
+          active = factory({ db: session, params });
+          return active?.statements ?? [];
+        },
+        parseResults: (
+          results: unknown[],
+          offset: number,
+          state: Record<string, unknown>,
+          _variants: unknown,
+          stmtCount = 0,
+        ) => {
+          active?.parse?.(results.slice(offset, offset + stmtCount), state);
+          return stmtCount;
+        },
+      };
+    });
 
   const getBatchContributors = (kind: string) => buildContributors(kind);
   return { pages, getBatchContributors };
@@ -404,6 +407,12 @@ describe("end-to-end mirror invalidation matrix (HTTP API → provenance → R2 
     expect(depsByPath["/post/post-a"]).toContain("entry:1");
     expect(depsByPath["/post/post-a"]).not.toContain("entry:2");
     expect(depsByPath["/post/post-a"]).not.toContain("entries:list");
+    expect(depsByPath["/post/post-a"]).toContain("category:1");
+    expect(depsByPath["/post/post-a"]).toContain("tag:1");
+    expect(depsByPath["/post/post-a"]).toContain("comments:entry:1");
+    for (const tag of ["tags:list", "entry_tags:list", "categories:list", "table:comments"]) {
+      expect(depsByPath["/post/post-a"]).not.toContain(tag);
+    }
     expect(depsByPath["/friends"]).toContain("friends:list");
     expect(depsByPath["/friends"]).not.toContain("table:friends");
     expect(depsByPath["/tags/tech"]).toContain("entry:1");
@@ -740,4 +749,60 @@ describe("end-to-end mirror invalidation matrix (HTTP API → provenance → R2 
     expect(out.prov.structuralTables).toContain("setting:modules.states");
     expect(out.mode).toBe("full");
   });
+});
+
+describe("precise public mutation targets", () => {
+  beforeEach(() => resetProvenanceRegistry());
+
+  test("mixed entry bulk operations keep only published IDs", async () => {
+    const { sqlite, mutateAndInspect } = await setupHarness();
+    sqlite.exec("UPDATE entries SET status = 'draft' WHERE id = 2");
+    for (const action of ["pin", "delete"]) {
+      const out = await mutateAndInspect("/v1/admin/entries/batch", {
+        method: "POST",
+        body: JSON.stringify({ action, ids: [1, 2] }),
+      });
+      expect(out.prov.mutatedTags).toContain("entry:1");
+      expect(out.prov.mutatedTags).not.toContain("entry:2");
+      expect(out.lookup.paths).not.toContain("/post/post-b");
+    }
+  });
+
+  for (const categoryId of [1, 2])
+    test(`retagging plus compilation keeps the entry target (category ${categoryId})`, async () => {
+      const { mutateAndInspect } = await setupHarness();
+      const out = await mutateAndInspect("/v1/admin/entries/1", {
+        method: "PUT",
+        body: JSON.stringify(
+          basePostAPayload({
+            categoryId,
+            tagSlugs: ["life"],
+            translations: [
+              { locale: "zh-CN", title: "Post A", summary: "Summary A", contentMd: "changed" },
+            ],
+          }),
+        ),
+      });
+      expect(out.prov.structuralTables).toContain("entry_tags");
+      expect(out.prov.mutatedTags).toContain("entry:1");
+      expect(out.prov.mutatedTags).not.toContain("entry:2");
+      expect(out.res.headers.get("X-Rin-Task-Defer-Mirror")).toBeNull();
+    });
+
+  for (const bulk of [false, true])
+    test(`deleting pending parent detaches approved children (bulk=${bulk})`, async () => {
+      const { sqlite, mutateAndInspect } = await setupHarness();
+      sqlite.exec(`UPDATE comments SET status = 'pending' WHERE id = 1;
+      INSERT INTO comments (entry_id,parent_id,guest_name,guest_email,content,status,created_at,updated_at)
+      VALUES (1,1,'Guest','guest@example.com','reply','approved','${NOW}','${NOW}')`);
+      const out = await mutateAndInspect(
+        bulk ? "/v1/admin/comments/batch" : "/v1/admin/comments/1",
+        bulk
+          ? { method: "POST", body: JSON.stringify({ action: "delete", ids: [1] }) }
+          : { method: "DELETE" },
+      );
+      expect(out.prov.mutatedTags).toContain("comments:entry:1");
+      expect(out.prov.mutatedTags).not.toContain("table:comments");
+      expect(out.paths).toEqual(["/post/post-a"]);
+    });
 });

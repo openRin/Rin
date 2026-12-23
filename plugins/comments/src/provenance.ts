@@ -1,5 +1,10 @@
+import { captureWrites } from "@openrin/blog-core";
 import { BLOG_SETTING_KEYS } from "@openrin/blog-core/contracts";
-import type { SettingProvenanceRule, TableProvenanceRule } from "@openrin/server/input-provenance";
+import type {
+  SettingProvenanceRule,
+  TableProvenanceRule,
+  WriteProvenanceTracker,
+} from "@openrin/server/input-provenance";
 
 export const COMMENTS_TABLE_PROVENANCE: TableProvenanceRule = {
   table: "comments",
@@ -25,3 +30,11 @@ export const COMMENTS_SETTING_PROVENANCE_RULES: readonly SettingProvenanceRule[]
   { key: `${BLOG_SETTING_KEYS.COMMENTS_CONFIG}.notifyOnApproval`, privateFallback: true },
   { key: `${BLOG_SETTING_KEYS.COMMENTS_CONFIG}.cooldownSeconds`, privateFallback: true },
 ];
+
+export function captureCommentWrites(tracker?: WriteProvenanceTracker) {
+  const refine = captureWrites(tracker);
+  return (entryIds: Iterable<number>) => {
+    refine((tag) => tag === "table:comments" || tag.startsWith("comments:entry:"));
+    for (const id of entryIds) tracker?.mutatedTags.add(`comments:entry:${id}`);
+  };
+}

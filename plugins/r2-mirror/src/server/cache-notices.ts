@@ -6,6 +6,7 @@ import { findActiveJobByDedupeKey } from "@openrin/server/task-manager";
 import { readMirrorStatusSnapshot } from "../mirror/storage.ts";
 import { hasRecentFailedMirrorFullJob } from "../mirror/task-job-sync.ts";
 import { adminSync, enqueueMirrorFullDebounced, fullSync } from "./mirror-dispatch.ts";
+import { mergeMirrorIntent } from "./mirror-intent.ts";
 
 const cacheNotice = { pluginId: "r2-mirror", detailTab: "cache" } as const;
 const syncAction = {
@@ -105,10 +106,14 @@ export async function handleMirrorRunNow(input: {
   if (job.type !== "mirror:sync" || !queue) return false;
   const { id, generation, dedupeKey } = job;
   const meta = job.meta ?? {};
-  const raw = Array.isArray(meta.paths) ? meta.paths : [];
-  const paths = raw.filter((path): path is string => typeof path === "string" && Boolean(path));
-  const full = dedupeKey === "mirror:full" || meta.scope === "full" || !paths.length;
-  const scope = full ? fullSync : { scope: "deps", paths };
+  const intent = mergeMirrorIntent(meta);
+  const full =
+    dedupeKey === "mirror:full" ||
+    intent.scope === "full" ||
+    (!intent.paths?.length && !intent.structuralTables?.length);
+  const scope = full
+    ? { ...fullSync, ...(intent.d1Bookmark ? { d1Bookmark: intent.d1Bookmark } : {}) }
+    : intent;
   await queue.binding.send({
     type: "mirror:sync",
     data: { origin, ...adminSync, ...scope },

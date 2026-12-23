@@ -14,6 +14,7 @@ import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
 import { resolveTaskQueue } from "@openrin/server/bindings";
 import { AppError, validateJson } from "@openrin/server/errors";
+import { captureCommentWrites } from "../provenance.ts";
 import { enqueueApprovedCommentNotifications } from "./comment-notifications.ts";
 import {
   buildCreatedCommentDto,
@@ -39,6 +40,7 @@ export function registerAdminCommentWriteRoutes(
       const chunks = chunkArray([...new Set(input.ids)], 80);
       const nowIso = new Date().toISOString();
 
+      const refine = captureCommentWrites(c.get("writeProvenance"));
       let batchResults: D1Result[];
       let resultOffset = 0;
       const previouslyPendingIds: number[] = [];
@@ -48,7 +50,7 @@ export function registerAdminCommentWriteRoutes(
         const detachStmts = chunks.map((chunk) =>
           rawDb
             .prepare(
-              `UPDATE comments SET parent_id = NULL WHERE parent_id IN (${inPlaceholders(chunk.length)})`,
+              `UPDATE comments SET parent_id = NULL WHERE parent_id IN (${inPlaceholders(chunk.length)}) RETURNING entry_id, status`,
             )
             .bind(...chunk),
         );
@@ -115,7 +117,15 @@ export function registerAdminCommentWriteRoutes(
           }
         }
       }
+      if (input.action === "delete") {
+        for (const result of batchResults.slice(0, resultOffset)) {
+          for (const row of result.results as { entry_id: number; status: string }[]) {
+            if (row.status === "approved") publicAffectedEntryIdSet.add(row.entry_id);
+          }
+        }
+      }
       const publicAffectedEntryIds = [...publicAffectedEntryIdSet];
+      refine(publicAffectedEntryIds);
       if (input.action === "delete" && affectedIds.length > 0) {
         try {
           await batchStatements(
@@ -210,6 +220,7 @@ export function registerAdminCommentWriteRoutes(
 
     const resolvedGuestName =
       input.guestName || (input.userId ? "" : user.displayName || user.username || "Admin");
+    const refine = captureCommentWrites(c.get("writeProvenance"));
     const { inserted, cacheEpoch } = await insertCommentRow({
       db: rawDb,
       rawDb,
@@ -229,6 +240,7 @@ export function registerAdminCommentWriteRoutes(
       },
     });
 
+    refine(inserted.status === "approved" ? [inserted.entry_id] : []);
     if (inserted.status === "approved" && inserted.parent_id !== null && resolveTaskQueue(c.env)) {
       const siteOrigin = resolveSiteOrigin(c.env.SITE_ORIGIN, c.req.url);
       await enqueueApprovedCommentNotifications(rawDb, c.env, [inserted.id], siteOrigin, {

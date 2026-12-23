@@ -63,7 +63,7 @@ export function localizedPaths(locales: readonly string[], defaultLocale: string
   });
 }
 
-function paginated(base: string, count: number, pageSize: number): string[] {
+export function paginated(base: string, count: number, pageSize: number): string[] {
   const paths = [base || "/"];
   const pages = Math.ceil(count / Math.max(1, pageSize));
   for (let page = 2; page <= pages; page++) paths.push(`${base}/page/${page}`);

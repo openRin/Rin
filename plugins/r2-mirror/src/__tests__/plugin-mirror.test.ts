@@ -280,6 +280,7 @@ describe("plugin mirror planning and queue dedup", () => {
     expect(plan!.keysToDelete).toContain("circle/old/index.html");
     expect(plan!.pluginKeys).toEqual({
       "friend-circle": ["circle/index.html"],
+      "*": ["circle/page/2/index.html"],
     });
   });
 

@@ -207,7 +207,7 @@ describe("r2-mirror sync", () => {
       expect(queued).toHaveLength(1);
       expect(queued[0]).toMatchObject({
         type: "mirror:sync",
-        data: { scope: "deps", paths: ["/post/hello", "/en/post/hello"] },
+        data: { scope: "deps", paths: ["/en/post/hello", "/post/hello"] },
       });
     }
 

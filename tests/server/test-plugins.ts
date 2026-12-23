@@ -6,6 +6,7 @@ import notificationsServerPlugin from "@openrin/plugin-notifications/server";
 import themesServerPlugin from "@openrin/plugin-themes/server";
 import type { RegisteredServerPluginEntry, RinEnv } from "@openrin/server";
 import { handleQueue } from "@openrin/server/runtime";
+import { BUNDLED_FEATURE_MANIFESTS } from "../../.rin/generated/feature-manifests.ts";
 import aiSummaryServerPlugin from "../../plugins/ai-summary/src/server.ts";
 import analyticsServerPlugin from "../../plugins/analytics/src/server.ts";
 import analyticsInsightsServerPlugin from "../../plugins/analytics-insights/src/server.ts";
@@ -31,6 +32,8 @@ function toEntry(plugin: ServerPluginDefinition): RegisteredServerPluginEntry {
       description: plugin.description ?? "",
       defaultEnabled: plugin.defaultEnabled ?? true,
       slots: [],
+      affectsPublicSite: BUNDLED_FEATURE_MANIFESTS.find((m) => m.id === plugin.id)
+        ?.affectsPublicSite,
       community: false,
     },
     ...(plugin.migrations ? { migrations: plugin.migrations } : {}),

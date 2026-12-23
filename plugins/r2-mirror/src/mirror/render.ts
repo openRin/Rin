@@ -10,7 +10,13 @@ import { fetchSiteContextWithConfig, handleMetaRequest, handleSsrRequest } from 
 import { FEED_OR_META_PATH_RE, publicPathToR2Key } from "./paths.ts";
 import { putR2WithRetry } from "./r2-retry.ts";
 import { resolveMirrorDb } from "./storage.ts";
+import { isMirrorTaskSuperseded } from "./task-job-sync.ts";
 import { CONCURRENCY, type MirrorChunkReceipt } from "./types.ts";
+
+interface RenderFence {
+  taskJobId?: string;
+  taskGeneration?: number;
+}
 
 export interface RenderPathResult {
   status: "written" | "unchanged" | "gone" | "failed";
@@ -88,6 +94,7 @@ export async function renderPathToR2Detailed(
   cache = DEFAULT_R2_CACHE_CONFIG,
   preloadedSite?: PublicSiteConfig,
   prevHash?: string,
+  fence?: RenderFence,
 ): Promise<RenderPathResult> {
   const key = publicPathToR2Key(pathname);
   try {
@@ -126,7 +133,23 @@ export async function renderPathToR2Detailed(
     const hash = await computeMirrorContentHash(contentType, cacheControl, bytes);
     const result = { key, pathname, deps: [...traceDeps], hash };
     if (hash === prevHash) return { ...result, status: "unchanged" };
-    await putR2WithRetry(bucket, key, bytes, { httpMetadata: { contentType, cacheControl } });
+    let onlyIf: R2Conditional | undefined;
+    if (fence?.taskJobId && env.DB) {
+      const current = await bucket.head(key);
+      if (await isMirrorTaskSuperseded(env.DB, fence.taskJobId, fence.taskGeneration)) {
+        return { key, pathname, status: "failed" };
+      }
+      onlyIf = current?.etag
+        ? { etagMatches: current.etag }
+        : current
+          ? undefined
+          : { etagDoesNotMatch: "*" };
+    }
+    const stored = await putR2WithRetry(bucket, key, bytes, {
+      httpMetadata: { contentType, cacheControl },
+      ...(onlyIf ? { onlyIf } : {}),
+    });
+    if (onlyIf && stored === null) return { key, pathname, status: "failed" };
     return { ...result, status: "written" };
   } catch (err) {
     console.warn("[mirror] Failed to render", pathname, err);
@@ -148,6 +171,7 @@ export async function renderBatchToR2Detailed(
   cache = DEFAULT_R2_CACHE_CONFIG,
   preloadedSite?: PublicSiteConfig,
   prevHashes?: Record<string, string>,
+  fence?: RenderFence,
 ): Promise<CompatibleBatchResult> {
   const site =
     preloadedSite ?? (await fetchSiteContextWithConfig(resolveMirrorDb(env, d1Bookmark)));
@@ -161,6 +185,7 @@ export async function renderBatchToR2Detailed(
       cache,
       site,
       prevHashes?.[publicPathToR2Key(path)],
+      fence,
     ),
   );
   const batch = emptyRenderBatch();

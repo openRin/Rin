@@ -192,7 +192,9 @@ export function createAdminCategoriesRoutes(): Router<ServerEnv> {
 
     const nowIso = new Date().toISOString();
     const results = await db.batch([
-      db.prepare("UPDATE entries SET category_id = NULL WHERE category_id = ?").bind(id),
+      db
+        .prepare("UPDATE entries SET category_id = NULL WHERE category_id = ? RETURNING id")
+        .bind(id),
       db
         .prepare(
           "UPDATE categories SET parent_id = (SELECT CASE WHEN p.parent_id IS NOT NULL AND p.parent_id != p.id AND EXISTS(SELECT 1 FROM categories gp WHERE gp.id = p.parent_id) THEN p.parent_id ELSE NULL END FROM categories p WHERE p.id = ?), updated_at = ? WHERE parent_id = ?",

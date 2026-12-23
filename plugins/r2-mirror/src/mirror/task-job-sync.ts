@@ -8,10 +8,9 @@ export async function isMirrorTaskSuperseded(
 ): Promise<boolean> {
   if (!db || !taskJobId) return false;
   const existing = await getJobById(db, taskJobId);
-  if (!existing) return false;
-  if (existing.status === "cancelled") return true;
-  if (taskGeneration !== undefined && existing.generation > taskGeneration) return true;
-  return false;
+  if (!existing) return taskGeneration !== undefined;
+  if (["cancelled", "completed", "failed"].includes(existing.status)) return true;
+  return taskGeneration !== undefined && existing.generation !== taskGeneration;
 }
 
 export async function setMirrorChunkProgressIdempotent(
@@ -65,9 +64,11 @@ export async function finishMirrorTaskIfLive(
   }
   if (options?.metaPatch) {
     sets.push(
-      "meta_json = json_patch(CASE WHEN json_valid(meta_json) THEN meta_json ELSE '{}' END, ?)",
+      `meta_json = CASE WHEN length(CAST(meta_json AS BLOB)) + length(CAST(? AS BLOB)) <= 16384
+        THEN json_patch(CASE WHEN json_valid(meta_json) THEN meta_json ELSE '{}' END, ?) ELSE meta_json END`,
     );
-    bindings.push(JSON.stringify(options.metaPatch));
+    const patch = JSON.stringify(options.metaPatch);
+    bindings.push(patch, patch);
   }
   const genClause = taskGeneration !== undefined ? " AND generation = ?" : "";
   bindings.push(taskJobId);
@@ -102,4 +103,28 @@ export async function hasRecentFailedMirrorFullJob(
     if (isMissingTableError(err)) return false;
     throw err;
   }
+}
+
+// Serialize tracked publishers across API, background, and full dedupe keys. Claim
+// before reading the manifest so a successor sees the preceding dependency index.
+export async function claimMirrorPublisher(db: D1Database, id: string, generation: number) {
+  const now = new Date().toISOString();
+  const result = await db
+    .prepare(`UPDATE background_jobs
+    SET phase = 'mirror:publishing', status = 'running', run_after = NULL,
+        started_at = COALESCE(started_at, ?), updated_at = ?
+    WHERE id = ? AND generation = ? AND status IN ('scheduled','queued','running')
+      AND NOT EXISTS (SELECT 1 FROM background_jobs WHERE status = 'running'
+                      AND type = 'mirror:sync' AND phase = 'mirror:publishing')`)
+    .bind(now, now, id, generation)
+    .run();
+  return Boolean(result.meta.changes);
+}
+
+export async function releaseMirrorPublisher(db: D1Database, id: string, generation: number) {
+  await db
+    .prepare(`UPDATE background_jobs SET phase = '', status = 'queued'
+    WHERE id = ? AND generation = ? AND status = 'running' AND phase = 'mirror:publishing'`)
+    .bind(id, generation)
+    .run();
 }

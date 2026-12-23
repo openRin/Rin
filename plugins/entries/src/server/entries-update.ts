@@ -15,6 +15,7 @@ import type { ServerEnv } from "@openrin/server";
 import { AppError, validateJson } from "@openrin/server/errors";
 import { requireTaskQueue } from "@openrin/server/task-queue";
 import { parseIdParam } from "@openrin/server/utils";
+import { captureEntryWrites } from "../provenance.ts";
 import { buildCompileTaskPayload } from "./entries-create.ts";
 import {
   computeNextPinnedAt,
@@ -211,6 +212,7 @@ export function registerEntryUpdateRoute(
     const published = status === "published";
     const bumpEpoch = wasPublished || published;
     if (bumpEpoch) statements.push(prepareCacheEpochBumpStatement(db, nowIso));
+    const finishWrites = captureEntryWrites(c.get("writeProvenance"));
     const results = await db.batch(statements).catch((err) => {
       if (isUniqueSlugError(err)) {
         throw new AppError("CONFLICT", 409, "entries.slugExists", { params: { slug } });
@@ -223,6 +225,7 @@ export function registerEntryUpdateRoute(
       const texts = translations.map((tr) => tr.contentMd);
       await syncEntryEmbeds(db, id, texts);
     }
+    finishWrites([id], bumpEpoch ? [id] : []);
     const tasks = await Promise.all(
       plan.pending.map(async (tr) => {
         const hash = await computeContentHash(tr.contentMd);
@@ -254,6 +257,7 @@ export function registerEntryUpdateRoute(
       !plan.listChanged &&
       !Object.keys(patch).length &&
       !categoryChanged &&
+      !c.get("writeProvenance")?.structuralTables.size &&
       !hasPluginMeta
     ) {
       c.header("X-Rin-Task-Defer-Mirror", "1");

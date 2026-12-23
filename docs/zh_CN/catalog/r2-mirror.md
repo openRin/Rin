@@ -30,10 +30,10 @@
 插件通过 `package.json` 导出 `./types`、`./mirror` 与 `./mirror-hooks`，接入 `@openrin/web-host`：
 
 1. `onApiKernelInit: registerMirrorKernelService` — 注册 `mirrorSync` 服务供管理接口触发异步全量同步。
-2. `onAfterApiMutation: handleMirrorAfterApiMutation` — 依据 `@openrin/server/cache-scope` 作用域与路径分类决定：
-   - `"none"`：跳过（如统计、媒体、令牌、通知、迁移）。
-   - `"entry" | "comment" | "moments" | "friends"`（含批量 `entry:1,2` 与声明式资源路由）：携带 `X-D1-Bookmark` 入队 `mirror:sync` 增量同步。
-   - `"full"`（仅显式全站白名单）：写入 `_rin_mirror_dirty.json` 并返回 `X-Rin-Mirror-Rebuild-Required: 1`，由 `root:overlay` 浮层提示重建。
+2. `onAfterApiMutation: handleMirrorAfterApiMutation` 通过 `_rin_mirror_deps.json` 查找使用了变更数据的页面。草稿编辑、仅涉及待审核内容的操作和纯后台设置变更会跳过渲染。
+   - 内容变更只刷新受影响的页面。仅修改正文时，等编译完成后再刷新。
+   - 路由结构变化时，对比当前路由和上次清单，渲染新增页面、依赖命中的页面和受影响的归档分页（含上级分类）。即使没有页面需要渲染，也会删除已失效的路由。
+   - 全局变更、缺少索引或合并后任务过大时，回退到全量重建。
 3. `onQueueBatch: handleMirrorQueueBatch` — 消费 `mirror:sync`、`mirror:render-batch`、`mirror:finalize`，并监听 `entries:compile-translation` 与 `media:rewrite-urls`。
 
 ### HTTP API
@@ -48,9 +48,11 @@
 
 | 任务 `type` | 作用 |
 | :--- | :--- |
-| `mirror:sync` | 同批按 `origin + scope + entryId` 去重合并；超过批大小时拆分为分片任务 |
+| `mirror:sync` | 按站点来源合并路径和结构变更。D1 书签不一致时使用 `first-primary`。合并后超过 16,384 个 UTF-8 字节的任务改为全量重建。 |
 | `mirror:render-batch` | 并行渲染分片 `paths` 写入 R2 与回执；全部完成后经原子锁触发一次 `mirror:finalize` |
 | `mirror:finalize` | 汇总回执、批量删除旧 Key、更新清单、清除脏标记并执行 Zone Cache Purge |
+
+后台任务按代次串行发布，发布期间的新变更可排入后续任务。合并的任务在清单和依赖索引写入后才结束。队列处理完成前，直接访问 R2 仍可能看到旧版本。
 
 ### R2 对象键与元数据文件
 

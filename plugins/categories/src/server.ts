@@ -1,3 +1,4 @@
+import { CATEGORY_RULE } from "./provenance.ts";
 import "@openrin/blog-core/events";
 import type { CategorySummaryDTO } from "@openrin/blog-core/contracts";
 import { registerBlogPermissions } from "@openrin/blog-core/rbac";
@@ -41,9 +42,7 @@ export const categoriesServerPlugin = defineServerPlugin({
     ctx.inject(["cache"], (cacheCtx) => {
       const cache = cacheCtx.require("cache");
       if (cache.registerTableProvenance) {
-        cacheCtx.onDispose(
-          cache.registerTableProvenance({ table: "categories", structural: true }),
-        );
+        cacheCtx.onDispose(cache.registerTableProvenance(CATEGORY_RULE));
       }
     });
 
@@ -85,14 +84,14 @@ export const categoriesServerPlugin = defineServerPlugin({
           entrySlug
             ? targetDb
                 .prepare(
-                  "UPDATE entries SET category_id = CASE WHEN EXISTS(SELECT 1 FROM categories WHERE id = ?) THEN ? ELSE NULL END WHERE slug = ?",
+                  "UPDATE entries SET category_id = (SELECT id FROM categories WHERE ? = id) WHERE slug = ?",
                 )
-                .bind(nextCatId, nextCatId, entrySlug)
+                .bind(nextCatId, entrySlug)
             : targetDb
                 .prepare(
-                  "UPDATE entries SET category_id = CASE WHEN EXISTS(SELECT 1 FROM categories WHERE id = ?) THEN ? ELSE NULL END WHERE id = ?",
+                  "UPDATE entries SET category_id = (SELECT id FROM categories WHERE ? = id) WHERE id = ?",
                 )
-                .bind(nextCatId, nextCatId, entryId),
+                .bind(nextCatId, entryId),
         );
       },
     );

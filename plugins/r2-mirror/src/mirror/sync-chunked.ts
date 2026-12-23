@@ -1,13 +1,12 @@
 import type { RinEnv } from "@openrin/server";
 import { resolveMirrorBucket, resolveTaskQueue } from "@openrin/server/bindings";
 import { AppError } from "@openrin/server/errors";
-import { syncPageInputDepsInR2 } from "@openrin/server/input-provenance";
+import { enqueueChunks, processLegacyBatch } from "./chunk-queue.ts";
 import { publicPathToR2Key } from "./paths.ts";
 import { chunkValues, type PreparedMirrorPlan, prepareMirrorPlan } from "./plan.ts";
-import { renderBatchToR2Detailed, runBounded } from "./render.ts";
+import { renderBatchToR2Detailed } from "./render.ts";
 import {
   listR2KeysByPrefix,
-  readMirrorJson,
   readMirrorR2CacheConfig,
   resolveMirrorDb,
   writeMirrorJson,
@@ -18,12 +17,13 @@ import {
   processMirrorFinalize,
 } from "./sync-chunked-finalize.ts";
 import {
+  claimMirrorPublisher,
   finishMirrorTaskIfLive,
   isMirrorTaskSuperseded,
+  releaseMirrorPublisher,
   setMirrorChunkProgressIdempotent,
 } from "./task-job-sync.ts";
 import {
-  CONCURRENCY,
   type MirrorChunkReceipt,
   type MirrorJobPlan,
   type MirrorMutationHint,
@@ -41,16 +41,17 @@ export { claimFinalizeLock, processMirrorFinalize };
 type SyncOptions = Pick<
   MirrorRenderBatchPayload,
   "taskJobId" | "taskGeneration" | "startedAt" | "trackProgress" | "d1Bookmark"
-> & { retryDelayMs?: number };
+> &
+  Pick<MirrorJobPlan, "absorbedJobs"> & { retryDelayMs?: number };
 
 interface DispatchResult extends Partial<MirrorSyncResult> {
   queued: boolean;
+  busy?: boolean;
   total: number;
   written: number;
 }
 
 const empty = { written: 0, deleted: 0, purged: 0, durationMs: 0 };
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 async function renderInline(
   bucket: R2Bucket,
@@ -68,6 +69,7 @@ async function renderInline(
     plan.r2Cache,
     plan.preloadedSite,
     plan.prevHashes,
+    options,
   );
   const stats = await finalizeSmallMirrorPlan(bucket, env, origin, plan, writtenKeys, {
     ...options,
@@ -100,33 +102,35 @@ export function syncMirrorFull(env: RinEnv, origin: string, options?: SyncOption
   return syncMirrorMutation(env, origin, { scope: "full" }, options);
 }
 
-async function enqueueChunks(queue: Queue<unknown>, messages: { body: unknown }[], delay: number) {
-  async function retry(send: () => Promise<unknown>) {
-    try {
-      await send();
-    } catch {
-      if (delay) await sleep(delay);
-      await send();
-    }
-  }
-  for (const batch of chunkValues(messages, 100)) {
-    if (queue.sendBatch) {
-      try {
-        await retry(() => queue.sendBatch(batch));
-        continue;
-      } catch (err) {
-        console.warn("[mirror] Falling back to individual queue sends", err);
-      }
-    }
-    await runBounded(batch, CONCURRENCY, ({ body }) => retry(() => queue.send(body)));
-  }
-}
-
 export async function dispatchMirrorSyncChunked(
   env: RinEnv,
   origin: string,
   hint: MirrorMutationHint,
   options: SyncOptions = {},
+): Promise<DispatchResult> {
+  const { taskJobId, taskGeneration } = options;
+  if (!env.DB || !taskJobId || taskGeneration === undefined)
+    return dispatchPlan(env, origin, hint, options);
+  if (!(await claimMirrorPublisher(env.DB, taskJobId, taskGeneration))) {
+    return { queued: true, busy: true, total: 0, written: 0 };
+  }
+  try {
+    // A pending full can cover mutations newer than its original bookmark.
+    return await dispatchPlan(env, origin, hint, {
+      ...options,
+      d1Bookmark: hint.scope === "full" ? "first-primary" : (options.d1Bookmark ?? "first-primary"),
+    });
+  } catch (err) {
+    await releaseMirrorPublisher(env.DB, taskJobId, taskGeneration);
+    throw err;
+  }
+}
+
+async function dispatchPlan(
+  env: RinEnv,
+  origin: string,
+  hint: MirrorMutationHint,
+  options: SyncOptions,
 ): Promise<DispatchResult> {
   const {
     startedAt = new Date().toISOString(),
@@ -155,7 +159,7 @@ export async function dispatchMirrorSyncChunked(
   const queue = resolveTaskQueue(env);
   if (!queue) throw new Error("TASK_QUEUE is required for chunked mirror sync");
   const chunks = chunkValues(plan.pathsToWrite, batchSize);
-  const { preloadedSite: _site, ...storedPlan } = plan;
+  const { preloadedSite, ...storedPlan } = plan;
   const r2Cache = plan.r2Cache ?? (await readMirrorR2CacheConfig(resolveMirrorDb(env, d1Bookmark)));
   const jobId = crypto.randomUUID();
   const info = {
@@ -167,7 +171,13 @@ export async function dispatchMirrorSyncChunked(
     totalChunks: chunks.length,
     totalPaths: total,
   };
-  const job: MirrorJobPlan = { ...storedPlan, ...info, writtenKeys: [], initialWrittenCount: 0 };
+  const job: MirrorJobPlan = {
+    absorbedJobs: options.absorbedJobs,
+    ...storedPlan,
+    ...info,
+    writtenKeys: [],
+    initialWrittenCount: 0,
+  };
   const messages = chunks.map((paths, chunkIndex) => {
     const prevHashes: Record<string, string> = {};
     for (const path of paths) {
@@ -185,6 +195,12 @@ export async function dispatchMirrorSyncChunked(
       prevHashes,
       initialOffset: 0,
     };
+    if (
+      preloadedSite &&
+      new TextEncoder().encode(JSON.stringify({ ...data, preloadedSite })).length < 120_000
+    ) {
+      data.preloadedSite = preloadedSite;
+    }
     return { body: { type: "mirror:render-batch", data } };
   });
   if (taskJobId) {
@@ -205,39 +221,6 @@ export async function dispatchMirrorSyncChunked(
     throw AppError.raw("BAD_GATEWAY", 502, error);
   }
   return { queued: true, total, written: 0 };
-}
-
-async function processLegacyBatch(bucket: R2Bucket, env: RinEnv, data: MirrorRenderBatchPayload) {
-  const queue = resolveTaskQueue(env);
-  if (!queue) return;
-  const key = mirrorJobPlanKey(data.jobId);
-  const plan = await readMirrorJson<MirrorJobPlan>(bucket, key);
-  if (!plan) return;
-  const offset = data.offset ?? 0;
-  const paths = plan.pathsToWrite.slice(offset, offset + resolveMirrorBatchSize(env));
-  const result = await renderBatchToR2Detailed(
-    bucket,
-    env,
-    data.origin,
-    paths,
-    data.d1Bookmark,
-    plan.r2Cache,
-    undefined,
-    plan.prevHashes,
-  );
-  if (result.depEntries.length) await syncPageInputDepsInR2(bucket, result.depEntries);
-  plan.writtenKeys.push(...result.writtenKeys, ...result.unchangedKeys);
-  plan.keysToDelete.push(...(result.goneKeys ?? []));
-  plan.failedKeys ??= [];
-  plan.failedKeys.push(...result.failedKeys);
-  plan.prevHashes = { ...plan.prevHashes, ...result.hashes };
-  await writeMirrorJson(bucket, key, plan);
-  const next = offset + paths.length;
-  await queue.binding.send(
-    next < plan.pathsToWrite.length
-      ? { type: "mirror:render-batch", data: { ...data, offset: next } }
-      : { type: "mirror:finalize", data },
-  );
 }
 
 export async function processMirrorRenderBatch(
@@ -261,9 +244,11 @@ export async function processMirrorRenderBatch(
       paths,
       data.d1Bookmark,
       data.r2Cache,
-      undefined,
+      data.preloadedSite,
       data.prevHashes,
+      data,
     );
+  if (await isMirrorTaskSuperseded(env.DB, taskJobId, taskGeneration)) return;
   const receipt: MirrorChunkReceipt = {
     chunkIndex,
     processed: paths.length,

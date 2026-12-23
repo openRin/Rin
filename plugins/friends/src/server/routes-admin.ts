@@ -1,3 +1,4 @@
+import { captureWrites } from "@openrin/blog-core";
 import * as contracts from "@openrin/blog-core/contracts";
 import type { InferOutput, Schema } from "@openrin/contracts";
 import { Router, type RouterContext } from "@openrin/contracts/router";
@@ -101,6 +102,20 @@ export function createAdminFriendsRoutes(emit?: PluginRuntimeContext["emit"]) {
     return c.json({ items: ((rows?.results ?? []) as Friend[]).map(toFriendDto), total });
   });
 
+  function friendWrites(c: Context) {
+    const tracker = c.get("writeProvenance");
+    const refine = captureWrites(tracker);
+    return (ids: number[], visible: number[]) => {
+      const hidden = new Set(ids.map((id) => `friend:${id}`));
+      for (const id of visible) {
+        hidden.delete(`friend:${id}`);
+        tracker?.mutatedTags.add(`friend:${id}`);
+        tracker?.mutatedTags.add("friends:list");
+      }
+      refine((tag) => hidden.has(tag) || (!visible.length && tag === "friends:list"));
+    };
+  }
+
   const create = contracts.AdminFriendSchema;
   app.post("/", validateJson(create, "friends.invalidPayload"), async (c) => {
     const db = c.get("db");
@@ -113,8 +128,10 @@ export function createAdminFriendsRoutes(emit?: PluginRuntimeContext["emit"]) {
     };
     const insert = d1.prepInsert(db, "friends", values, { returning: true });
     const visible = fields.status === "approved";
+    const refine = friendWrites(c);
     const { row, cacheEpoch } = await saveFriend(db, insert, fields.updated_at, visible);
     if (!row) throw new Error("Friend insert returned no row");
+    refine([row.id], visible ? [row.id] : []);
     if (await hasAvatarAsset(db, row.avatar_url)) await syncAvatar(c, row);
     return c.json({ friend: toFriendDto(row), cacheEpoch }, 201);
   });
@@ -163,9 +180,14 @@ export function createAdminFriendsRoutes(emit?: PluginRuntimeContext["emit"]) {
                ${where} AND status != ${status} RETURNING id`,
       );
     });
+    const refine = friendWrites(c);
     const results = writes.length ? await db.batch([...reads, ...writes]) : [];
     const approved = new Set(d1.collectReturningIds(results, 0, reads.length));
     const affectedIds = d1.collectReturningIds(results, reads.length, writes.length);
+    refine(
+      affectedIds,
+      affectedIds.filter((id) => action === "approve" || approved.has(id)),
+    );
     const affectedCount = affectedIds.length;
     if (action === "delete" && affectedCount > 0) {
       await media.deleteFriendMediaRefsBatch(db, affectedIds);
@@ -219,8 +241,10 @@ export function createAdminFriendsRoutes(emit?: PluginRuntimeContext["emit"]) {
     const affectsPublic = existing.status === "approved" || input.status === "approved";
     const fields = friendFields(input, "patch");
     const patch = d1.prepUpdate(db, "friends", fields, { id }, { returning: true });
+    const refine = friendWrites(c);
     const { row, cacheEpoch } = await saveFriend(db, patch, fields.updated_at, affectsPublic);
     if (!row) throw new AppError("NOT_FOUND", 404, "friends.notFound");
+    refine([id], affectsPublic ? [id] : []);
     if (input.avatarUrl !== undefined || input.name !== undefined) await syncAvatar(c, row);
     return c.json({ friend: toFriendDto(row), cacheEpoch });
   });
@@ -229,8 +253,10 @@ export function createAdminFriendsRoutes(emit?: PluginRuntimeContext["emit"]) {
     const id = parseIdParam(c, "id", "friends.invalidId");
     const db = c.get("db");
     const now = new Date().toISOString();
+    const refine = friendWrites(c);
     const deleted = await d1.deleteRow(db, "friends", { id });
     if (!deleted) throw new AppError("NOT_FOUND", 404, "friends.notFound");
+    refine([id], deleted.status === "approved" ? [id] : []);
     const cacheEpoch = await bumpEpoch(db, now, deleted.status === "approved");
     await media.deleteFriendMediaRefsBatch(c.get("rawDb"), [id]);
     return c.json({ ok: true, cacheEpoch });

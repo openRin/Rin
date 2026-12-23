@@ -12,6 +12,7 @@ import { getActiveReadTraceDeps, registerTableProvenance } from "@openrin/server
 import type { RinTheme, ThemeSiteViewModel } from "@openrin/theme-sdk";
 import { registerCategoriesPublicI18n } from "./i18n/public.ts";
 import { getCategoryAncestors } from "./lib/tree.ts";
+import { CATEGORY_RULE } from "./provenance.ts";
 import { categoriesEntriesContributor, categoriesEntryContributor } from "./server/contributors.ts";
 import {
   findCategoryNodeBySlug,
@@ -73,7 +74,7 @@ export default defineSsrPlugin({
   apply(ctx) {
     const ssr = ctx.require("ssr") as SsrRegistryService;
     const ssrMedia = ctx.service("ssrMedia") as SsrMediaService | undefined;
-    ctx.onDispose(registerTableProvenance({ table: "categories", structural: true }));
+    ctx.onDispose(registerTableProvenance(CATEGORY_RULE));
 
     ctx.onDispose(
       ssr.addNavItem(
@@ -142,6 +143,8 @@ export default defineSsrPlugin({
 
     ctx.onDispose(
       ssr.extendPageBatch("entry", ({ db, params }) => {
+        const deps = getActiveReadTraceDeps(db);
+        const coarse = ["categories:list"].filter((tag) => !deps?.has(tag));
         const subQuery = params.subQuery as string | undefined;
         const bindArgs = params.bindArgs as (string | number)[] | undefined;
         if (!subQuery || !bindArgs) return null;
@@ -154,6 +157,13 @@ export default defineSsrPlugin({
         return {
           statements: stmts as never[],
           parse(results, state) {
+            if (deps) {
+              for (const tag of coarse) deps.delete(tag);
+              for (const row of results[0]?.results ?? []) {
+                const id = (row as { category_id: number }).category_id;
+                if (id) deps.add(`category:${id}`);
+              }
+            }
             categoriesEntryContributor.parseResults?.(results as never[], 0, state as never);
           },
         };
@@ -243,6 +253,7 @@ export default defineSsrPlugin({
             : buildFallbackEntriesContributors(ssrMedia);
 
           const readDeps = getActiveReadTraceDeps(matchCtx.db);
+          const coarse = ["tags:list", "entry_tags:list"].filter((tag) => !readDeps?.has(tag));
           const hadEntriesList = readDeps?.has("entries:list") ?? false;
           const [{ flat, tree }, batch] = await Promise.all([
             loadPublicCategoriesTree(matchCtx.db as unknown as D1Database, locale, siteHint?.i18n),
@@ -267,8 +278,10 @@ export default defineSsrPlugin({
             batch.site.i18n.defaultLocale) as SupportedLocale;
           const { items: entries, total } = batch.mapEntries(effectiveLocale);
           if (readDeps) {
+            for (const tag of coarse) readDeps.delete(tag);
             for (const entry of entries) {
               readDeps.add(`entry:${entry.id}`);
+              for (const tag of entry.tags) readDeps.add(`tag:${tag.id}`);
             }
             if (!hadEntriesList && total <= pageSize) {
               readDeps.delete("entries:list");

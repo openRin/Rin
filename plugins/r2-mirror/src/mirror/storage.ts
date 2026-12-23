@@ -19,7 +19,8 @@ export function resolveMirrorDb({ DB: db }: RinEnv, bookmark?: string): D1Databa
   return {
     prepare: session.prepare.bind(session),
     batch: session.batch.bind(session),
-    withSession: db.withSession.bind(db),
+    withSession: (constraint) =>
+      !constraint || constraint === "first-unconstrained" ? session : db.withSession(constraint),
     exec: (query) => db.exec(query),
     dump: () => db.dump(),
   };

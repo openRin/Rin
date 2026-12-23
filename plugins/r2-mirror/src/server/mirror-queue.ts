@@ -1,10 +1,12 @@
 import type { R2CacheConfig } from "@openrin/contracts";
 import type { RinEnv } from "@openrin/server";
+import { resolveTaskQueue } from "@openrin/server/bindings";
 import { isD1QuotaError } from "@openrin/server/errors";
-import { getJobById, markJobRunning } from "@openrin/server/task-manager";
+import { getJobById } from "@openrin/server/task-manager";
 import type { BackgroundTaskJobEnvelope } from "@openrin/server/task-queue";
 import { finishMirrorTaskIfLive } from "../mirror/task-job-sync.ts";
-import { dispatchMirrorSyncChunked, type MirrorMutationHint } from "./mirror.ts";
+import { dispatchMirrorSyncChunked } from "./mirror.ts";
+import { mergeMirrorIntent } from "./mirror-intent.ts";
 
 export interface MirrorSyncTaskData {
   origin?: string;
@@ -13,6 +15,7 @@ export interface MirrorSyncTaskData {
   scope?: "full" | "deps";
   paths?: string[];
   structuralTables?: string[];
+  targets?: string[];
   tier?: "hot" | "tail" | "full";
   d1Bookmark?: string;
   trackProgress?: boolean;
@@ -39,26 +42,22 @@ interface PendingSync {
   origin: string;
   full: boolean;
   data: MirrorSyncTaskData;
-  paths: string[];
   job: BackgroundTaskJobEnvelope | undefined;
 }
 
 async function resolveLiveTask(
   db: D1Database | undefined,
   job: BackgroundTaskJobEnvelope | undefined,
-): Promise<{ job?: BackgroundTaskJobEnvelope; metaPaths: string[] } | undefined> {
-  if (!db || !job?.id) return { job, metaPaths: [] };
+): Promise<{ job?: BackgroundTaskJobEnvelope; meta: MirrorSyncTaskData } | undefined> {
+  if (!db || !job?.id) return { job, meta: {} };
   const existing = await getJobById(db, job.id);
-  // A missing job still dispatches the payload without tracking it.
-  if (!existing) return { metaPaths: [] };
+  // Only legacy, unmanaged payloads can outlive their job record.
+  if (!existing) return job.managed ? undefined : { meta: {} };
   if (["cancelled", "completed", "failed"].includes(existing.status)) return;
-  if (job.generation !== undefined && existing.generation > job.generation) return;
-
-  await markJobRunning(db, existing.id);
-  const paths = existing.meta?.paths;
+  if (job.generation !== undefined && existing.generation !== job.generation) return;
   return {
     job: { id: existing.id, generation: existing.generation },
-    metaPaths: Array.isArray(paths) ? paths.filter((path) => typeof path === "string") : [],
+    meta: existing.meta,
   };
 }
 
@@ -74,17 +73,16 @@ async function prepareSync(
   const task = await resolveLiveTask(env.DB, body?._job);
   if (!task) return;
 
-  const { job, metaPaths } = task;
-  const full =
-    data.scope === "full" || data.tier === "full" || Boolean(data.structuralTables?.length);
-  const paths = [...(Array.isArray(data.paths) ? data.paths : []), ...metaPaths].filter(Boolean);
-  if (!full && paths.length === 0) {
+  const { job, meta } = task;
+  const intent = mergeMirrorIntent(data, meta);
+  const full = intent.scope === "full";
+  if (!full && !intent.paths?.length && !intent.structuralTables?.length) {
     if (job?.id) {
       await finishMirrorTaskIfLive(env.DB, job.id, job.generation, "completed");
     }
     return;
   }
-  return { message, origin, full, data, paths, job };
+  return { message, origin, full, data: { ...data, ...intent }, job };
 }
 
 async function finishTrackedJobs(
@@ -116,11 +114,11 @@ function planDispatch(group: PendingSync[], full: boolean) {
   const defaults: Pick<PendingSync, "data" | "job"> = full
     ? { data: { trackProgress: false }, job: undefined }
     : first;
-  let { d1Bookmark, trackProgress, startedAt } = defaults.data;
+  let { trackProgress, startedAt } = defaults.data;
   const origin = first.origin;
   let primary = defaults.job;
   const jobs: BackgroundTaskJobEnvelope[] = [];
-  const paths = new Set<string>();
+  const { d1Bookmark, ...hint } = mergeMirrorIntent(...group.map((sync) => sync.data));
 
   for (const sync of group) {
     const { data, job } = sync;
@@ -128,11 +126,7 @@ function planDispatch(group: PendingSync[], full: boolean) {
     if (full) {
       if (job?.id) jobs.push(job);
       if (!sync.full) continue;
-    } else {
-      for (const path of sync.paths) paths.add(path);
     }
-
-    if (data.d1Bookmark) d1Bookmark = data.d1Bookmark;
     if (data.trackProgress) trackProgress = true;
     if (data.startedAt) startedAt = data.startedAt;
     if (!job?.id) continue;
@@ -144,9 +138,8 @@ function planDispatch(group: PendingSync[], full: boolean) {
 
   // Preserve failure order: full jobs in queue order, deps primary first.
   if (!full && primary?.id) jobs.unshift(primary);
-  const hint: MirrorMutationHint = full
-    ? { scope: "full", tier: "full" }
-    : { scope: "deps", paths: [...paths] };
+  // Even a legacy untracked full can use a live group member as its publication fence.
+  primary ??= jobs.at(-1);
   const options = {
     d1Bookmark,
     trackProgress,
@@ -161,9 +154,21 @@ async function dispatchGroup(env: RinEnv, group: PendingSync[], full: boolean): 
   const { origin, hint, options, jobs } = planDispatch(group, full);
   let action: "ack" | "retry" = "ack";
   try {
-    await dispatchMirrorSyncChunked(env, origin, hint, options);
-    const absorbed = jobs.filter((job) => job.id !== options.taskJobId);
-    await finishTrackedJobs(env.DB, absorbed, "completed");
+    const absorbed = [
+      ...new Map(
+        jobs.filter((job) => job.id !== options.taskJobId).map((job) => [job.id, job]),
+      ).values(),
+    ];
+    const result = await dispatchMirrorSyncChunked(env, origin, hint, {
+      ...options,
+      ...(absorbed.length ? { absorbedJobs: absorbed } : {}),
+    });
+    if (result.busy) {
+      const queue = resolveTaskQueue(env);
+      if (!queue) throw new Error("TASK_QUEUE required to defer mirror publication");
+      for (const { message } of group) await queue.binding.send(message.body, { delaySeconds: 5 });
+    } else if (!result.queued)
+      await finishTrackedJobs(env.DB, absorbed, result.failed ? "failed" : "completed");
   } catch (error) {
     action = failureAction(error, hint.scope);
     if (action === "retry") {
