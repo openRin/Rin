@@ -1485,7 +1485,7 @@ describe("(6) Pagination clamping, visibility, ordering, and re-exports", () => 
       addEntry(sqlite, {
         slug: `page-slice-${i}`,
         publishedAt: `2026-01-0${i}T00:00:00.000Z`,
-        translations: [{ locale: "zh-CN", title: `Title ${i}`, plainText: `Body ${i}` }],
+        translations: [{ locale: "zh-CN", title: `Title ${i}` }],
       });
     }
     const res = await fetchPublishedEntriesBatchFast(h.d1, { includeHtml: false });
