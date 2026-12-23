@@ -24,7 +24,7 @@
    - 读者访问详情页时仅看到提示与密码框，不会泄露正文 HTML。
    - 输入正确密码后通过 `POST /api/v1/entries/:slug/unlock` 校验（每 IP + 文章 10 次 / 60 秒限流）并解锁正文；解锁状态保存在浏览器本地，作者本人或管理员登录状态下支持自动解锁。
 3. **升级历史渲染产物**：当 Markdown 渲染器版本升级后，可在后台「设置 → 阅读与展示」检测并批量重渲染过期译文（`stale-renders/rerender`）。
-4. **原始 HTML 模式（仅管理员）**：默认所有文章与页面均经过严格 HTML/CSS 消毒（保留安全的 `<style>` 块，剥离 `<script>`/`on*`/表单交互标签）；仅站点管理员可在文章设置中显式开启 `allowRawHtml` 以原样渲染受信任的完整 HTML/CSS/JS（编辑器预览自动运行在无 `allow-same-origin` 的隔离沙箱 `<iframe>` 中，RSS/Atom/JSON Feed 仍自动消毒，非管理员无法启用、编辑或回滚此类条目；导入器默认保持关闭）。交互式小组件仍建议优先使用 ```` ```html live ```` 沙箱围栏。
+4. **原始 HTML 模式（仅管理员）**：默认所有文章与页面均经过严格 HTML/CSS 消毒（保留安全的 `<style>` 块，剥离 `<script>`/`on*`/表单交互标签）；仅站点管理员可在文章设置中显式开启 `allowRawHtml`，或在文章列表多选栏的「更多」菜单中批量开启/关闭（开启需二次确认，切换后自动通过后台队列重新编译全部译文），以原样渲染受信任的完整 HTML/CSS/JS（编辑器预览自动运行在无 `allow-same-origin` 的隔离沙箱 `<iframe>` 中，RSS/Atom/JSON Feed 仍自动消毒，非管理员无法启用、编辑或回滚此类条目；导入器默认保持关闭）。交互式小组件仍建议优先使用 ```` ```html live ```` 沙箱围栏。
 5. **通知联动**：首次发布或草稿转发布时自动触发 `entry.published` 通知事件（内置四语言模板）。
 
 <details>
@@ -53,7 +53,7 @@
 | `PUT` | `/api/v1/admin/entries/:id` | 作者或 `entries:manage:any` | 全量更新（正文未变跳过编译；触发 `entry:before-update` 与 `entry:write-batch`） |
 | `PATCH` | `/api/v1/admin/entries/:id` | 作者或 `entries:manage:any` | 快捷切换 `pinned`（同步维护 `pinned_at`）或 `listed` |
 | `DELETE` | `/api/v1/admin/entries/:id` | 作者或 `entries:manage:any` | 删除文章并触发 `media:sync-references` 与 `entry:after-delete` |
-| `POST` | `/api/v1/admin/entries/batch` | `entries:manage:own` / `any` | 批量执行 `publish` / `unpublish` / `pin` / `unpin` / `delete` |
+| `POST` | `/api/v1/admin/entries/batch` | `entries:manage:own` / `any` | 批量执行 `publish` / `unpublish` / `pin` / `unpin` / `enableRawHtml` / `disableRawHtml` / `delete`（后两项原始 HTML 操作仅管理员可用，并异步重编译全部译文） |
 | `GET` / `POST` | `/api/v1/admin/entries/stale-renders`、`/rerender` | `entries:manage:own` / `any` | 查询并分批（默认 10，范围 1..25）重新渲染过期译文 |
 | `POST` | `/api/v1/admin/entries/:id/ai-summary` | 作者或 `entries:manage:any` | 触发 AI 摘要（异步入队 `ai-summary` 或同步事件 `ai-summary:generate`） |
 | `GET` / `POST` | `/api/v1/admin/entries/translate-batch*` | `entries:manage:own` / `any` | 批量 AI 翻译（Queue 或浏览器步进模式）与状态/取消接口 |

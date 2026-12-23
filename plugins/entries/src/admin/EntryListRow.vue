@@ -10,7 +10,7 @@ import {
   type RinDropdownMenuItem,
   RinRow,
 } from "@openrin/ui";
-import { Lock, Pencil } from "lucide-vue-next";
+import { Code2, Lock, Pencil } from "lucide-vue-next";
 import {
   getStatusBadgeTone,
   getStatusLabelKey,
@@ -73,6 +73,10 @@ const { t } = useAdminI18n();
           <RinBadge v-if="item.hasPassword" tone="warning" :dot="false">
             <Lock :size="11" />
             <span>{{ t("adminEntries.protected") }}</span>
+          </RinBadge>
+          <RinBadge v-if="item.allowRawHtml" tone="warning" :dot="false">
+            <Code2 :size="11" />
+            <span>{{ t("adminEditor.rawHtmlBadge") }}</span>
           </RinBadge>
         </RinRow>
         <RinRow :gap="2" align="center" wrap class="rin-text" data-size="xs" data-tone="muted">

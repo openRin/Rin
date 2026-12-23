@@ -1,9 +1,9 @@
-import { coreApi, useAdminI18n, useBatchSelection } from "@openrin/admin-runtime";
+import { coreApi, sessionState, useAdminI18n, useBatchSelection } from "@openrin/admin-runtime";
 import { useAdminBatchDelete } from "@openrin/blog-admin";
 import type { AdminEntryListItemDTO, EntryBatchAction } from "@openrin/blog-core/contracts";
 import type { SupportedLocale } from "@openrin/contracts";
 import { confirmDialog, type RinDropdownMenuItem } from "@openrin/ui";
-import { ExternalLink, Languages, Pencil, Trash2 } from "lucide-vue-next";
+import { Code2, ExternalLink, Languages, Pencil, ShieldCheck, Trash2 } from "lucide-vue-next";
 import { computed, type Ref, ref } from "vue";
 import { useRouter } from "vue-router";
 import { applyEntryBatchAction, entriesApi } from "./api.ts";
@@ -11,7 +11,7 @@ import { useBatchTranslate } from "./use-batch-translate.ts";
 
 export function useEntriesBatchActions(params: {
   items: Ref<AdminEntryListItemDTO[]>;
-  loadEntries: () => Promise<void>;
+  loadEntries: (force?: boolean) => Promise<void>;
   optimisticRemove: (
     id: number,
     removeFn: () => Promise<unknown>,
@@ -44,11 +44,20 @@ export function useEntriesBatchActions(params: {
     isBusy: () => isTranslating.value,
   });
 
+  const isAdminUser = computed(() => sessionState.user?.role === "admin");
   const canBatchPublish = computed(() =>
     batch.selectedItems.value.some((item) => item.status !== "published"),
   );
   const canBatchUnpublish = computed(() =>
     batch.selectedItems.value.some((item) => item.status !== "draft"),
+  );
+  const canBatchPin = computed(() => batch.selectedItems.value.some((item) => !item.pinned));
+  const canBatchUnpin = computed(() => batch.selectedItems.value.some((item) => item.pinned));
+  const canBatchEnableRawHtml = computed(
+    () => isAdminUser.value && batch.selectedItems.value.some((item) => !item.allowRawHtml),
+  );
+  const canBatchDisableRawHtml = computed(
+    () => isAdminUser.value && batch.selectedItems.value.some((item) => item.allowRawHtml),
   );
 
   async function handleDelete(id: number) {
@@ -66,12 +75,23 @@ export function useEntriesBatchActions(params: {
     { affectedIds: number[]; affectedCount: number }
   >();
 
+  const BATCH_SUCCESS_KEYS = {
+    publish: "adminEntries.batchPublished",
+    unpublish: "adminEntries.batchUnpublished",
+    pin: "adminEntries.batchPinned",
+    unpin: "adminEntries.batchUnpinned",
+    enableRawHtml: "adminEntries.batchRawHtmlEnabled",
+    disableRawHtml: "adminEntries.batchRawHtmlDisabled",
+    delete: "adminEntries.batchDeleted",
+  } as const;
+
   async function runBatchEntries(action: EntryBatchAction) {
     await runBatchMutation({
       items,
       batch,
       execute: (ids) => entriesApi.batchEntries({ ids, action }),
-      applyResult: (_res, affected) => {
+      applyResult: (res, affected) => {
+        if (res.affectedCount === 0) return;
         const nowIso = new Date().toISOString();
         items.value =
           action === "delete"
@@ -81,22 +101,55 @@ export function useEntriesBatchActions(params: {
               );
       },
       successMessage: (res) =>
-        t(
-          action === "delete"
-            ? "adminEntries.batchDeleted"
-            : action === "publish"
-              ? "adminEntries.batchPublished"
-              : "adminEntries.batchUnpublished",
-          { count: res.affectedCount },
-        ),
+        res.affectedCount > 0 ? t(BATCH_SUCCESS_KEYS[action], { count: res.affectedCount }) : null,
       onAfterSuccess: async (res, affected) => {
         if (action === "delete") {
           await onAfterDelete?.(res.affectedCount || affected.size);
+        } else if (res.affectedCount === 0 || action === "pin" || action === "unpin") {
+          await loadEntries(true);
         }
       },
       errorMessage: () => t("common.error"),
     });
   }
+
+  async function confirmBatchEnableRawHtml() {
+    const targetCount = batch.selectedItems.value.filter((item) => !item.allowRawHtml).length;
+    if (targetCount === 0) return;
+    const ok = await confirmDialog({
+      title: t("adminConfirm.batchEnableRawHtmlTitle"),
+      description: t("adminConfirm.batchEnableRawHtmlDesc", { count: targetCount }),
+      confirmLabel: t("adminEntries.batchEnableRawHtml"),
+      cancelLabel: t("common.cancel"),
+      tone: "danger",
+    });
+    if (ok) await runBatchEntries("enableRawHtml");
+  }
+
+  const batchMoreMenuItems = computed<RinDropdownMenuItem[]>(() => {
+    const menu: RinDropdownMenuItem[] = [];
+    if (canBatchEnableRawHtml.value) {
+      menu.push({
+        id: "enable-raw-html",
+        label: t("adminEntries.batchEnableRawHtml"),
+        icon: Code2,
+        onSelect: () => {
+          void confirmBatchEnableRawHtml();
+        },
+      });
+    }
+    if (canBatchDisableRawHtml.value) {
+      menu.push({
+        id: "disable-raw-html",
+        label: t("adminEntries.batchDisableRawHtml"),
+        icon: ShieldCheck,
+        onSelect: () => {
+          void runBatchEntries("disableRawHtml");
+        },
+      });
+    }
+    return menu;
+  });
 
   async function confirmBatchDelete() {
     const ok = await confirmDialog({
@@ -196,6 +249,9 @@ export function useEntriesBatchActions(params: {
     translatePercent,
     canBatchPublish,
     canBatchUnpublish,
+    canBatchPin,
+    canBatchUnpin,
+    batchMoreMenuItems,
     handleBatchTranslateStarted,
     cancelTranslation,
     runBatchEntries,

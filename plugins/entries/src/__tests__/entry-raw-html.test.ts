@@ -384,4 +384,231 @@ describe("admin-only opt-in raw HTML mode (#797)", () => {
     );
     expect(rawRes.status).toBe(400);
   });
+
+  test("POST /v1/admin/entries/batch supports admin-only enableRawHtml and disableRawHtml with recompilation", async () => {
+    const { sqlite, d1, queue, app, env, adminCookie, editorCookie, authorCookie } =
+      await setupDb(true);
+    const now = "2026-12-01T00:00:00.000Z";
+    sqlite
+      .prepare(
+        "INSERT INTO entries (id, slug, type, status, author_id, pinned, listed, allow_raw_html, published_at, created_at, updated_at) VALUES (1, 'pub-normal', 'post', 'published', 1, 0, 1, 0, ?, ?, ?), (2, 'draft-raw', 'post', 'draft', 1, 0, 1, 1, NULL, ?, ?)",
+      )
+      .run(now, now, now, now, now);
+    sqlite
+      .prepare(
+        "INSERT INTO entry_translations (entry_id, locale, title, summary, content_md, rendered_html, toc_json, features_json, render_version, render_mode, plain_text, updated_at) VALUES (1, 'zh-CN', 'Pub', '', ?, '<p>safe</p>', '[]', '{}', 5, 'edge-fallback', 'safe', ?), (2, 'zh-CN', 'Draft', '', ?, ?, '[]', '{}', 5, 'edge-fallback', 'draft', ?)",
+      )
+      .run(fullHtmlDoc, now, fullHtmlDoc, fullHtmlDoc, now);
+
+    // Non-admins are rejected with 403 and DB stays untouched
+    for (const cookie of [authorCookie, editorCookie]) {
+      for (const action of ["enableRawHtml", "disableRawHtml"] as const) {
+        const res = await app.fetch(
+          new Request("http://localhost/v1/admin/entries/batch", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", cookie },
+            body: JSON.stringify({ ids: [1, 2], action }),
+          }),
+          env,
+        );
+        expect(res.status).toBe(403);
+        const body = (await res.json()) as { error?: { code?: string; message?: string } };
+        expect(body.error?.code).toBe("FORBIDDEN");
+      }
+    }
+    expect(sqlite.prepare("SELECT id, allow_raw_html FROM entries ORDER BY id ASC").all()).toEqual([
+      { id: 1, allow_raw_html: 0 },
+      { id: 2, allow_raw_html: 1 },
+    ]);
+    expect(queue.messages.length).toBe(0);
+
+    // Missing TASK_QUEUE rejects before mutating DB
+    const noQueueEnv = { DB: d1, JWT_SECRET: "test-secret" };
+    const noQueueRes = await app.fetch(
+      new Request("http://localhost/v1/admin/entries/batch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", cookie: adminCookie },
+        body: JSON.stringify({ ids: [1], action: "enableRawHtml" }),
+      }),
+      noQueueEnv,
+    );
+    expect(noQueueRes.status).toBeGreaterThanOrEqual(400);
+    expect(sqlite.prepare("SELECT allow_raw_html FROM entries WHERE id = 1").get()).toEqual({
+      allow_raw_html: 0,
+    });
+
+    // Admin enableRawHtml updates only entry 1, resets render_version, enqueues compile, defers mirror
+    const enableRes = await app.fetch(
+      new Request("http://localhost/v1/admin/entries/batch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", cookie: adminCookie },
+        body: JSON.stringify({ ids: [1, 2], action: "enableRawHtml" }),
+      }),
+      env,
+    );
+    expect(enableRes.status).toBe(200);
+    const enableJson = (await enableRes.json()) as {
+      ok: boolean;
+      action: string;
+      affectedCount: number;
+      affectedIds: number[];
+      cacheEpoch: number;
+    };
+    expect(enableJson.ok).toBe(true);
+    expect(enableJson.action).toBe("enableRawHtml");
+    expect(enableJson.affectedIds).toEqual([1]);
+    expect(enableJson.affectedCount).toBe(1);
+    expect(enableJson.cacheEpoch).toBeGreaterThan(0);
+    expect(enableRes.headers.get("X-Rin-Task-Defer-Mirror")).toBe("1");
+
+    expect(
+      sqlite.prepare("SELECT render_version FROM entry_translations WHERE entry_id = 1").get(),
+    ).toEqual({ render_version: 0 });
+    expect(
+      sqlite.prepare("SELECT render_version FROM entry_translations WHERE entry_id = 2").get(),
+    ).toEqual({ render_version: 5 });
+    expect(queue.messages.length).toBe(1);
+    const enableTask = queue.messages[0]!.body as {
+      type: string;
+      data: { entryId: number; locale: string; contentHash?: string };
+    };
+    expect(enableTask.type).toBe("entries:compile-translation");
+    expect(enableTask.data.entryId).toBe(1);
+    expect(enableTask.data.locale).toBe("zh-CN");
+    expect(typeof enableTask.data.contentHash).toBe("string");
+    expect((enableTask.data.contentHash ?? "").length).toBeGreaterThan(0);
+
+    await compileEntryTranslationTask(d1 as unknown as RinDatabase, enableTask.data);
+    const rawRow1 = sqlite
+      .prepare("SELECT rendered_html FROM entry_translations WHERE entry_id = 1")
+      .get() as { rendered_html: string };
+    expect(rawRow1.rendered_html).toContain("<script>window.__demo");
+    expect(rawRow1.rendered_html).toContain('<form action="/submit">');
+
+    // No-op when all selected entries already have allow_raw_html = 1
+    queue.messages.length = 0;
+    const noopRes = await app.fetch(
+      new Request("http://localhost/v1/admin/entries/batch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", cookie: adminCookie },
+        body: JSON.stringify({ ids: [1, 2], action: "enableRawHtml" }),
+      }),
+      env,
+    );
+    expect(noopRes.status).toBe(200);
+    expect((await noopRes.json()) as Record<string, unknown>).toEqual({
+      ok: true,
+      action: "enableRawHtml",
+      affectedCount: 0,
+      affectedIds: [],
+      cacheEpoch: 0,
+    });
+    expect(queue.messages.length).toBe(0);
+
+    // Admin disableRawHtml updates both entries, resets render_version, enqueues re-sanitization
+    const disableRes = await app.fetch(
+      new Request("http://localhost/v1/admin/entries/batch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", cookie: adminCookie },
+        body: JSON.stringify({ ids: [1, 2], action: "disableRawHtml" }),
+      }),
+      env,
+    );
+    expect(disableRes.status).toBe(200);
+    const disableJson = (await disableRes.json()) as {
+      affectedCount: number;
+      affectedIds: number[];
+      cacheEpoch: number;
+    };
+    expect(disableJson.affectedIds).toEqual([1, 2]);
+    expect(disableJson.affectedCount).toBe(2);
+    expect(disableJson.cacheEpoch).toBeGreaterThan(0);
+    expect(disableRes.headers.get("X-Rin-Task-Defer-Mirror")).toBe("1");
+    expect(queue.messages.length).toBe(2);
+
+    // Unsanitized HTML is cleared immediately before queue worker runs
+    const clearedRows = sqlite
+      .prepare("SELECT entry_id, rendered_html FROM entry_translations ORDER BY entry_id ASC")
+      .all() as Array<{ entry_id: number; rendered_html: string }>;
+    for (const row of clearedRows) {
+      expect(row.rendered_html).toBe("");
+    }
+
+    for (const msg of queue.messages) {
+      const payload = msg.body as { data: Record<string, unknown> };
+      await compileEntryTranslationTask(d1 as unknown as RinDatabase, payload.data);
+    }
+    const sanitizedRows = sqlite
+      .prepare("SELECT entry_id, rendered_html FROM entry_translations ORDER BY entry_id ASC")
+      .all() as Array<{ entry_id: number; rendered_html: string }>;
+    for (const row of sanitizedRows) {
+      expect(row.rendered_html).not.toContain("<script");
+      expect(row.rendered_html).not.toContain("<form");
+      expect(row.rendered_html).toContain("Calculator");
+    }
+
+    // Retry trap guard: if enqueue fails after DB commit, retrying re-enqueues render_version=0 entries
+    queue.messages.length = 0;
+    const failingQueueEnv = {
+      DB: d1,
+      JWT_SECRET: "test-secret",
+      TASK_QUEUE: {
+        async send() {
+          throw new Error("queue down");
+        },
+        async sendBatch() {
+          throw new Error("queue down");
+        },
+      } as unknown as Queue<unknown>,
+    };
+    const failRes = await app.fetch(
+      new Request("http://localhost/v1/admin/entries/batch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", cookie: adminCookie },
+        body: JSON.stringify({ ids: [1], action: "enableRawHtml" }),
+      }),
+      failingQueueEnv,
+    );
+    expect(failRes.status).toBe(500);
+    expect(sqlite.prepare("SELECT allow_raw_html FROM entries WHERE id = 1").get()).toEqual({
+      allow_raw_html: 1,
+    });
+    expect(
+      sqlite.prepare("SELECT render_version FROM entry_translations WHERE entry_id = 1").get(),
+    ).toEqual({ render_version: 0 });
+
+    const retryRes = await app.fetch(
+      new Request("http://localhost/v1/admin/entries/batch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", cookie: adminCookie },
+        body: JSON.stringify({ ids: [1], action: "enableRawHtml" }),
+      }),
+      env,
+    );
+    expect(retryRes.status).toBe(200);
+    const retryJson = (await retryRes.json()) as { affectedCount: number; affectedIds: number[] };
+    expect(retryJson.affectedCount).toBe(1);
+    expect(retryJson.affectedIds).toEqual([1]);
+    expect(queue.messages.length).toBe(1);
+  });
+
+  test("POST /v1/admin/entries/batch returns 400 for raw HTML actions on unmigrated schema", async () => {
+    const { sqlite, app, env, adminCookie } = await setupDb(false);
+    const now = "2026-12-01T00:00:00.000Z";
+    sqlite
+      .prepare(
+        "INSERT INTO entries (id, slug, type, status, author_id, pinned, listed, created_at, updated_at) VALUES (1, 'legacy', 'post', 'draft', 1, 0, 1, ?, ?)",
+      )
+      .run(now, now);
+
+    const res = await app.fetch(
+      new Request("http://localhost/v1/admin/entries/batch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", cookie: adminCookie },
+        body: JSON.stringify({ ids: [1], action: "enableRawHtml" }),
+      }),
+      env,
+    );
+    expect(res.status).toBe(400);
+  });
 });

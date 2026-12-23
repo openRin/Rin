@@ -33,7 +33,7 @@ flowchart LR
   - 组件无缝融入正文，不叠加工具栏；填写 `title` 时会在下方渲染简洁 `<figcaption>` 图注，运行后通过 `ResizeObserver` 自动撑高（`48`–`2400px`）。
   - 宿主自动透传明暗主题与设计变量（`--rin-bg`、`--rin-surface`、`--rin-surface-muted`、`--rin-border`、`--rin-text`、`--rin-text-muted`、`--rin-accent`、`--rin-font-sans`、`--rin-font-mono`），并暴露 `window.rin`（`theme`、`onThemeChange(cb)`、`resize()`）。
   - 安全边界：运行在无 `allow-same-origin` 的 `sandbox="allow-scripts"` 不透明源 iframe 中（沙盒内可按需加载外部资源）；仅在文章与动态等可信作者内容中生效，评论等用户输入会自动降级为普通代码块，RSS/无 JS 环境下展示简洁占位说明。
-- **原始 HTML 模式（仅管理员）**：对于无法放进 ` ```html live ` 组件的独立完整 HTML/CSS/JS 页面，管理员可在文章设置中按篇显式开启。其余文章、导入内容与评论仍默认执行严格消毒；编辑器预览运行在无 `allow-same-origin` 的隔离沙箱 iframe 中，RSS/Atom/JSON Feed 仍自动消毒，非管理员无法启用、编辑或回滚此类条目。
+- **原始 HTML 模式（仅管理员）**：对于无法放进 ` ```html live ` 组件的独立完整 HTML/CSS/JS 页面，管理员可在文章设置中按篇显式开启，或在文章列表多选栏的「更多」菜单中批量开启/关闭（开启需二次确认并在后台重新编译译文）。其余文章、导入内容与评论仍默认执行严格消毒；编辑器预览运行在无 `allow-same-origin` 的隔离沙箱 iframe 中，RSS/Atom/JSON Feed 仍自动消毒，非管理员无法启用、编辑或回滚此类条目。
 - **文章页快捷操作**：管理员登录后访问公开文章页时，元信息栏会自动出现 **编辑** 与 **置顶 / 取消置顶** 按钮；匿名访客零额外开销。
 - **多语言版本**：通过编辑器顶部的语言标签栏，为同一篇文章维护多语言标题、摘要与正文。
 - **图片裁剪与封面**：在文章设置弹窗中使用内置图片选择器，支持本地上传、链接导入与实时比例裁剪，自动存入媒体库。

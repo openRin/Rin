@@ -15,12 +15,22 @@ import {
 import {
   RinButton,
   RinColumn,
+  RinDropdownMenu,
   RinRow,
   RinSegmented,
   RinSelect,
   type RinSelectOption,
 } from "@openrin/ui";
-import { Archive, FilePlus2, Languages, Send, Trash2 } from "lucide-vue-next";
+import {
+  Archive,
+  FilePlus2,
+  Languages,
+  MoreHorizontal,
+  Pin,
+  PinOff,
+  Send,
+  Trash2,
+} from "lucide-vue-next";
 import { computed, defineAsyncComponent, onMounted, ref, watch } from "vue";
 import { entriesApi } from "./api.ts";
 import BatchTranslateBanner from "./BatchTranslateBanner.vue";
@@ -107,6 +117,9 @@ const {
   translatePercent,
   canBatchPublish,
   canBatchUnpublish,
+  canBatchPin,
+  canBatchUnpin,
+  batchMoreMenuItems,
   handleBatchTranslateStarted,
   cancelTranslation,
   runBatchEntries,
@@ -282,6 +295,28 @@ onMounted(() => {
           <span>{{ t("adminEntries.batchUnpublish") }}</span>
         </RinButton>
         <RinButton
+          v-if="canBatchPin"
+          type="button"
+          variant="secondary"
+          size="sm"
+          :disabled="batch.effectiveBusy.value"
+          @click="void runBatchEntries('pin')"
+        >
+          <Pin :size="14" />
+          <span>{{ t("adminEntries.batchPin") }}</span>
+        </RinButton>
+        <RinButton
+          v-if="canBatchUnpin"
+          type="button"
+          variant="secondary"
+          size="sm"
+          :disabled="batch.effectiveBusy.value"
+          @click="void runBatchEntries('unpin')"
+        >
+          <PinOff :size="14" />
+          <span>{{ t("adminEntries.batchUnpin") }}</span>
+        </RinButton>
+        <RinButton
           type="button"
           variant="secondary"
           size="sm"
@@ -291,6 +326,24 @@ onMounted(() => {
           <Languages :size="14" />
           <span>{{ t("adminEntries.batchTranslateSelected") }}</span>
         </RinButton>
+        <RinDropdownMenu
+          v-if="batchMoreMenuItems.length > 0"
+          :items="batchMoreMenuItems"
+          align="end"
+          :aria-label="t('common.moreActions')"
+        >
+          <template #trigger>
+            <RinButton
+              type="button"
+              variant="secondary"
+              size="sm"
+              :disabled="batch.effectiveBusy.value"
+            >
+              <MoreHorizontal :size="14" />
+              <span>{{ t("adminEntries.batchMore") }}</span>
+            </RinButton>
+          </template>
+        </RinDropdownMenu>
         <RinButton
           type="button"
           variant="danger"

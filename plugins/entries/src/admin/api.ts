@@ -71,6 +71,10 @@ export function applyEntryBatchAction(
       return { ...item, pinned: true, updatedAt: nowIso };
     case "unpin":
       return { ...item, pinned: false, updatedAt: nowIso };
+    case "enableRawHtml":
+      return { ...item, allowRawHtml: true, updatedAt: nowIso };
+    case "disableRawHtml":
+      return { ...item, allowRawHtml: false, updatedAt: nowIso };
     default:
       return item;
   }
@@ -143,6 +147,7 @@ export const entriesApi = {
       input,
       ["/api/v1/admin/analytics/overview", "/api/v1/admin/media"],
     );
+    if (res.affectedCount === 0) return res;
     const affected = new Set(res.affectedIds.length > 0 ? res.affectedIds : input.ids);
     const nowIso = new Date().toISOString();
     patchCacheByPrefix<{ items: AdminEntryListItemDTO[]; total?: number }>(
