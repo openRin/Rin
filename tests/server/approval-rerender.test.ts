@@ -314,7 +314,7 @@ describe("approval -> re-render provenance end-to-end (SSR-only isolate)", () =>
 
     const depsFriends = new Set<string>();
     await fetchFriendsPageFast(wrapD1ForReadTrace(db, depsFriends));
-    expect(depsFriends.has("table:friends")).toBe(true);
+    expect(depsFriends.has("friends:list")).toBe(true);
 
     await syncPageInputDepsInR2(r2.bucket, [{ path: "/friends", tags: [...depsFriends] }]);
 
@@ -324,7 +324,29 @@ describe("approval -> re-render provenance end-to-end (SSR-only isolate)", () =>
       .prepare("UPDATE friends SET status = ?, updated_at = ? WHERE id = ? RETURNING *")
       .bind("approved", "2026-12-03T00:00:00.000Z", 1)
       .all();
-    expect([...tracker.mutatedTags]).toEqual(["table:friends"]);
+    expect([...tracker.mutatedTags].sort()).toEqual(["friend:1", "friends:list"]);
+    expect(tracker.structuralTables.size).toBe(0);
+
+    const lookup = await lookupAffectedPages(db, [...tracker.mutatedTags], 200, r2.bucket);
+    expect(lookup.paths).toEqual(["/friends"]);
+  });
+
+  test("legacy _rin_mirror_deps.json with table:friends still matches friend approval", async () => {
+    const { db } = setupFullDb();
+    applySsrPluginsOnly();
+    const r2 = createR2Mock();
+
+    await syncPageInputDepsInR2(r2.bucket, [
+      { path: "/friends", tags: ["site:siteName", "table:friends"] },
+    ]);
+
+    const tracker = createWriteProvenanceTracker();
+    const writeDb = wrapD1ForWriteTrace(db, tracker);
+    await writeDb
+      .prepare("UPDATE friends SET status = ?, updated_at = ? WHERE id = ? RETURNING *")
+      .bind("approved", "2026-12-03T00:00:00.000Z", 1)
+      .all();
+    expect([...tracker.mutatedTags].sort()).toEqual(["friend:1", "friends:list"]);
 
     const lookup = await lookupAffectedPages(db, [...tracker.mutatedTags], 200, r2.bucket);
     expect(lookup.paths).toEqual(["/friends"]);

@@ -51,6 +51,14 @@ export const mediaServerPlugin = defineServerPlugin({
           }),
         );
       }
+      if (cache.registerSettingProvenance) {
+        cacheCtx.onDispose(
+          cache.registerSettingProvenance({
+            keyPrefix: "media.",
+            privateFallback: true,
+          }),
+        );
+      }
     });
 
     ctx.inject(["db"], (dbCtx) => {

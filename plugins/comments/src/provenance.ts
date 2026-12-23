@@ -1,4 +1,5 @@
-import type { TableProvenanceRule } from "@openrin/server/input-provenance";
+import { BLOG_SETTING_KEYS } from "@openrin/blog-core/contracts";
+import type { SettingProvenanceRule, TableProvenanceRule } from "@openrin/server/input-provenance";
 
 export const COMMENTS_TABLE_PROVENANCE: TableProvenanceRule = {
   table: "comments",
@@ -17,3 +18,10 @@ export const COMMENTS_TABLE_PROVENANCE: TableProvenanceRule = {
   insertRequireColumn: "status",
   insertRequireValue: "approved",
 };
+
+export const COMMENTS_SETTING_PROVENANCE_RULES: readonly SettingProvenanceRule[] = [
+  { key: `${BLOG_SETTING_KEYS.COMMENTS_CONFIG}.requireApproval`, privateFallback: true },
+  { key: `${BLOG_SETTING_KEYS.COMMENTS_CONFIG}.notifyOnReply`, privateFallback: true },
+  { key: `${BLOG_SETTING_KEYS.COMMENTS_CONFIG}.notifyOnApproval`, privateFallback: true },
+  { key: `${BLOG_SETTING_KEYS.COMMENTS_CONFIG}.cooldownSeconds`, privateFallback: true },
+];

@@ -131,18 +131,23 @@ export async function checkAllFriendsHealth(
   );
 
   const nowIso = new Date().toISOString();
-  const healthyIds: number[] = [];
-  const unreachableIds: number[] = [];
+  const changedHealthyIds: number[] = [];
+  const changedUnreachableIds: number[] = [];
+  const unchangedIds: number[] = [];
   let statusChangedCount = 0;
   for (let i = 0; i < results.length; i += 1) {
     const item = results[i]!;
-    if (changed[i]) statusChangedCount += 1;
-    if (item.healthStatus === "healthy") healthyIds.push(item.id);
-    else unreachableIds.push(item.id);
+    if (changed[i]) {
+      statusChangedCount += 1;
+      if (item.healthStatus === "healthy") changedHealthyIds.push(item.id);
+      else changedUnreachableIds.push(item.id);
+    } else {
+      unchangedIds.push(item.id);
+    }
   }
 
   const writeStmts: D1PreparedStatement[] = [];
-  const pushBulkUpdates = (ids: number[], status: string) => {
+  const pushStatusUpdates = (ids: number[], status: string) => {
     for (const chunk of chunkArray(ids, 80)) {
       const placeholders = chunk.map(() => "?").join(", ");
       writeStmts.push(
@@ -154,8 +159,16 @@ export async function checkAllFriendsHealth(
       );
     }
   };
-  pushBulkUpdates(healthyIds, "healthy");
-  pushBulkUpdates(unreachableIds, "unreachable");
+  pushStatusUpdates(changedHealthyIds, "healthy");
+  pushStatusUpdates(changedUnreachableIds, "unreachable");
+  for (const chunk of chunkArray(unchangedIds, 80)) {
+    const placeholders = chunk.map(() => "?").join(", ");
+    writeStmts.push(
+      db
+        .prepare(`UPDATE friends SET last_checked_at = ? WHERE id IN (${placeholders})`)
+        .bind(nowIso, ...chunk),
+    );
+  }
   if (statusChangedCount > 0) {
     writeStmts.push(prepareCacheEpochBumpStatement(db, nowIso));
   }

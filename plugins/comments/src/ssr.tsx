@@ -9,12 +9,13 @@ import { resolveEffectiveTimeZone } from "@openrin/contracts/lite";
 import { defineSsrPlugin, type SsrRegistryService } from "@openrin/plugin-kernel/ssr";
 import {
   getActiveReadTraceDeps,
+  registerSettingProvenance,
   registerTableProvenance,
   traceJsonSettingRead,
 } from "@openrin/server/input-provenance";
 import type { ThemeSiteViewModel } from "@openrin/theme-sdk";
 import { registerCommentsPublicI18n } from "./i18n/public.ts";
-import { COMMENTS_TABLE_PROVENANCE } from "./provenance.ts";
+import { COMMENTS_SETTING_PROVENANCE_RULES, COMMENTS_TABLE_PROVENANCE } from "./provenance.ts";
 import { resolveCommentAvatar } from "./server/gravatar.ts";
 import { parseCommentsConfigJson } from "./server/settings.ts";
 import { StaticComments } from "./ssr/StaticComments.tsx";
@@ -27,6 +28,9 @@ export const commentsSsrPlugin = defineSsrPlugin({
   apply(ctx) {
     const ssr = ctx.require("ssr") as SsrRegistryService;
     ctx.onDispose(registerTableProvenance(COMMENTS_TABLE_PROVENANCE));
+    for (const rule of COMMENTS_SETTING_PROVENANCE_RULES) {
+      ctx.onDispose(registerSettingProvenance(rule));
+    }
     ctx.onDispose(
       ssr.extendPageBatch("entry", ({ db, params }) => {
         const subQuery = params.subQuery as string | undefined;
