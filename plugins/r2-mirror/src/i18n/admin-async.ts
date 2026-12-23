@@ -1,15 +1,11 @@
+import { createAdminLocaleLoader } from "@openrin/blog-core/i18n/admin-async";
 import type { TranslationSections } from "@openrin/i18n/async";
 import type {} from "./index.ts";
 
-export async function loadR2MirrorAdminLocale(locale: string): Promise<TranslationSections> {
-  switch (locale) {
-    case "zh-TW":
-      return (await import("./dictionaries/zh-TW.ts")).r2MirrorAdmin;
-    case "en":
-      return (await import("./dictionaries/en.ts")).r2MirrorAdmin;
-    case "ja":
-      return (await import("./dictionaries/ja.ts")).r2MirrorAdmin;
-    default:
-      return (await import("./dictionaries/zh-CN.ts")).r2MirrorAdmin;
-  }
-}
+export const loadR2MirrorAdminLocale: (locale: string) => Promise<TranslationSections> =
+  createAdminLocaleLoader({
+    "zh-TW": () => import("./dictionaries/zh-TW.ts").then((m) => m.r2MirrorAdmin),
+    en: () => import("./dictionaries/en.ts").then((m) => m.r2MirrorAdmin),
+    ja: () => import("./dictionaries/ja.ts").then((m) => m.r2MirrorAdmin),
+    "zh-CN": () => import("./dictionaries/zh-CN.ts").then((m) => m.r2MirrorAdmin),
+  });

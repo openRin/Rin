@@ -1,17 +1,11 @@
+import { createAdminLocaleLoader } from "@openrin/blog-core/i18n/admin-async";
 import type { TranslationSections } from "@openrin/i18n/async";
 import type {} from "./index.ts";
 
-export async function loadAnalyticsInsightsAdminLocale(
-  locale: string,
-): Promise<TranslationSections> {
-  switch (locale) {
-    case "zh-TW":
-      return (await import("./dictionaries/zh-TW.ts")).analyticsInsightsAdmin;
-    case "en":
-      return (await import("./dictionaries/en.ts")).analyticsInsightsAdmin;
-    case "ja":
-      return (await import("./dictionaries/ja.ts")).analyticsInsightsAdmin;
-    default:
-      return (await import("./dictionaries/zh-CN.ts")).analyticsInsightsAdmin;
-  }
-}
+export const loadAnalyticsInsightsAdminLocale: (locale: string) => Promise<TranslationSections> =
+  createAdminLocaleLoader({
+    "zh-TW": () => import("./dictionaries/zh-TW.ts").then((m) => m.analyticsInsightsAdmin),
+    en: () => import("./dictionaries/en.ts").then((m) => m.analyticsInsightsAdmin),
+    ja: () => import("./dictionaries/ja.ts").then((m) => m.analyticsInsightsAdmin),
+    "zh-CN": () => import("./dictionaries/zh-CN.ts").then((m) => m.analyticsInsightsAdmin),
+  });

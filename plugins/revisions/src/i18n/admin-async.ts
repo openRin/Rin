@@ -1,15 +1,11 @@
+import { createAdminLocaleLoader } from "@openrin/blog-core/i18n/admin-async";
 import type { TranslationSections } from "@openrin/i18n/async";
 import type {} from "./index.ts";
 
-export async function loadRevisionsAdminLocale(locale: string): Promise<TranslationSections> {
-  switch (locale) {
-    case "zh-TW":
-      return (await import("./dictionaries/zh-TW.ts")).revisionsAdmin;
-    case "en":
-      return (await import("./dictionaries/en.ts")).revisionsAdmin;
-    case "ja":
-      return (await import("./dictionaries/ja.ts")).revisionsAdmin;
-    default:
-      return (await import("./dictionaries/zh-CN.ts")).revisionsAdmin;
-  }
-}
+export const loadRevisionsAdminLocale: (locale: string) => Promise<TranslationSections> =
+  createAdminLocaleLoader({
+    "zh-TW": () => import("./dictionaries/zh-TW.ts").then((m) => m.revisionsAdmin),
+    en: () => import("./dictionaries/en.ts").then((m) => m.revisionsAdmin),
+    ja: () => import("./dictionaries/ja.ts").then((m) => m.revisionsAdmin),
+    "zh-CN": () => import("./dictionaries/zh-CN.ts").then((m) => m.revisionsAdmin),
+  });

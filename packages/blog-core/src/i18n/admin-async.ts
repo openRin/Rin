@@ -4,6 +4,11 @@ import type {} from "./index.ts";
 
 const pendingByLocale = new Map<SupportedLocale, Promise<TranslationSections>>();
 
+export type AdminLocaleLoaders = Record<
+  "zh-CN" | "zh-TW" | "en" | "ja",
+  () => Promise<TranslationSections>
+>;
+
 function normalizeAdminLocale(raw: string): SupportedLocale {
   if (raw === "en" || raw === "ja" || raw === "zh-CN" || raw === "zh-TW") {
     return raw;
@@ -11,18 +16,22 @@ function normalizeAdminLocale(raw: string): SupportedLocale {
   return "zh-CN";
 }
 
-async function importBlogAdminLocale(locale: SupportedLocale): Promise<TranslationSections> {
-  switch (locale) {
-    case "zh-TW":
-      return (await import("./dictionaries/zh-TW.ts")).blogTranslations;
-    case "en":
-      return (await import("./dictionaries/en.ts")).blogTranslations;
-    case "ja":
-      return (await import("./dictionaries/ja.ts")).blogTranslations;
-    default:
-      return (await import("./dictionaries/zh-CN.ts")).blogTranslations;
-  }
+/**
+ * Create a lazy admin locale loader that dispatches to static dynamic-import
+ * thunks and defaults unknown locales to `"zh-CN"`.
+ */
+export function createAdminLocaleLoader(
+  loaders: AdminLocaleLoaders,
+): (locale: string) => Promise<TranslationSections> {
+  return (locale: string) => loaders[normalizeAdminLocale(locale)]();
 }
+
+const importBlogAdminLocale = createAdminLocaleLoader({
+  "zh-TW": () => import("./dictionaries/zh-TW.ts").then((m) => m.blogTranslations),
+  en: () => import("./dictionaries/en.ts").then((m) => m.blogTranslations),
+  ja: () => import("./dictionaries/ja.ts").then((m) => m.blogTranslations),
+  "zh-CN": () => import("./dictionaries/zh-CN.ts").then((m) => m.blogTranslations),
+});
 
 /**
  * Dynamically load and register Rin's shared blog admin dictionaries
