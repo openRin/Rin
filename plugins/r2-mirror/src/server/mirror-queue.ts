@@ -117,7 +117,7 @@ function planDispatch(group: PendingSync[], full: boolean) {
     ? { data: { trackProgress: false }, job: undefined }
     : first;
   let { d1Bookmark, trackProgress, startedAt } = defaults.data;
-  let origin = first.origin;
+  const origin = first.origin;
   let primary = defaults.job;
   const jobs: BackgroundTaskJobEnvelope[] = [];
   const paths = new Set<string>();
@@ -128,7 +128,6 @@ function planDispatch(group: PendingSync[], full: boolean) {
     if (full) {
       if (job?.id) jobs.push(job);
       if (!sync.full) continue;
-      origin = sync.origin;
     } else {
       for (const path of sync.paths) paths.add(path);
     }
@@ -167,11 +166,20 @@ async function dispatchGroup(env: RinEnv, group: PendingSync[], full: boolean): 
     await finishTrackedJobs(env.DB, absorbed, "completed");
   } catch (error) {
     action = failureAction(error, hint.scope);
-    if (action === "retry" && group.some(({ message }) => message.attempts >= 3)) {
-      const reason = error instanceof Error ? error.message : String(error);
-      await finishTrackedJobs(env.DB, jobs, "failed", reason).catch((dbError) => {
-        console.error("[queue] Failed to mark mirror job failed:", dbError);
-      });
+    if (action === "retry") {
+      const stillRetrying = new Set<string>();
+      for (const { job, message } of group) {
+        if (job?.id && Number((message as { attempts?: number }).attempts ?? 1) < 3) {
+          stillRetrying.add(job.id);
+        }
+      }
+      const exhausted = jobs.filter((job) => !stillRetrying.has(job.id));
+      if (exhausted.length > 0) {
+        const reason = error instanceof Error ? error.message : String(error);
+        await finishTrackedJobs(env.DB, exhausted, "failed", reason).catch((dbError) => {
+          console.error("[queue] Failed to mark mirror job failed:", dbError);
+        });
+      }
     }
   }
   for (const { message } of group) {
@@ -200,9 +208,11 @@ export async function processMirrorSyncMessages(
     }
   }
 
-  const full = pending.some((sync) => sync.full);
-  const groups = full ? [pending] : Map.groupBy(pending, (sync) => sync.origin).values();
-  for (const group of groups) {
-    await dispatchGroup(env, group, full);
+  for (const group of Map.groupBy(pending, (sync) => sync.origin).values()) {
+    await dispatchGroup(
+      env,
+      group,
+      group.some((sync) => sync.full),
+    );
   }
 }

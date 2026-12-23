@@ -425,7 +425,7 @@ describe("mirror-queue invariants (Spec)", () => {
     expect(h.finishSpy).not.toHaveBeenCalled();
   });
 
-  test("Full promotion via scope/tier/structuralTables does one full dispatch for all unsettled", async () => {
+  test("Full promotion via scope/tier/structuralTables does one full dispatch per origin", async () => {
     const h = setup();
     const triggers: Array<Record<string, unknown>> = [
       { scope: "full" },
@@ -435,24 +435,24 @@ describe("mirror-queue invariants (Spec)", () => {
     for (const trigger of triggers) {
       h.dispatchSpy.mockClear();
       h.finishSpy.mockClear();
-      const mDepsA = makeMessage({ body: mirrorBody({ origin: ORIGIN_A, paths: ["/a"] }) });
+      const mDeps1 = makeMessage({ body: mirrorBody({ origin: ORIGIN_B, paths: ["/a"] }) });
       const mFullTrigger = makeMessage({
         body: mirrorBody({ origin: ORIGIN_B, paths: ["/ignored"], ...trigger }),
       });
-      const mDepsC = makeMessage({ body: mirrorBody({ origin: ORIGIN_C, paths: ["/c"] }) });
-      await processMirrorSyncMessages([mDepsA.msg, mFullTrigger.msg, mDepsC.msg], h.env);
+      const mDeps2 = makeMessage({ body: mirrorBody({ origin: ORIGIN_B, paths: ["/c"] }) });
+      await processMirrorSyncMessages([mDeps1.msg, mFullTrigger.msg, mDeps2.msg], h.env);
 
       expect(h.dispatchSpy).toHaveBeenCalledTimes(1);
       expect(h.dispatchSpy.mock.calls[0]?.[1]).toBe(ORIGIN_B);
       expect(h.dispatchSpy.mock.calls[0]?.[2]).toEqual({ scope: "full", tier: "full" });
-      for (const m of [mDepsA, mFullTrigger, mDepsC]) {
+      for (const m of [mDeps1, mFullTrigger, mDeps2]) {
         expect(m.ack).toHaveBeenCalledTimes(1);
         expect(m.retry).not.toHaveBeenCalled();
       }
     }
   });
 
-  test("Full dispatch absorbs all other live jobs as completed except primary and acks all", async () => {
+  test("Full dispatch absorbs same-origin live jobs as completed except primary and acks all", async () => {
     const h = setup();
     h.liveJobsById([
       makeJob({ id: "j-full", generation: 4, status: "scheduled" }),
@@ -466,7 +466,7 @@ describe("mirror-queue invariants (Spec)", () => {
       body: mirrorBody({ origin: ORIGIN_A, paths: ["/d1"] }, { id: "j-d1", generation: 1 }),
     });
     const mD2 = makeMessage({
-      body: mirrorBody({ origin: ORIGIN_B, paths: ["/d2"] }, { id: "j-d2", generation: 3 }),
+      body: mirrorBody({ origin: ORIGIN_A, paths: ["/d2"] }, { id: "j-d2", generation: 3 }),
     });
     await processMirrorSyncMessages([mFull.msg, mD1.msg, mD2.msg], h.env);
 
@@ -491,6 +491,102 @@ describe("mirror-queue invariants (Spec)", () => {
       expect(m.ack).toHaveBeenCalledTimes(1);
       expect(m.retry).not.toHaveBeenCalled();
     }
+  });
+
+  test("ORIGIN_A full + ORIGIN_B deps dispatch independently without cross-origin absorption", async () => {
+    const h = setup();
+    h.liveJobsById([
+      makeJob({ id: "j-full-a", generation: 2, status: "queued" }),
+      makeJob({ id: "j-dep-b", generation: 4, status: "queued" }),
+    ]);
+    const mFullA = makeMessage({
+      body: mirrorBody({ origin: ORIGIN_A, scope: "full" }, { id: "j-full-a", generation: 2 }),
+    });
+    const mDepB = makeMessage({
+      body: mirrorBody({ origin: ORIGIN_B, paths: ["/b-only"] }, { id: "j-dep-b", generation: 4 }),
+    });
+    await processMirrorSyncMessages([mFullA.msg, mDepB.msg], h.env);
+
+    expect(h.dispatchSpy).toHaveBeenCalledTimes(2);
+    expect(h.dispatchSpy.mock.calls[0]).toEqual([
+      h.env,
+      ORIGIN_A,
+      { scope: "full", tier: "full" },
+      {
+        d1Bookmark: undefined,
+        trackProgress: false,
+        startedAt: undefined,
+        taskJobId: "j-full-a",
+        taskGeneration: 2,
+      },
+    ]);
+    expect(h.dispatchSpy.mock.calls[1]).toEqual([
+      h.env,
+      ORIGIN_B,
+      { scope: "deps", paths: ["/b-only"] },
+      {
+        d1Bookmark: undefined,
+        trackProgress: undefined,
+        startedAt: undefined,
+        taskJobId: "j-dep-b",
+        taskGeneration: 4,
+      },
+    ]);
+    expect(h.finishSpy).not.toHaveBeenCalled();
+    expect(mFullA.ack).toHaveBeenCalledTimes(1);
+    expect(mDepB.ack).toHaveBeenCalledTimes(1);
+    expect(mFullA.retry).not.toHaveBeenCalled();
+    expect(mDepB.retry).not.toHaveBeenCalled();
+  });
+
+  test("ORIGIN_A full + ORIGIN_B full run as two independent full dispatches", async () => {
+    const h = setup();
+    h.liveJobsById([
+      makeJob({ id: "j-full-a", generation: 1, status: "queued" }),
+      makeJob({ id: "j-full-b", generation: 3, status: "queued" }),
+    ]);
+    const mFullA = makeMessage({
+      body: mirrorBody(
+        { origin: ORIGIN_A, scope: "full", d1Bookmark: "bm-a", trackProgress: true },
+        { id: "j-full-a", generation: 1 },
+      ),
+    });
+    const mFullB = makeMessage({
+      body: mirrorBody(
+        { origin: ORIGIN_B, scope: "full", d1Bookmark: "bm-b", trackProgress: false },
+        { id: "j-full-b", generation: 3 },
+      ),
+    });
+    await processMirrorSyncMessages([mFullA.msg, mFullB.msg], h.env);
+
+    expect(h.dispatchSpy).toHaveBeenCalledTimes(2);
+    expect(h.dispatchSpy.mock.calls[0]).toEqual([
+      h.env,
+      ORIGIN_A,
+      { scope: "full", tier: "full" },
+      {
+        d1Bookmark: "bm-a",
+        trackProgress: true,
+        startedAt: undefined,
+        taskJobId: "j-full-a",
+        taskGeneration: 1,
+      },
+    ]);
+    expect(h.dispatchSpy.mock.calls[1]).toEqual([
+      h.env,
+      ORIGIN_B,
+      { scope: "full", tier: "full" },
+      {
+        d1Bookmark: "bm-b",
+        trackProgress: false,
+        startedAt: undefined,
+        taskJobId: "j-full-b",
+        taskGeneration: 3,
+      },
+    ]);
+    expect(h.finishSpy).not.toHaveBeenCalled();
+    expect(mFullA.ack).toHaveBeenCalledTimes(1);
+    expect(mFullB.ack).toHaveBeenCalledTimes(1);
   });
 
   test("Deps coalescing merges paths/order/bookmarks, dedupes same jobId, absorbs distinct on success", async () => {
@@ -655,7 +751,7 @@ describe("mirror-queue invariants (Spec)", () => {
     }
   });
 
-  test("Full failure on non-final attempt (< 3) retries all unsettled without marking failed", async () => {
+  test("Full failure on non-final attempt (< 3) retries same-origin group without marking failed", async () => {
     const h = setup();
     h.liveJobsById([
       makeJob({ id: "jf", generation: 1 }),
@@ -671,7 +767,7 @@ describe("mirror-queue invariants (Spec)", () => {
       body: mirrorBody({ origin: ORIGIN_A, paths: ["/d1"] }, { id: "jd1", generation: 2 }),
     });
     const mD2 = makeMessage({
-      body: mirrorBody({ origin: ORIGIN_B, paths: ["/d2"] }, { id: "jd2", generation: 3 }),
+      body: mirrorBody({ origin: ORIGIN_A, paths: ["/d2"] }, { id: "jd2", generation: 3 }),
     });
     await processMirrorSyncMessages([mFull.msg, mD1.msg, mD2.msg], h.env);
 
@@ -683,7 +779,7 @@ describe("mirror-queue invariants (Spec)", () => {
     }
   });
 
-  test("Full failure on final attempt (>= 3) marks all live jobs failed and retries all unsettled", async () => {
+  test("Full failure with mixed attempts marks only exhausted jobs failed and retries group", async () => {
     const h = setup();
     h.liveJobsById([
       makeJob({ id: "jf", generation: 3 }),
@@ -700,19 +796,66 @@ describe("mirror-queue invariants (Spec)", () => {
       attempts: 3,
     });
     const mD2 = makeMessage({
-      body: mirrorBody({ origin: ORIGIN_B, paths: ["/d2"] }, { id: "jd2", generation: 2 }),
+      body: mirrorBody({ origin: ORIGIN_A, paths: ["/d2"] }, { id: "jd2", generation: 2 }),
     });
     await processMirrorSyncMessages([mFull.msg, mD1.msg, mD2.msg], h.env);
 
     expect(h.finishSpy.mock.calls.map((c) => c.slice(0, 5))).toEqual([
-      [h.db, "jf", 3, "failed", { error: "full failed hard" }],
       [h.db, "jd1", 1, "failed", { error: "full failed hard" }],
-      [h.db, "jd2", 2, "failed", { error: "full failed hard" }],
     ]);
     for (const m of [mFull, mD1, mD2]) {
       expect(m.retry).toHaveBeenCalledTimes(1);
       expect(m.ack).not.toHaveBeenCalled();
     }
+  });
+
+  test("Mixed attempts in same origin only mark final-attempt job failed", async () => {
+    const h = setup();
+    h.liveJobsById([
+      makeJob({ id: "j-final", generation: 2 }),
+      makeJob({ id: "j-fresh", generation: 1 }),
+    ]);
+    h.dispatchSpy.mockRejectedValueOnce(new Error("origin overload"));
+    const mFinal = makeMessage({
+      body: mirrorBody({ origin: ORIGIN_A, paths: ["/final"] }, { id: "j-final", generation: 2 }),
+      attempts: 3,
+    });
+    const mFresh = makeMessage({
+      body: mirrorBody({ origin: ORIGIN_A, paths: ["/fresh"] }, { id: "j-fresh", generation: 1 }),
+      attempts: 1,
+    });
+    await processMirrorSyncMessages([mFinal.msg, mFresh.msg], h.env);
+
+    expect(h.dispatchSpy).toHaveBeenCalledTimes(1);
+    expect(h.finishSpy.mock.calls.map((c) => c.slice(0, 5))).toEqual([
+      [h.db, "j-final", 2, "failed", { error: "origin overload" }],
+    ]);
+    expect(mFinal.retry).toHaveBeenCalledTimes(1);
+    expect(mFresh.retry).toHaveBeenCalledTimes(1);
+    expect(mFinal.ack).not.toHaveBeenCalled();
+    expect(mFresh.ack).not.toHaveBeenCalled();
+  });
+
+  test("Same job appearing on both attempts=3 and attempts=1 messages is NOT marked failed", async () => {
+    const h = setup();
+    h.liveJobsById([makeJob({ id: "j-shared", generation: 5 })]);
+    h.dispatchSpy.mockRejectedValueOnce(new Error("transient outage"));
+    const mFinal = makeMessage({
+      body: mirrorBody({ origin: ORIGIN_A, paths: ["/1"] }, { id: "j-shared", generation: 5 }),
+      attempts: 3,
+    });
+    const mFresh = makeMessage({
+      body: mirrorBody({ origin: ORIGIN_A, paths: ["/2"] }, { id: "j-shared", generation: 5 }),
+      attempts: 1,
+    });
+    await processMirrorSyncMessages([mFinal.msg, mFresh.msg], h.env);
+
+    expect(h.dispatchSpy).toHaveBeenCalledTimes(1);
+    expect(h.finishSpy).not.toHaveBeenCalled();
+    expect(mFinal.retry).toHaveBeenCalledTimes(1);
+    expect(mFresh.retry).toHaveBeenCalledTimes(1);
+    expect(mFinal.ack).not.toHaveBeenCalled();
+    expect(mFresh.ack).not.toHaveBeenCalled();
   });
 
   test("D1 quota error during full or deps dispatch acks affected messages without marking failed", async () => {
@@ -804,7 +947,7 @@ describe("mirror-queue invariants (Spec)", () => {
       body: mirrorBody({ origin: ORIGIN_A, paths: ["/a"] }, { id: "j-dup", generation: 2 }),
     });
     const mD2 = makeMessage({
-      body: mirrorBody({ origin: ORIGIN_B, paths: ["/b"] }, { id: "j-dup", generation: 2 }),
+      body: mirrorBody({ origin: ORIGIN_A, paths: ["/b"] }, { id: "j-dup", generation: 2 }),
     });
     await processMirrorSyncMessages([mFull.msg, mD1.msg, mD2.msg], h.env);
 
@@ -819,7 +962,7 @@ describe("mirror-queue invariants (Spec)", () => {
       attempts: 3,
     });
     const f2 = makeMessage({
-      body: mirrorBody({ origin: ORIGIN_B, paths: ["/c"] }, { id: "j-dup", generation: 2 }),
+      body: mirrorBody({ origin: ORIGIN_A, paths: ["/c"] }, { id: "j-dup", generation: 2 }),
       attempts: 3,
     });
     await processMirrorSyncMessages([f1.msg, f2.msg], h.env);
@@ -901,8 +1044,13 @@ describe("mirror-queue invariants (Spec)", () => {
     expect(h.getJobSpy).not.toHaveBeenCalled();
     expect(h.markRunningSpy).not.toHaveBeenCalled();
     expect(h.finishSpy).not.toHaveBeenCalled();
-    expect(h.dispatchSpy).toHaveBeenCalledTimes(1);
+    expect(h.dispatchSpy).toHaveBeenCalledTimes(2);
+    expect(h.dispatchSpy.mock.calls[0]?.[1]).toBe(ORIGIN_A);
+    expect(h.dispatchSpy.mock.calls[0]?.[2]).toEqual({ scope: "full", tier: "full" });
     expect(h.dispatchSpy.mock.calls[0]?.[3]).toMatchObject({ taskJobId: "j-full" });
+    expect(h.dispatchSpy.mock.calls[1]?.[1]).toBe(ORIGIN_B);
+    expect(h.dispatchSpy.mock.calls[1]?.[2]).toEqual({ scope: "deps", paths: ["/a", "/b"] });
+    expect(h.dispatchSpy.mock.calls[1]?.[3]).toMatchObject({ taskJobId: "j-dep2" });
     for (const m of [mFull, mD1, mD2]) {
       expect(m.ack).toHaveBeenCalledTimes(1);
       expect(m.retry).not.toHaveBeenCalled();
@@ -911,7 +1059,7 @@ describe("mirror-queue invariants (Spec)", () => {
 });
 
 describe("mirror-queue characterization [provisional]", () => {
-  test("[provisional] full dispatch uses LAST full message's origin/bookmark/startedAt/job and ORs trackProgress", async () => {
+  test("[provisional] same-origin full dispatch uses LAST full message's bookmark/startedAt/job and ORs trackProgress", async () => {
     const h = setup();
     h.liveJobsById([
       makeJob({ id: "j-full-1", generation: 1 }),
@@ -932,7 +1080,7 @@ describe("mirror-queue characterization [provisional]", () => {
     const m2 = makeMessage({
       body: mirrorBody(
         {
-          origin: `  ${ORIGIN_B}  `,
+          origin: `  ${ORIGIN_A}  `,
           scope: "full",
           d1Bookmark: "bm-last",
           startedAt: "2026-03-01T00:00:02.000Z",
@@ -946,7 +1094,7 @@ describe("mirror-queue characterization [provisional]", () => {
     expect(h.dispatchSpy).toHaveBeenCalledTimes(1);
     expect(h.dispatchSpy).toHaveBeenCalledWith(
       h.env,
-      ORIGIN_B,
+      ORIGIN_A,
       { scope: "full", tier: "full" },
       {
         d1Bookmark: "bm-last",
@@ -963,7 +1111,7 @@ describe("mirror-queue characterization [provisional]", () => {
     expect(m2.ack).toHaveBeenCalledTimes(1);
   });
 
-  test("[provisional] full dispatch without jobId absorbs ALL live deps jobs and passes taskJobId=undefined", async () => {
+  test("[provisional] full dispatch without jobId absorbs same-origin live deps jobs and passes taskJobId=undefined", async () => {
     const h = setup();
     h.liveJobsById([
       makeJob({ id: "j-d1", generation: 1 }),
@@ -974,7 +1122,7 @@ describe("mirror-queue characterization [provisional]", () => {
       body: mirrorBody({ origin: ORIGIN_A, paths: ["/a"] }, { id: "j-d1", generation: 1 }),
     });
     const mD2 = makeMessage({
-      body: mirrorBody({ origin: ORIGIN_B, paths: ["/b"] }, { id: "j-d2", generation: 2 }),
+      body: mirrorBody({ origin: ORIGIN_A, paths: ["/b"] }, { id: "j-d2", generation: 2 }),
     });
     await processMirrorSyncMessages([mFull.msg, mD1.msg, mD2.msg], h.env);
 
