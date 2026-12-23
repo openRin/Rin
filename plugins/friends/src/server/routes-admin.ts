@@ -1,22 +1,8 @@
-import {
-  AdminFriendSchema,
-  type BatchFriendsResponse,
-  BatchFriendsSchema,
-  FRIEND_STATUSES,
-  type FriendStatus,
-  type LocalizeFriendAvatarsResponse,
-  LocalizeFriendAvatarsSchema,
-  ReorderFriendSchema,
-  UpdateFriendSchema,
-} from "@openrin/blog-core/contracts";
-import type { InferOutput } from "@openrin/contracts";
-import { Router } from "@openrin/contracts/router";
-import {
-  isMissingTableError,
-  parseCacheEpochFromBatchResult,
-  prepareCacheEpochBumpStatement,
-} from "@openrin/core";
-import { chunkArray, prepDelete, prepInsert, prepUpdate, type TableRow } from "@openrin/db";
+import * as contracts from "@openrin/blog-core/contracts";
+import type { InferOutput, Schema } from "@openrin/contracts";
+import { Router, type RouterContext } from "@openrin/contracts/router";
+import * as core from "@openrin/core";
+import * as d1 from "@openrin/db";
 import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
 import { requirePermission } from "@openrin/server/auth";
@@ -25,364 +11,228 @@ import { AppError, validateJson } from "@openrin/server/errors";
 import { enqueueTaskBatch } from "@openrin/server/task-queue";
 import { parseIdParam, parseOptionalPagination } from "@openrin/server/utils";
 import { RecompressFriendAvatarsSchema } from "../lib/avatar-compress-contracts.ts";
-import {
-  deleteFriendMediaRefsBatch,
-  isLocalAvatarCandidate,
-  syncFriendAvatarRef,
-} from "./friends-avatar-ops.ts";
-import {
-  LOCALIZE_AVATARS_QUEUE_CHUNK,
-  LOCALIZE_AVATARS_QUEUE_TASK,
-  LOCALIZE_AVATARS_QUEUE_THRESHOLD,
-  localizeFriendAvatars,
-} from "./friends-avatars.ts";
+import * as media from "./friends-avatar-ops.ts";
+import * as avatars from "./friends-avatars.ts";
 import { checkAllFriendsHealth } from "./friends-health.ts";
 import { recompressFriendAvatarsByIds } from "./friends-recompress.ts";
-import {
-  FRIENDS_LEGACY_ORDER_BY,
-  FRIENDS_ORDER_BY,
-  isMissingRankKeyError,
-  reorderFriend,
-  resolveNextAppendRankKey,
-} from "./friends-reorder.ts";
+import * as order from "./friends-reorder.ts";
 import { toFriendDto, validateAvatarUrl, validateHttpUrl } from "./routes-public.ts";
 
-function normalizeOptionalRssUrl(raw: string | null | undefined): string | null | undefined {
-  if (raw === undefined) return undefined;
-  const trimmed = raw?.trim();
-  return trimmed ? validateHttpUrl(trimmed) : null;
+type Friend = d1.TableRow<"friends">;
+type Context = RouterContext<ServerEnv>;
+
+function friendFields(input: contracts.UpdateFriendInput, mode: "create" | "patch") {
+  const { siteUrl, avatarUrl } = input;
+  const site = () => (siteUrl === undefined ? undefined : validateHttpUrl(siteUrl));
+  const avatar = () => (avatarUrl === undefined ? undefined : validateAvatarUrl(avatarUrl));
+  // Preserve the first validation error when both URLs are invalid.
+  const urls =
+    mode === "create"
+      ? { site_url: site(), avatar_url: avatar() }
+      : { avatar_url: avatar(), site_url: site() };
+  const rss = input.rssUrl?.trim();
+  return {
+    name: input.name,
+    description: input.description,
+    ...urls,
+    rss_url: input.rssUrl === undefined ? undefined : rss ? validateHttpUrl(rss) : null,
+    status: input.status,
+    sort_order: input.sortOrder,
+    updated_at: new Date().toISOString(),
+  };
+}
+
+async function hasAvatarAsset(db: D1Database, url: string) {
+  if (media.isLocalAvatarCandidate(url)) return true;
+  try {
+    const query = d1.sql`SELECT 1 AS hit FROM media_assets WHERE url = ${url} LIMIT 1`;
+    const row = await d1.queryOne<{ hit: number }>(db, query);
+    return Boolean(row?.hit);
+  } catch (err) {
+    if (!core.isMissingTableError(err)) throw err;
+    return false;
+  }
+}
+
+async function bumpEpoch(db: D1Database, now: string, changed: boolean) {
+  if (!changed) return 0;
+  const result = await core.prepareCacheEpochBumpStatement(db, now).run();
+  return core.parseCacheEpochFromBatchResult(result);
+}
+
+async function saveFriend(db: D1Database, stmt: D1PreparedStatement, now: string, bump: boolean) {
+  const statements = [stmt];
+  if (bump) statements.push(core.prepareCacheEpochBumpStatement(db, now));
+  const [result, epoch] = await db.batch(statements);
+  const row = result?.results?.[0] as Friend | undefined;
+  const cacheEpoch = bump ? core.parseCacheEpochFromBatchResult(epoch) : 0;
+  return { row, cacheEpoch };
+}
+
+function avatarContext(c: Context) {
+  return { selfOrigin: new URL(c.req.url).origin, uploaderId: c.get("user")?.id ?? null };
 }
 
 export function createAdminFriendsRoutes(emit?: PluginRuntimeContext["emit"]) {
   const app = new Router<ServerEnv>();
   app.use("*", requirePermission("friends:manage"));
-  const syncAvatarRefs = (
-    c: { get: (k: "rawDb") => D1Database },
-    id: number,
-    name: string,
-    avatarUrl?: string,
-  ) => syncFriendAvatarRef(c.get("rawDb"), emit, id, name, avatarUrl);
+  const syncAvatar = (c: Context, row: Friend) =>
+    media.syncFriendAvatarRef(c.get("rawDb"), emit, row.id, row.name, row.avatar_url);
 
   app.get("/", async (c) => {
     const db = c.get("db");
-    const statusParam = c.req.query("status");
-    const validStatus = FRIEND_STATUSES.includes(statusParam as FriendStatus)
-      ? (statusParam as FriendStatus)
-      : null;
-    const whereClause = validStatus ? " WHERE status = ?" : "";
-    const bindArgs: unknown[] = validStatus ? [validStatus] : [];
-    const pagination = parseOptionalPagination(c, { defaultLimit: 20, maxLimit: 100 });
-
-    const runList = (orderBy: string) => {
-      const countStmt = db
-        .prepare(`SELECT COUNT(*) AS total FROM friends${whereClause}`)
-        .bind(...bindArgs);
-      const listStmt = db
-        .prepare(
-          `SELECT * FROM friends${whereClause} ORDER BY ${orderBy}${pagination ? " LIMIT ? OFFSET ?" : ""}`,
-        )
-        .bind(...(pagination ? [...bindArgs, pagination.limit, pagination.offset] : bindArgs));
-      return db.batch([countStmt, listStmt]);
-    };
-
-    let countRes: D1Result<unknown> | undefined;
-    let listRes: D1Result<unknown> | undefined;
-    try {
-      [countRes, listRes] = await runList(FRIENDS_ORDER_BY);
-    } catch (err) {
-      if (!isMissingRankKeyError(err)) throw err;
-      [countRes, listRes] = await runList(FRIENDS_LEGACY_ORDER_BY);
-    }
-    const total = Number((countRes?.results?.[0] as { total?: number } | undefined)?.total ?? 0);
-    const rows = (listRes?.results ?? []) as TableRow<"friends">[];
-    return c.json({ items: rows.map(toFriendDto), total });
+    const status = c.req.query("status");
+    const args = contracts.FRIEND_STATUSES.filter((value) => value === status);
+    const from = args.length ? "FROM friends WHERE status = ?" : "FROM friends";
+    const page = parseOptionalPagination(c, { defaultLimit: 20, maxLimit: 100 });
+    const limit = page ? d1.sql` LIMIT ${page.limit} OFFSET ${page.offset}` : d1.sql``;
+    const list = async (orderBy: string) =>
+      db.batch([
+        db.prepare(`SELECT COUNT(*) AS total ${from}`).bind(...args),
+        db
+          .prepare(`SELECT * ${from} ORDER BY ${orderBy}${limit.text}`)
+          .bind(...args, ...limit.params),
+      ]);
+    const [count, rows] = await list(order.FRIENDS_ORDER_BY).catch((err) => {
+      if (!order.isMissingRankKeyError(err)) throw err;
+      return list(order.FRIENDS_LEGACY_ORDER_BY);
+    });
+    const total = Number((count?.results?.[0] as { total?: number } | undefined)?.total ?? 0);
+    return c.json({ items: ((rows?.results ?? []) as Friend[]).map(toFriendDto), total });
   });
 
-  app.post("/", validateJson(AdminFriendSchema, "friends.invalidPayload"), async (c) => {
+  const create = contracts.AdminFriendSchema;
+  app.post("/", validateJson(create, "friends.invalidPayload"), async (c) => {
     const db = c.get("db");
-    const input = c.req.valid<InferOutput<typeof AdminFriendSchema>>("json");
-    const siteUrl = validateHttpUrl(input.siteUrl);
-    const avatarUrl = validateAvatarUrl(input.avatarUrl);
-    const rssUrl = normalizeOptionalRssUrl(input.rssUrl) ?? null;
-    const nowIso = new Date().toISOString();
-    const rankKey = await resolveNextAppendRankKey(db);
-
-    const isApproved = input.status === "approved";
-    const checkMediaRef = !isLocalAvatarCandidate(avatarUrl);
-    const insertStmts: D1PreparedStatement[] = [
-      prepInsert(
-        db,
-        "friends",
-        {
-          name: input.name,
-          description: input.description,
-          avatar_url: avatarUrl,
-          site_url: siteUrl,
-          rss_url: rssUrl,
-          status: input.status,
-          sort_order: input.sortOrder,
-          ...(rankKey !== null ? { rank_key: rankKey } : {}),
-          health_status: "unknown",
-          created_at: nowIso,
-          updated_at: nowIso,
-        },
-        { returning: true },
-      ),
-      ...(isApproved ? [prepareCacheEpochBumpStatement(db, nowIso)] : []),
-    ];
-    const results = await db.batch(insertStmts);
-
-    const row = results[0]?.results?.[0] as TableRow<"friends">;
-    let hasMatchedAsset = !checkMediaRef;
-    if (checkMediaRef) {
-      try {
-        const mediaRow = await db
-          .prepare("SELECT 1 AS hit FROM media_assets WHERE url = ? LIMIT 1")
-          .bind(avatarUrl)
-          .first<{ hit?: number }>();
-        hasMatchedAsset = Boolean(mediaRow?.hit);
-      } catch (err) {
-        if (!isMissingTableError(err)) throw err;
-        hasMatchedAsset = false;
-      }
-    }
-    if (hasMatchedAsset) {
-      await syncAvatarRefs(c, row.id, row.name, row.avatar_url);
-    }
-    const cacheEpoch = isApproved
-      ? parseCacheEpochFromBatchResult(results[1] as D1Result<{ value_json?: string }>)
-      : 0;
+    const fields = friendFields(c.req.valid<InferOutput<typeof create>>("json"), "create");
+    const values = {
+      ...fields,
+      rank_key: (await order.resolveNextAppendRankKey(db)) ?? undefined,
+      health_status: "unknown",
+      created_at: fields.updated_at,
+    };
+    const insert = d1.prepInsert(db, "friends", values, { returning: true });
+    const visible = fields.status === "approved";
+    const { row, cacheEpoch } = await saveFriend(db, insert, fields.updated_at, visible);
+    if (!row) throw new Error("Friend insert returned no row");
+    if (await hasAvatarAsset(db, row.avatar_url)) await syncAvatar(c, row);
     return c.json({ friend: toFriendDto(row), cacheEpoch }, 201);
   });
 
   app.post("/check-health", async (c) => {
-    const db = c.get("db");
-    const results = await checkAllFriendsHealth(db, {
-      selfHost: new URL(c.req.url).hostname,
-    });
+    const selfHost = new URL(c.req.url).hostname;
+    const results = await checkAllFriendsHealth(c.get("db"), { selfHost });
     return c.json({ checked: results.length, results });
   });
 
-  app.post("/reorder", validateJson(ReorderFriendSchema, "friends.invalidPayload"), async (c) => {
-    const input = c.req.valid<InferOutput<typeof ReorderFriendSchema>>("json");
-    const result = await reorderFriend(c.get("db"), input);
-    return c.json(result);
+  const reorder = contracts.ReorderFriendSchema;
+  app.post("/reorder", validateJson(reorder, "friends.invalidPayload"), async (c) => {
+    const input = c.req.valid<InferOutput<typeof reorder>>("json");
+    return c.json(await order.reorderFriend(c.get("db"), input));
   });
 
-  app.post("/batch", validateJson(BatchFriendsSchema, "friends.invalidBatchPayload"), async (c) => {
-    const rawDb = c.get("rawDb");
-    const input = c.req.valid<InferOutput<typeof BatchFriendsSchema>>("json");
-    const uniqueIds = [...new Set(input.ids)];
-    if (uniqueIds.length === 0) {
-      return c.json({
-        ok: true,
-        action: input.action,
-        affectedCount: 0,
-        affectedIds: [],
-        cacheEpoch: 0,
-      } satisfies BatchFriendsResponse);
-    }
-    const chunks = chunkArray(uniqueIds, 80);
-    const nowIso = new Date().toISOString();
-    const preApprovedStmts =
-      input.action === "approve"
+  function batchPost<Input, Output>(
+    path: string,
+    schema: Schema<Input, Output>,
+    handle: (c: Context, input: Output) => Promise<Response>,
+  ) {
+    app.post(path, validateJson(schema, "friends.invalidBatchPayload"), (c) =>
+      handle(c, c.req.valid<Output>("json")),
+    );
+  }
+
+  batchPost("/batch", contracts.BatchFriendsSchema, async (c, { ids, action }) => {
+    const db = c.get("rawDb");
+    const chunks = d1.chunkArray([...new Set(ids)], 80);
+    const now = new Date().toISOString();
+    const status = action === "approve" ? "approved" : "rejected";
+    const groups = chunks.map((chunk) => d1.sql`WHERE id IN ${d1.sql.in(chunk)}`);
+    const reads =
+      action === "approve"
         ? []
-        : chunks.map((chunk) =>
-            rawDb
-              .prepare(
-                `SELECT id FROM friends WHERE id IN (${chunk.map(() => "?").join(", ")}) AND status = 'approved'`,
-              )
-              .bind(...chunk),
+        : groups.map((where) =>
+            d1.prepSql(db, d1.sql`SELECT id FROM friends ${where} AND status = 'approved'`),
           );
-
-    const stmts = chunks.map((chunk) => {
-      const placeholders = chunk.map(() => "?").join(", ");
-      if (input.action === "delete") {
-        return rawDb
-          .prepare(`DELETE FROM friends WHERE id IN (${placeholders}) RETURNING id`)
-          .bind(...chunk);
+    const writes = groups.map((where) => {
+      if (action === "delete") {
+        return d1.prepSql(db, d1.sql`DELETE FROM friends ${where} RETURNING id`);
       }
-      const status: FriendStatus = input.action === "approve" ? "approved" : "rejected";
-      return rawDb
-        .prepare(
-          `UPDATE friends SET status = ?, updated_at = ? WHERE id IN (${placeholders}) AND status != ? RETURNING id`,
-        )
-        .bind(status, nowIso, ...chunk, status);
+      return d1.prepSql(
+        db,
+        d1.sql`UPDATE friends SET status = ${status}, updated_at = ${now}
+               ${where} AND status != ${status} RETURNING id`,
+      );
     });
-
-    const batchResults = await rawDb.batch([...preApprovedStmts, ...stmts]);
-    const preApprovedIds = new Set<number>();
-    for (let i = 0; i < preApprovedStmts.length; i++) {
-      for (const row of (batchResults[i]?.results ?? []) as Array<{ id?: number }>) {
-        if (typeof row.id === "number") preApprovedIds.add(row.id);
-      }
+    const results = writes.length ? await db.batch([...reads, ...writes]) : [];
+    const approved = new Set(d1.collectReturningIds(results, 0, reads.length));
+    const affectedIds = d1.collectReturningIds(results, reads.length, writes.length);
+    const affectedCount = affectedIds.length;
+    if (action === "delete" && affectedCount > 0) {
+      await media.deleteFriendMediaRefsBatch(db, affectedIds);
     }
-    const affectedIds: number[] = [];
-    for (let i = 0; i < stmts.length; i++) {
-      for (const row of (batchResults[preApprovedStmts.length + i]?.results ?? []) as Array<{
-        id?: number;
-      }>) {
-        if (typeof row.id === "number") affectedIds.push(row.id);
-      }
-    }
-    if (input.action === "delete" && affectedIds.length > 0) {
-      await deleteFriendMediaRefsBatch(rawDb, affectedIds);
-    }
-    const hasApprovedChange =
-      input.action === "approve"
-        ? affectedIds.length > 0
-        : affectedIds.some((id) => preApprovedIds.has(id));
-    let cacheEpoch = 0;
-    if (hasApprovedChange) {
-      const epochRes = (await prepareCacheEpochBumpStatement(rawDb, nowIso).run()) as D1Result<{
-        value_json?: string;
-      }>;
-      cacheEpoch = parseCacheEpochFromBatchResult(epochRes);
-    } else {
-    }
-
-    return c.json({
-      ok: true,
-      action: input.action,
-      affectedCount: affectedIds.length,
-      affectedIds,
-      cacheEpoch,
-    } satisfies BatchFriendsResponse);
+    const changed = affectedIds.some((id) => action === "approve" || approved.has(id));
+    const cacheEpoch = await bumpEpoch(db, now, changed);
+    const response = { ok: true, action, affectedCount, affectedIds, cacheEpoch };
+    return c.json(response satisfies contracts.BatchFriendsResponse);
   });
 
-  app.post(
-    "/localize-avatars",
-    validateJson(LocalizeFriendAvatarsSchema, "friends.invalidBatchPayload"),
-    async (c) => {
-      const input = c.req.valid<InferOutput<typeof LocalizeFriendAvatarsSchema>>("json");
-      const uniqueIds = [...new Set(input.ids)];
-      if (uniqueIds.length > LOCALIZE_AVATARS_QUEUE_THRESHOLD && resolveTaskQueue(c.env)) {
-        const selfOrigin = new URL(c.req.url).origin;
-        const uploaderId = c.get("user")?.id ?? null;
-        const tasks = chunkArray(uniqueIds, LOCALIZE_AVATARS_QUEUE_CHUNK).map((chunk) => ({
-          type: LOCALIZE_AVATARS_QUEUE_TASK,
-          data: { ids: chunk, selfOrigin, uploaderId },
-        }));
-        await enqueueTaskBatch(c.env, tasks);
-        return c.json(
-          {
-            ok: true,
-            mode: "queue" as const,
-            queuedCount: uniqueIds.length,
-            localizedCount: 0,
-            skippedCount: 0,
-            failedCount: 0,
-            results: [],
-            cacheEpoch: 0,
-          } satisfies LocalizeFriendAvatarsResponse,
-          202,
-        );
-      }
+  batchPost("/localize-avatars", contracts.LocalizeFriendAvatarsSchema, async (c, input) => {
+    const ids = [...new Set(input.ids)];
+    if (ids.length <= avatars.LOCALIZE_AVATARS_QUEUE_THRESHOLD || !resolveTaskQueue(c.env)) {
+      return c.json(await avatars.localizeFriendAvatars(c, ids, { emit }));
+    }
+    const context = avatarContext(c);
+    const tasks = d1.chunkArray(ids, avatars.LOCALIZE_AVATARS_QUEUE_CHUNK).map((chunk) => ({
+      type: avatars.LOCALIZE_AVATARS_QUEUE_TASK,
+      data: { ids: chunk, ...context },
+    }));
+    await enqueueTaskBatch(c.env, tasks);
+    const response: contracts.LocalizeFriendAvatarsResponse = {
+      ok: true,
+      mode: "queue",
+      queuedCount: ids.length,
+      localizedCount: 0,
+      skippedCount: 0,
+      failedCount: 0,
+      results: [],
+      cacheEpoch: 0,
+    };
+    return c.json(response, 202);
+  });
 
-      const result = await localizeFriendAvatars(c, uniqueIds, { emit });
-      if (result.localizedCount === 0 || result.cacheEpoch === 0) {
-      }
-      return c.json(result);
-    },
-  );
+  batchPost("/recompress-avatars", RecompressFriendAvatarsSchema, async (c, { ids, force }) => {
+    const result = await recompressFriendAvatarsByIds(
+      { db: c.get("db"), rawDb: c.get("rawDb"), env: c.env, ...avatarContext(c), context: c },
+      { ids, force, allowQueue: true, emit },
+    );
+    return c.json(result, result.mode === "queue" ? 202 : 200);
+  });
 
-  app.post(
-    "/recompress-avatars",
-    validateJson(RecompressFriendAvatarsSchema, "friends.invalidBatchPayload"),
-    async (c) => {
-      const input = c.req.valid<InferOutput<typeof RecompressFriendAvatarsSchema>>("json");
-      const result = await recompressFriendAvatarsByIds(
-        {
-          db: c.get("db"),
-          rawDb: c.get("rawDb"),
-          env: c.env,
-          selfOrigin: new URL(c.req.url).origin,
-          uploaderId: c.get("user")?.id ?? null,
-          context: c,
-        },
-        { ids: input.ids, force: input.force, allowQueue: true, emit },
-      );
-      if (result.mode === "queue") {
-        return c.json(result, 202);
-      }
-      if (
-        result.mode === "browser" ||
-        (result.compressedCount ?? 0) === 0 ||
-        result.cacheEpoch === 0
-      ) {
-      }
-      return c.json(result);
-    },
-  );
-
-  app.patch("/:id", validateJson(UpdateFriendSchema, "friends.invalidUpdatePayload"), async (c) => {
+  const update = contracts.UpdateFriendSchema;
+  app.patch("/:id", validateJson(update, "friends.invalidUpdatePayload"), async (c) => {
     const id = parseIdParam(c, "id", "friends.invalidId");
     const db = c.get("db");
-    const input = c.req.valid<InferOutput<typeof UpdateFriendSchema>>("json");
-    const existing = await db
-      .prepare("SELECT status FROM friends WHERE id = ? LIMIT 1")
-      .bind(id)
-      .first<{ status: FriendStatus }>();
-    if (!existing) {
-      throw new AppError("NOT_FOUND", 404, "friends.notFound");
-    }
-    const affectsPublic =
-      existing.status === "approved" || (input.status ?? existing.status) === "approved";
-    const nowIso = new Date().toISOString();
-
-    const stmts: D1PreparedStatement[] = [
-      prepUpdate(
-        db,
-        "friends",
-        {
-          updated_at: nowIso,
-          name: input.name,
-          description: input.description,
-          avatar_url:
-            input.avatarUrl !== undefined ? validateAvatarUrl(input.avatarUrl) : undefined,
-          site_url: input.siteUrl !== undefined ? validateHttpUrl(input.siteUrl) : undefined,
-          rss_url: normalizeOptionalRssUrl(input.rssUrl),
-          status: input.status,
-          sort_order: input.sortOrder,
-        },
-        { id },
-        { returning: true },
-      ),
-      ...(affectsPublic ? [prepareCacheEpochBumpStatement(db, nowIso)] : []),
-    ];
-    const results = await db.batch(stmts);
-    const updated = (results[0]?.results?.[0] ?? null) as TableRow<"friends"> | null;
-    if (!updated) {
-      throw new AppError("NOT_FOUND", 404, "friends.notFound");
-    }
-    if (input.avatarUrl !== undefined || input.name !== undefined) {
-      await syncAvatarRefs(c, updated.id, updated.name, updated.avatar_url);
-    }
-    const cacheEpoch = affectsPublic
-      ? parseCacheEpochFromBatchResult(results[1] as D1Result<{ value_json?: string }>)
-      : 0;
-    return c.json({ friend: toFriendDto(updated), cacheEpoch });
+    const input = c.req.valid<InferOutput<typeof update>>("json");
+    const query = d1.sql`SELECT status FROM friends WHERE id = ${id} LIMIT 1`;
+    const existing = await d1.queryOne<{ status: string }>(db, query);
+    if (!existing) throw new AppError("NOT_FOUND", 404, "friends.notFound");
+    const affectsPublic = existing.status === "approved" || input.status === "approved";
+    const fields = friendFields(input, "patch");
+    const patch = d1.prepUpdate(db, "friends", fields, { id }, { returning: true });
+    const { row, cacheEpoch } = await saveFriend(db, patch, fields.updated_at, affectsPublic);
+    if (!row) throw new AppError("NOT_FOUND", 404, "friends.notFound");
+    if (input.avatarUrl !== undefined || input.name !== undefined) await syncAvatar(c, row);
+    return c.json({ friend: toFriendDto(row), cacheEpoch });
   });
 
   app.delete("/:id", async (c) => {
     const id = parseIdParam(c, "id", "friends.invalidId");
     const db = c.get("db");
-    const nowIso = new Date().toISOString();
-    const deleted = (
-      await prepDelete(db, "friends", { id }, { returning: true }).all<TableRow<"friends">>()
-    ).results?.[0];
-    if (!deleted) {
-      throw new AppError("NOT_FOUND", 404, "friends.notFound");
-    }
-    let cacheEpoch = 0;
-    if (deleted.status === "approved") {
-      const epochRes = (await prepareCacheEpochBumpStatement(db, nowIso).run()) as D1Result<{
-        value_json?: string;
-      }>;
-      cacheEpoch = parseCacheEpochFromBatchResult(epochRes);
-    } else {
-    }
-    await deleteFriendMediaRefsBatch(c.get("rawDb"), [id]);
+    const now = new Date().toISOString();
+    const deleted = await d1.deleteRow(db, "friends", { id });
+    if (!deleted) throw new AppError("NOT_FOUND", 404, "friends.notFound");
+    const cacheEpoch = await bumpEpoch(db, now, deleted.status === "approved");
+    await media.deleteFriendMediaRefsBatch(c.get("rawDb"), [id]);
     return c.json({ ok: true, cacheEpoch });
   });
 
