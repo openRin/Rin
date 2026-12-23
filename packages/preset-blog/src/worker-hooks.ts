@@ -1,8 +1,7 @@
 import { registerBlogPermissions } from "@openrin/blog-core/rbac";
-import type { RouterContext } from "@openrin/contracts/router";
 import { isMissingTableError } from "@openrin/core";
 import type { RinEnv, Router, ServerEnv } from "@openrin/server";
-import { attachWriteProvenance } from "@openrin/server/input-provenance";
+import { consumeWriteProvenance, isPublicFallbackTag } from "@openrin/server/input-provenance";
 import type { WorkerLifecycleHooks } from "@openrin/web-host";
 
 registerBlogPermissions();
@@ -64,22 +63,18 @@ export const hooks: WorkerLifecycleHooks = {
     kernel
       .service("cache")
       ?.registerTableProvenance?.({ table: "notification_channels", privateFallback: true });
-    kernel.service("router")?.use("/v1/admin/modules", async (ctx, next) => {
+    // The host skips onAfterApiMutation on an index miss. Check for an active
+    // publisher before that lookup, while a new reader may still be unindexed.
+    kernel.service("router")?.use("*", async (ctx, next) => {
       await next();
-      const c = ctx as RouterContext<ServerEnv>;
-      if (c.req.method !== "PATCH" || !c.res.ok) return;
-      const tracker = c.get("writeProvenance");
-      const manifests = c.get("pluginHost")?.getAllManifests();
-      const input = c.req.valid<{ modules: Record<string, boolean> }>("json");
-      if (!tracker || !input?.modules || !manifests) return;
-      const privateOnly = Object.keys(input.modules).every((id) =>
-        manifests.some((m) => m.id === id && m.affectsPublicSite === false),
+      if (!ctx.res.ok || ctx.res.headers.get("X-Rin-Task-Defer-Mirror") === "1") return;
+      const trace = consumeWriteProvenance(ctx.res);
+      if (!trace || trace.structuralTables.length || !trace.mutatedTags.some(isPublicFallbackTag))
+        return;
+      const { preservePublishingMutation } = await import("@openrin/plugin-r2-mirror/mirror-hooks");
+      await preservePublishingMutation(ctx.env as RinEnv, ctx.req.raw, trace.mutatedTags).catch(
+        (error) => console.warn("[mirror] Failed to retain concurrent mutation", error),
       );
-      if (!privateOnly) return;
-      tracker.structuralTables.delete("setting:modules.states");
-      tracker.mutatedTags.delete("site:modules");
-      // Kernel middleware wraps d1SessionMiddleware, which already took its snapshot.
-      attachWriteProvenance(c.res, tracker);
     });
     kernel.provide(
       "mirrorSync" as never,

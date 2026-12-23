@@ -34,7 +34,7 @@
     "entry-unlock": "./src/island-unlock.ts"
   },
   "serverCapabilities": {
-    "routes": ["/v1/entries", "/v1/admin/entries", "/v1/admin/ai"],
+    "routes": ["/v1/entries", "/v1/admin/entries", "/v1/admin/ai", "/v1/admin/modules"],
     "publicReadRoutes": ["/v1/entries"],
     "events": [
       "admin:settings-sections",

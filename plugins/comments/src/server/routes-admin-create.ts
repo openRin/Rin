@@ -99,12 +99,18 @@ export function registerAdminCommentWriteRoutes(
 
       const affectedIds: number[] = [];
       const publicAffectedEntryIdSet = new Set<number>();
-      for (let i = resultOffset; i < resultOffset + chunks.length; i += 1) {
+      const tracedRows: { entry_id?: number }[] = [];
+      for (
+        let i = input.action === "delete" ? 0 : resultOffset;
+        i < resultOffset + chunks.length;
+        i += 1
+      ) {
         for (const row of (batchResults[i]?.results ?? []) as Array<{
           id?: number;
           entry_id?: number;
           status?: string;
         }>) {
+          tracedRows.push(row);
           if (typeof row.id === "number") affectedIds.push(row.id);
           const changedPublic =
             input.action === "delete"
@@ -117,15 +123,8 @@ export function registerAdminCommentWriteRoutes(
           }
         }
       }
-      if (input.action === "delete") {
-        for (const result of batchResults.slice(0, resultOffset)) {
-          for (const row of result.results as { entry_id: number; status: string }[]) {
-            if (row.status === "approved") publicAffectedEntryIdSet.add(row.entry_id);
-          }
-        }
-      }
       const publicAffectedEntryIds = [...publicAffectedEntryIdSet];
-      refine(publicAffectedEntryIds);
+      refine(tracedRows, publicAffectedEntryIds);
       if (input.action === "delete" && affectedIds.length > 0) {
         try {
           await batchStatements(
@@ -240,7 +239,7 @@ export function registerAdminCommentWriteRoutes(
       },
     });
 
-    refine(inserted.status === "approved" ? [inserted.entry_id] : []);
+    refine([inserted], inserted.status === "approved" ? [input.entryId] : []);
     if (inserted.status === "approved" && inserted.parent_id !== null && resolveTaskQueue(c.env)) {
       const siteOrigin = resolveSiteOrigin(c.env.SITE_ORIGIN, c.req.url);
       await enqueueApprovedCommentNotifications(rawDb, c.env, [inserted.id], siteOrigin, {

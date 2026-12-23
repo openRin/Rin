@@ -30,6 +30,7 @@ import {
 } from "../mirror/types.ts";
 import { handleMirrorQueueBatch, registerMirrorKernelService } from "../server/mirror-hooks.ts";
 import type { MirrorSyncHandler } from "../server/types.ts";
+import { createJobDb } from "./job-db.ts";
 
 const spies: Array<{ mockRestore: () => void }> = [];
 
@@ -124,17 +125,7 @@ function createRealisticMockEnv(opts?: MockR2Options) {
   } as unknown as Queue<unknown>;
 
   const env = {
-    DB: {
-      prepare: () => ({
-        bind() {
-          return this;
-        },
-        first: async () => null,
-        all: async () => ({ results: [] }),
-        run: async () => ({ success: true, meta: { changes: 0 } }),
-      }),
-      batch: async () => [],
-    } as unknown as D1Database,
+    DB: createJobDb(),
     SITE_BUCKET: bucket,
     TASK_QUEUE: queue,
     SITE_ORIGIN: "https://blog.example.com",

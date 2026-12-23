@@ -14,12 +14,20 @@ import {
   wrapD1ForReadTrace,
   wrapD1ForWriteTrace,
 } from "@openrin/server/input-provenance";
+import { createBackgroundJob, findActiveJobByDedupeKey } from "@openrin/server/task-manager";
+import { API_AOT_DISPATCH } from "../../.rin/generated/api-dispatch.ts";
 import { BUNDLED_PLUGIN_MIGRATIONS } from "../../.rin/generated/plugin-migrations.ts";
+import { hooks } from "../../packages/preset-blog/src/worker-hooks.ts";
 import categoriesSsrPlugin from "../../plugins/categories/src/ssr.tsx";
 import commentsSsrPlugin from "../../plugins/comments/src/ssr.tsx";
 import entriesSsrPlugin from "../../plugins/entries/src/ssr.tsx";
 import { checkAllFriendsHealth } from "../../plugins/friends/src/server/friends-health.ts";
 import friendsSsrPlugin from "../../plugins/friends/src/ssr.tsx";
+import { prepareMirrorPlan } from "../../plugins/r2-mirror/src/mirror/plan.ts";
+import {
+  claimMirrorPublisher,
+  finishMirrorTaskIfLive,
+} from "../../plugins/r2-mirror/src/mirror/task-job-sync.ts";
 import { handleMirrorAfterApiMutation } from "../../plugins/r2-mirror/src/server/mirror-hooks.ts";
 import tagsSsrPlugin from "../../plugins/tags/src/ssr.tsx";
 import { createSqliteD1Mock } from "./d1-mock.ts";
@@ -805,4 +813,91 @@ describe("precise public mutation targets", () => {
       expect(out.prov.mutatedTags).not.toContain("table:comments");
       expect(out.paths).toEqual(["/post/post-a"]);
     });
+});
+
+describe("cold API dispatch and pending mirror readers", () => {
+  test("the first AOT module request refines backend-only provenance before snapshotting", async () => {
+    const { env, authHeaders } = await setupHarness();
+    const api = createApiApp({ plugins: TEST_BUILTIN_PLUGINS, aotDispatch: API_AOT_DISPATCH });
+    const response = await api.fetch(
+      new Request(`${ORIGIN}/v1/admin/modules`, {
+        method: "PATCH",
+        headers: authHeaders,
+        body: JSON.stringify({ modules: { importer: false } }),
+      }),
+      env,
+    );
+    expect(response.status).toBe(200);
+    const trace = consumeWriteProvenance(response);
+    expect(trace).not.toBeNull();
+    expect(trace!.mutatedTags).not.toContain("site:modules");
+    expect(trace!.structuralTables).not.toContain("setting:modules.states");
+  });
+
+  test("an approved comment deletion before a page's first index write survives a lookup miss", async () => {
+    const { db, env, authHeaders, r2, queue } = await setupHarness();
+    const api = createApiApp({
+      plugins: TEST_BUILTIN_PLUGINS,
+      onKernelInit: hooks.onApiKernelInit,
+    });
+    r2.store.set(PAGE_INPUT_DEPS_R2_KEY, JSON.stringify({ byPath: { "/": ["entries:list"] } }));
+    const first = (await createBackgroundJob(db, {
+      type: "mirror:sync",
+      dedupeKey: "mirror:full",
+    }))!;
+    expect(await claimMirrorPublisher(db, first.id, first.generation)).toBe(true);
+    const response = await api.fetch(
+      new Request(`${ORIGIN}/v1/admin/comments/1`, {
+        method: "DELETE",
+        headers: authHeaders,
+      }),
+      env,
+    );
+    expect(response.status).toBe(200);
+    const trace = consumeWriteProvenance(response)!;
+    expect((await lookupAffectedPages(db, trace.mutatedTags, 200, r2.bucket)).paths).toEqual([]);
+    const pending = (await findActiveJobByDedupeKey(db, "mirror:deps"))!;
+    expect(pending.meta.targets).toContain("comments:entry:1");
+    expect(queue.messages.some((m) => (m.body as { type: string }).type === "mirror:sync")).toBe(
+      true,
+    );
+    await syncPageInputDepsInR2(r2.bucket, [{ path: "/post/post-a", tags: ["comments:entry:1"] }]);
+    r2.store.set(
+      "_rin_mirror_manifest.json",
+      JSON.stringify({ epoch: 1, keys: ["index.html", "post/post-a/index.html"] }),
+    );
+    await finishMirrorTaskIfLive(db, first.id, first.generation, "completed");
+    const plan = await prepareMirrorPlan(
+      env,
+      { scope: "deps", targets: pending.meta.targets as string[] },
+      "first-primary",
+    );
+    expect(plan?.pathsToWrite).toEqual(["/post/post-a"]);
+  });
+});
+
+test("a malformed dependency row cannot hide a public write from the host", async () => {
+  const { db, env, authHeaders, r2 } = await setupHarness();
+  const api = createApiApp({ plugins: TEST_BUILTIN_PLUGINS, onKernelInit: hooks.onApiKernelInit });
+  r2.store.set(
+    PAGE_INPUT_DEPS_R2_KEY,
+    JSON.stringify({
+      byPath: { "/": ["entries:list"], "/post/post-a": "comments:entry:1" },
+    }),
+  );
+  const response = await api.fetch(
+    new Request(`${ORIGIN}/v1/admin/comments/1`, {
+      method: "DELETE",
+      headers: authHeaders,
+    }),
+    env,
+  );
+  expect(response.status).toBe(200);
+  const trace = consumeWriteProvenance(response)!;
+  expect(await lookupAffectedPages(db, trace.mutatedTags, 200, r2.bucket)).toMatchObject({
+    hasIndex: true,
+    paths: [],
+  });
+  const job = await findActiveJobByDedupeKey(db, "mirror:full");
+  expect(job?.meta.scope).toBe("full");
 });

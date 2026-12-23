@@ -5,7 +5,13 @@ import { resolve } from "node:path";
 import { registerBlogPermissions } from "@openrin/blog-core/rbac";
 import { Router } from "@openrin/contracts/router";
 import type { ServerEnv } from "@openrin/server";
+import {
+  createWriteProvenanceTracker,
+  registerTableProvenance,
+  wrapD1ForWriteTrace,
+} from "@openrin/server/input-provenance";
 import { createSqliteD1Mock } from "../../../../tests/server/d1-mock.ts";
+import { COMMENTS_TABLE_PROVENANCE } from "../provenance.ts";
 import { createAdminCommentsRoutes } from "../server/routes-admin.ts";
 
 registerBlogPermissions();
@@ -31,10 +37,12 @@ function createTestAppAndDb() {
       "INSERT INTO site_settings (key, value_json, is_public) VALUES ('cache.epoch', '5', 1)",
     )
     .run();
-  const d1 = createSqliteD1Mock(sqlite);
+  const tracker = createWriteProvenanceTracker();
+  const d1 = wrapD1ForWriteTrace(createSqliteD1Mock(sqlite), tracker);
 
   const app = new Router<ServerEnv>();
   app.use("*", async (c, next) => {
+    c.set("writeProvenance", tracker);
     c.set("rawDb", d1);
     c.set("db", d1 as never);
     c.set("user", {
@@ -58,7 +66,7 @@ function createTestAppAndDb() {
       ).value_json,
     );
 
-  return { sqlite, d1, app, execCtx, now, readEpoch };
+  return { sqlite, d1, app, execCtx, now, readEpoch, tracker };
 }
 
 describe("comments moderation cache scope and epoch skip", () => {
@@ -266,4 +274,37 @@ describe("comments moderation cache scope and epoch skip", () => {
     expect(await approvedRes.json()).toMatchObject({ cacheEpoch: 6 });
     expect(readEpoch()).toBe(6);
   });
+});
+
+test("deleting a pending parent invalidates approved children only, including batch deletion", async () => {
+  const dispose = registerTableProvenance(COMMENTS_TABLE_PROVENANCE);
+  try {
+    for (const batch of [false, true]) {
+      const { sqlite, d1, app, execCtx, now, readEpoch, tracker } = createTestAppAndDb();
+      tracker.mutatedTags.add("friend:1");
+      sqlite
+        .prepare(`INSERT INTO comments (id,entry_id,parent_id,guest_name,content,status,created_at,updated_at)
+        VALUES(10,1,NULL,'Guest','Pending','pending',?,?),(11,1,10,'Reader','Reply','approved',?,?),
+        (12,2,NULL,'Guest','Private','pending',?,?)`)
+        .run(now, now, now, now, now, now);
+      const req = batch
+        ? new Request("https://blog.example/batch", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ ids: [10, 12], action: "delete" }),
+          })
+        : new Request("https://blog.example/10", { method: "DELETE" });
+      const res = await app.fetch(req, { DB: d1 } as never, execCtx);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ cacheEpoch: 6 });
+      expect(readEpoch()).toBe(6);
+      expect([...tracker.mutatedTags].sort()).toEqual(["comments:entry:1", "friend:1"]);
+      expect(sqlite.query("SELECT parent_id FROM comments WHERE id=11").get()).toEqual({
+        parent_id: null,
+      });
+      sqlite.close();
+    }
+  } finally {
+    dispose();
+  }
 });

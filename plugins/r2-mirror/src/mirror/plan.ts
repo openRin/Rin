@@ -3,17 +3,21 @@ import type { PublicSiteConfig, R2CacheConfig } from "@openrin/contracts";
 import type { RinEnv } from "@openrin/server";
 import { resolveMirrorBucket } from "@openrin/server/bindings";
 import { lookupAffectedPages } from "@openrin/server/input-provenance";
-import { collectPluginMirrorPaths } from "@openrin/web-host";
-import { archivePaths, loadInventory } from "./inventory.ts";
+import { archivePaths, listedIn, loadInventory } from "./inventory.ts";
 import {
   buildCorePaths,
   buildMomentsPaths,
   entryToLocalizedPaths,
-  filterKeyGroups,
   normalizeMirrorPath,
   publicPathToR2Key,
 } from "./paths.ts";
-import { readMirrorManifest, readMirrorR2CacheConfig, resolveMirrorDb } from "./storage.ts";
+import { pluginInventory } from "./plugin-inventory.ts";
+import {
+  readDepsState,
+  readMirrorManifest,
+  readMirrorR2CacheConfig,
+  resolveMirrorDb,
+} from "./storage.ts";
 import type { MirrorJobPlan, MirrorManifest, MirrorMutationHint } from "./types.ts";
 
 export function isGlobalStructure(table: string) {
@@ -25,6 +29,7 @@ export const MIRROR_FULL_ENTRIES_CHUNK_SIZE = 2000;
 export interface PreparedMirrorPlan
   extends Pick<
     MirrorJobPlan,
+    | "resetDeps"
     | "epoch"
     | "pathsToWrite"
     | "keysToDelete"
@@ -54,40 +59,6 @@ function pathsByKey(paths: readonly string[]) {
   return byKey;
 }
 
-async function loadPluginMirrorPaths(env: RinEnv, db: D1Database, site: PublicSiteConfig) {
-  try {
-    return await collectPluginMirrorPaths(env, db, site);
-  } catch (err) {
-    console.error("[mirror] Failed to collect plugin paths", err);
-    return null;
-  }
-}
-
-function pluginInventory(
-  previous: MirrorManifest["pluginKeys"],
-  paths: string[] | null,
-  reconcile: boolean,
-  site: PublicSiteConfig,
-) {
-  // A host may catch an individual plugin's enumeration error and return a partial list.
-  const current = pathsByKey(paths ?? []);
-  const uncertain = new Set<string>();
-  for (const [id, keys] of Object.entries(previous ?? {})) {
-    if (
-      paths === null ||
-      (reconcile && site.modules[id] !== false && !keys.some((key) => current.has(key)))
-    ) {
-      for (const key of keys) uncertain.add(key);
-    }
-  }
-  const groups = filterKeyGroups(previous, (key) => current.has(key) || uncertain.has(key)) ?? {};
-  const known = new Set(Object.values(groups).flat());
-  // The SDK returns a flat list. Retain previously ungrouped routes on future collection failures.
-  const discovered = [...current.keys()].filter((key) => !known.has(key));
-  if (discovered.length) groups["*"] = [...(groups["*"] ?? []), ...discovered];
-  return { baseKeys: [...uncertain], pluginKeys: Object.keys(groups).length ? groups : undefined };
-}
-
 async function planInventory(
   env: RinEnv,
   db: D1Database,
@@ -101,39 +72,62 @@ async function planInventory(
     previous && hint.scope === "deps" && !hint.structuralTables?.some(isGlobalStructure);
   const targets = new Set(hint.targets);
   const affected = new Set(pathsByKey(hint.paths ?? []).keys());
-  const [rows, pluginPaths] = await Promise.all([
+  const [rows, plugins] = await Promise.all([
     loadInventory(db, site, size, targets, cache),
-    loadPluginMirrorPaths(env, db, site),
+    pluginInventory(env, db, site, previous?.pluginKeys),
   ]);
   const { enabledLocales, defaultLocale } = site.i18n;
   const { entries, modules } = rows;
-  const count = entries.filter((entry) => entry.type === "post" && entry.listed).length;
-  const paths = buildCorePaths(enabledLocales, defaultLocale, count, site.pageSize, modules);
-  paths.push(...archivePaths(rows, site, targets, affected));
-  if (modules.moments) {
-    paths.push(...buildMomentsPaths(enabledLocales, defaultLocale, rows.moments));
-  }
+  const paths: string[] = [];
+  const detailPaths: string[] = [];
+  const previousKeys = new Set(previous?.keys);
+  const inferred: number[] = [];
   const entryKeys: Record<string, string[]> = {};
   for (const entry of entries) {
     const localized = entryToLocalizedPaths(entry, site);
-    entryKeys[entry.id] = localized.map(publicPathToR2Key);
-    paths.push(...localized);
-    if (targets.has(`entry:${entry.id}`)) for (const key of entryKeys[entry.id]!) affected.add(key);
+    const keys = localized.map(publicPathToR2Key);
+    entryKeys[entry.id] = keys;
+    detailPaths.push(...localized);
+    const target = `entry:${entry.id}`;
+    if (
+      reconcile &&
+      !targets.has(target) &&
+      keys.some(
+        (key) =>
+          affected.has(key) ||
+          !previousKeys.has(key) ||
+          (previous.entryKeys && !previous.entryKeys[entry.id]?.includes(key)),
+      )
+    ) {
+      targets.add(target);
+      inferred.push(entry.id);
+    }
+    if (targets.has(target)) for (const key of keys) affected.add(key);
   }
-  const byKey = pathsByKey(paths.concat(pluginPaths ?? []));
-  const { baseKeys, pluginKeys } = pluginInventory(
-    previous?.pluginKeys,
-    pluginPaths,
-    Boolean(reconcile),
-    site,
-  );
+  if (modules.tags && inferred.length) {
+    const tags = await db
+      .prepare(
+        "SELECT DISTINCT tag_id FROM entry_tags WHERE entry_id IN (SELECT value FROM json_each(?))",
+      )
+      .bind(JSON.stringify(inferred))
+      .all<{ tag_id: number }>();
+    for (const tag of tags.results) targets.add(`tag:${tag.tag_id}`);
+  }
+  for (const locale of enabledLocales) {
+    const count = entries.filter((entry) => listedIn(entry, locale, site)).length;
+    paths.push(...buildCorePaths([locale], defaultLocale, count, site.pageSize, modules));
+    paths.push(...archivePaths(rows, site, targets, affected, locale));
+  }
+  if (modules.moments)
+    paths.push(...buildMomentsPaths(enabledLocales, defaultLocale, rows.moments));
+  const byKey = pathsByKey(paths.concat(detailPaths, plugins.paths));
+  const { baseKeys, pluginKeys } = plugins;
   const active = new Set([...byKey.keys(), ...baseKeys]);
   const prevKeys = previous?.keys ?? [];
   const keysToDelete = [...new Set(prevKeys.filter((key) => !active.has(key)))];
   if (reconcile) {
-    const existing = new Set(prevKeys);
     for (const key of byKey.keys()) {
-      if (existing.has(key) && !affected.has(key)) {
+      if (previousKeys.has(key) && !affected.has(key)) {
         baseKeys.push(key);
         byKey.delete(key);
       }
@@ -169,17 +163,20 @@ export async function prepareMirrorPlan(
   const db = resolveMirrorDb(env, d1Bookmark);
   const deps = hint.scope === "deps" && !hint.structuralTables?.length;
   // A preceding publisher can add readers between API lookup and execution.
-  const [previous, site, r2Cache, latest] = await Promise.all([
+  const [previous, site, r2Cache, latest, indexed] = await Promise.all([
     readMirrorManifest(mirror.bucket),
     fetchSiteContextFast(db),
     deps ? readMirrorR2CacheConfig(db) : undefined,
     hint.targets?.length ? lookupAffectedPages(db, hint.targets, 200, mirror.bucket) : undefined,
+    readDepsState(mirror.bucket),
   ]);
   const effective: MirrorMutationHint =
-    latest?.overflow && site.initialized
+    (latest?.overflow || indexed !== "valid" || !previous?.keys.length) && site.initialized
       ? { scope: "full" }
       : { ...hint, paths: [...(hint.paths ?? []), ...(latest?.paths ?? [])] };
-  if (deps && effective.scope === "deps") {
+  const localizedLists =
+    !site.i18n.showUntranslatedInList && hint.targets?.includes("entries:list");
+  if (deps && !localizedLists && effective.scope === "deps") {
     if (previous) {
       const paths = pathsByKey(effective.paths ?? []);
       if (!paths.size) return null;
@@ -201,5 +198,7 @@ export async function prepareMirrorPlan(
   }
   if (hint.scope !== "full" && !site.initialized) return null;
   const size = Math.max(1, Math.trunc(options?.entriesChunkSize ?? MIRROR_FULL_ENTRIES_CHUNK_SIZE));
-  return planInventory(env, db, site, previous, effective, size, r2Cache);
+  const plan = await planInventory(env, db, site, previous, effective, size, r2Cache);
+  if (indexed !== "valid") plan.resetDeps = true;
+  return plan;
 }

@@ -1,40 +1,24 @@
-import type { R2CacheConfig } from "@openrin/contracts";
 import type { RinEnv } from "@openrin/server";
 import { resolveTaskQueue } from "@openrin/server/bindings";
 import { isD1QuotaError } from "@openrin/server/errors";
 import { getJobById } from "@openrin/server/task-manager";
 import type { BackgroundTaskJobEnvelope } from "@openrin/server/task-queue";
 import { finishMirrorTaskIfLive } from "../mirror/task-job-sync.ts";
+import type { MirrorMutationHint, MirrorRenderBatchPayload } from "../mirror/types.ts";
 import { dispatchMirrorSyncChunked } from "./mirror.ts";
 import { mergeMirrorIntent } from "./mirror-intent.ts";
 
-export interface MirrorSyncTaskData {
-  origin?: string;
+export interface MirrorSyncTaskData
+  extends Partial<MirrorRenderBatchPayload>,
+    Partial<MirrorMutationHint> {
   pathname?: string;
   method?: string;
-  scope?: "full" | "deps";
-  paths?: string[];
-  structuralTables?: string[];
-  targets?: string[];
-  tier?: "hot" | "tail" | "full";
-  d1Bookmark?: string;
-  trackProgress?: boolean;
-  startedAt?: string;
-  jobId?: string;
-  offset?: number;
-  chunkIndex?: number;
-  totalChunks?: number;
-  prevHashes?: Record<string, string>;
-  totalPaths?: number;
-  initialOffset?: number;
-  r2Cache?: R2CacheConfig;
-  taskJobId?: string;
-  taskGeneration?: number;
 }
 
 interface MirrorMessageBody {
   data?: MirrorSyncTaskData;
   _job?: BackgroundTaskJobEnvelope;
+  deferrals?: number;
 }
 
 interface PendingSync {
@@ -54,10 +38,14 @@ async function resolveLiveTask(
   // Only legacy, unmanaged payloads can outlive their job record.
   if (!existing) return job.managed ? undefined : { meta: {} };
   if (["cancelled", "completed", "failed"].includes(existing.status)) return;
+  if (existing.status === "running" && existing.phase === "mirror:publishing") return;
   if (job.generation !== undefined && existing.generation !== job.generation) return;
   return {
     job: { id: existing.id, generation: existing.generation },
-    meta: existing.meta,
+    meta:
+      job.managed && !existing.dedupeKey
+        ? { ...existing.meta, d1Bookmark: "first-primary" }
+        : existing.meta,
   };
 }
 
@@ -76,7 +64,12 @@ async function prepareSync(
   const { job, meta } = task;
   const intent = mergeMirrorIntent(data, meta);
   const full = intent.scope === "full";
-  if (!full && !intent.paths?.length && !intent.structuralTables?.length) {
+  if (
+    !full &&
+    !intent.paths?.length &&
+    !intent.structuralTables?.length &&
+    !intent.targets?.length
+  ) {
     if (job?.id) {
       await finishMirrorTaskIfLive(env.DB, job.id, job.generation, "completed");
     }
@@ -163,18 +156,35 @@ async function dispatchGroup(env: RinEnv, group: PendingSync[], full: boolean): 
       ...options,
       ...(absorbed.length ? { absorbedJobs: absorbed } : {}),
     });
-    if (result.busy) {
+    if (result.busy || result.skipped) {
       const queue = resolveTaskQueue(env);
       if (!queue) throw new Error("TASK_QUEUE required to defer mirror publication");
-      for (const { message } of group) await queue.binding.send(message.body, { delaySeconds: 5 });
+      for (const { message, job } of group) {
+        const body = message.body as MirrorMessageBody;
+        const count = body.deferrals ?? 0;
+        if (count >= 12) {
+          await finishMirrorTaskIfLive(env.DB, job?.id, job?.generation, "failed", {
+            error: "Mirror publisher busy",
+          });
+          continue;
+        }
+        await queue.binding.send(
+          { ...body, deferrals: count + 1 },
+          { delaySeconds: Math.min(120, 5 * 2 ** count) },
+        );
+      }
     } else if (!result.queued)
       await finishTrackedJobs(env.DB, absorbed, result.failed ? "failed" : "completed");
   } catch (error) {
     action = failureAction(error, hint.scope);
-    if (action === "retry") {
+    if (jobs.length) {
       const stillRetrying = new Set<string>();
       for (const { job, message } of group) {
-        if (job?.id && Number((message as { attempts?: number }).attempts ?? 1) < 3) {
+        if (
+          action === "retry" &&
+          job?.id &&
+          Number((message as { attempts?: number }).attempts ?? 1) < 3
+        ) {
           stillRetrying.add(job.id);
         }
       }
@@ -203,6 +213,12 @@ export async function processMirrorSyncMessages(
       sync = await prepareSync(message, env);
     } catch (error) {
       const action = failureAction(error, "preparation");
+      const job = (message.body as MirrorMessageBody | null)?._job;
+      if (job?.managed && (action === "ack" || message.attempts >= 3)) {
+        await finishMirrorTaskIfLive(env.DB, job.id, job.generation, "failed", {
+          error: String(error),
+        }).catch((err) => console.error("[queue] Failed to close mirror job:", err));
+      }
       message[action]();
       continue;
     }

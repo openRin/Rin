@@ -1,10 +1,6 @@
 import { captureWrites } from "@openrin/blog-core";
 import { BLOG_SETTING_KEYS } from "@openrin/blog-core/contracts";
-import type {
-  SettingProvenanceRule,
-  TableProvenanceRule,
-  WriteProvenanceTracker,
-} from "@openrin/server/input-provenance";
+import type { SettingProvenanceRule, TableProvenanceRule } from "@openrin/server/input-provenance";
 
 export const COMMENTS_TABLE_PROVENANCE: TableProvenanceRule = {
   table: "comments",
@@ -31,10 +27,16 @@ export const COMMENTS_SETTING_PROVENANCE_RULES: readonly SettingProvenanceRule[]
   { key: `${BLOG_SETTING_KEYS.COMMENTS_CONFIG}.cooldownSeconds`, privateFallback: true },
 ];
 
-export function captureCommentWrites(tracker?: WriteProvenanceTracker) {
-  const refine = captureWrites(tracker);
-  return (entryIds: Iterable<number>) => {
-    refine((tag) => tag === "table:comments" || tag.startsWith("comments:entry:"));
-    for (const id of entryIds) tracker?.mutatedTags.add(`comments:entry:${id}`);
+export function captureCommentWrites(trace: Parameters<typeof captureWrites>[0]) {
+  const suppress = captureWrites(trace);
+  return (rows: readonly { entry_id?: number }[], publicIds: readonly number[]) => {
+    const visible = new Set(publicIds);
+    const hidden = rows.flatMap(({ entry_id }) =>
+      entry_id && !visible.has(entry_id) ? [`comments:entry:${entry_id}`] : [],
+    );
+    // A detach or bulk UPDATE returning no rows otherwise emits the table fallback.
+    const remove = new Set(["table:comments", ...hidden]);
+    suppress((tag) => remove.has(tag));
+    for (const id of visible) trace?.mutatedTags.add(`comments:entry:${id}`);
   };
 }

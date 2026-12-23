@@ -2,7 +2,7 @@
 
 import type { MediaBlurHashLookup, MediaVariantsLookup } from "@openrin/contracts/lite";
 import { defineSsrPlugin } from "@openrin/plugin-kernel/ssr";
-import { getActiveReadTraceDeps, registerTableProvenance } from "@openrin/server/input-provenance";
+import { registerTableProvenance } from "@openrin/server/input-provenance";
 import {
   buildPaginationHref,
   type RinTheme,
@@ -86,10 +86,6 @@ export const momentsSsrPlugin = defineSsrPlugin({
               ? (client, urls) => mediaSvc.fetchVariants(client, urls)
               : undefined,
           });
-          const deps = getActiveReadTraceDeps(db);
-          if (deps) {
-            for (const item of batch.localizeMoments().items) deps.add(`moment:${item.id}`);
-          }
           return {
             data: { ...batch, page, pageSize: MOMENTS_PAGE_SIZE },
             site: batch.site as unknown as Record<string, unknown>,

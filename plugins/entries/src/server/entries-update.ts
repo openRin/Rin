@@ -151,6 +151,7 @@ function planTranslations(
     statements,
     pending,
     embedsChanged,
+    localesChanged: remaining.size > 0 || next.length !== rows.length,
     listChanged: listChanged || remaining.size > 0,
     searchChanged: searchChanged || remaining.size > 0,
   };
@@ -205,7 +206,12 @@ export function registerEntryUpdateRoute(
       } catch (err) {
         console.error("[entries] entry:before-update failed", err);
       }
-      await host.kernel.events.serial("entry:write-batch", { ...batch, isNew: false, body: input });
+      await host.kernel.events.serial("entry:write-batch", {
+        ...batch,
+        isNew: false,
+        body: input,
+        previousCategoryId: old.category_id,
+      });
     }
 
     const wasPublished = old.status === "published";
@@ -226,6 +232,7 @@ export function registerEntryUpdateRoute(
       await syncEntryEmbeds(db, id, texts);
     }
     finishWrites([id], bumpEpoch ? [id] : []);
+    if (bumpEpoch && plan.localesChanged) c.get("writeProvenance")?.mutatedTags.add("entries:list");
     const tasks = await Promise.all(
       plan.pending.map(async (tr) => {
         const hash = await computeContentHash(tr.contentMd);

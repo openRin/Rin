@@ -1,7 +1,7 @@
 import type { RinEnv } from "@openrin/server";
 import { resolveMirrorBucket, resolveTaskQueue } from "@openrin/server/bindings";
 import { AppError } from "@openrin/server/errors";
-import { enqueueChunks, processLegacyBatch } from "./chunk-queue.ts";
+import { canRenderInline, enqueueChunks, processLegacyBatch } from "./chunk-queue.ts";
 import { publicPathToR2Key } from "./paths.ts";
 import { chunkValues, type PreparedMirrorPlan, prepareMirrorPlan } from "./plan.ts";
 import { renderBatchToR2Detailed } from "./render.ts";
@@ -20,6 +20,7 @@ import {
   claimMirrorPublisher,
   finishMirrorTaskIfLive,
   isMirrorTaskSuperseded,
+  recoverMirrorPublisher,
   releaseMirrorPublisher,
   setMirrorChunkProgressIdempotent,
 } from "./task-job-sync.ts";
@@ -111,14 +112,16 @@ export async function dispatchMirrorSyncChunked(
   const { taskJobId, taskGeneration } = options;
   if (!env.DB || !taskJobId || taskGeneration === undefined)
     return dispatchPlan(env, origin, hint, options);
-  if (!(await claimMirrorPublisher(env.DB, taskJobId, taskGeneration))) {
+  const claimed = await claimMirrorPublisher(env.DB, taskJobId, taskGeneration);
+  if (!claimed && !(await recoverMirrorPublisher(env.DB, taskJobId, taskGeneration)))
     return { queued: true, busy: true, total: 0, written: 0 };
-  }
   try {
-    // A pending full can cover mutations newer than its original bookmark.
-    return await dispatchPlan(env, origin, hint, {
+    // An abandoned plan may have published only some objects and dependencies.
+    const effective = claimed ? hint : { scope: "full" as const };
+    return await dispatchPlan(env, origin, effective, {
       ...options,
-      d1Bookmark: hint.scope === "full" ? "first-primary" : (options.d1Bookmark ?? "first-primary"),
+      d1Bookmark:
+        effective.scope === "full" ? "first-primary" : (options.d1Bookmark ?? "first-primary"),
     });
   } catch (err) {
     await releaseMirrorPublisher(env.DB, taskJobId, taskGeneration);
@@ -140,7 +143,11 @@ async function dispatchPlan(
     trackProgress,
   } = options;
   const mirror = resolveMirrorBucket(env);
-  const emptyDeps = hint.scope === "deps" && !hint.structuralTables?.length && !hint.paths?.length;
+  const emptyDeps =
+    hint.scope === "deps" &&
+    !hint.structuralTables?.length &&
+    !hint.paths?.length &&
+    !hint.targets?.length;
   const plan = mirror && !emptyDeps && (await prepareMirrorPlan(env, hint, d1Bookmark));
   if (!mirror || !plan) {
     await finishMirrorTaskIfLive(env.DB, taskJobId, taskGeneration, "completed");
@@ -149,7 +156,7 @@ async function dispatchPlan(
   const { bucket } = mirror;
   const total = plan.pathsToWrite.length;
   const batchSize = resolveMirrorBatchSize(env);
-  if (total <= batchSize) {
+  if (canRenderInline(env, plan, batchSize)) {
     return {
       queued: false,
       total,
@@ -159,7 +166,10 @@ async function dispatchPlan(
   const queue = resolveTaskQueue(env);
   if (!queue) throw new Error("TASK_QUEUE is required for chunked mirror sync");
   const chunks = chunkValues(plan.pathsToWrite, batchSize);
-  const { preloadedSite, ...storedPlan } = plan;
+  const { preloadedSite: site, ...storedPlan } = plan;
+  const encoder = new TextEncoder();
+  const preloadedSite =
+    site && encoder.encode(JSON.stringify(site)).byteLength <= 32_768 ? site : undefined;
   const r2Cache = plan.r2Cache ?? (await readMirrorR2CacheConfig(resolveMirrorDb(env, d1Bookmark)));
   const jobId = crypto.randomUUID();
   const info = {
@@ -197,7 +207,9 @@ async function dispatchPlan(
     };
     if (
       preloadedSite &&
-      new TextEncoder().encode(JSON.stringify({ ...data, preloadedSite })).length < 120_000
+      encoder.encode(
+        JSON.stringify({ type: "mirror:render-batch", data: { ...data, preloadedSite } }),
+      ).length < 120_000
     ) {
       data.preloadedSite = preloadedSite;
     }

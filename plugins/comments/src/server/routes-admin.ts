@@ -191,7 +191,7 @@ export function createAdminCommentsRoutes(emit?: PluginRuntimeContext["emit"]) {
         throw new AppError("NOT_FOUND", 404, "comments.notFound");
       }
 
-      refine(affectsPublic ? [updatedRow.entry_id] : []);
+      refine([updatedRow], affectsPublic ? [updatedRow.entry_id] : []);
       const cacheEpoch = affectsPublic
         ? parseCacheEpochFromBatchResult(
             batchResults[1] as D1Result<{ value_json?: string }> | undefined,
@@ -237,7 +237,7 @@ export function createAdminCommentsRoutes(emit?: PluginRuntimeContext["emit"]) {
     const nowIso = new Date().toISOString();
 
     const refine = captureCommentWrites(c.get("writeProvenance"));
-    const deleteStmts: D1PreparedStatement[] = [
+    const [children, deleted] = await rawDb.batch<TableRow<"comments">>([
       rawDb
         .prepare(
           "UPDATE comments SET parent_id = NULL WHERE parent_id = ? RETURNING entry_id, status",
@@ -246,24 +246,16 @@ export function createAdminCommentsRoutes(emit?: PluginRuntimeContext["emit"]) {
       rawDb
         .prepare("DELETE FROM comments WHERE id = ? RETURNING id, entry_id, content, status")
         .bind(id),
-    ];
-    const batchResults = await rawDb.batch(deleteStmts);
-
-    const deletedRow = batchResults[1]?.results?.[0] as
-      | { id?: number; entry_id?: number; content?: string; status?: string }
-      | undefined;
-    if (!deletedRow?.id) {
-      throw new AppError("NOT_FOUND", 404, "comments.notFound");
-    }
-
-    const visible = batchResults.flatMap((result) =>
-      (result.results as { entry_id: number; status: string }[])
-        .filter((row) => row.status === "approved")
-        .map((row) => row.entry_id),
-    );
-    refine(visible);
+    ]);
+    const deletedRow = deleted?.results[0];
+    if (!deletedRow) throw new AppError("NOT_FOUND", 404, "comments.notFound");
+    const rows = [deletedRow, ...(children?.results ?? [])];
+    const visible = rows.filter((row) => row.status === "approved").map((row) => row.entry_id);
+    refine(rows, visible);
     const cacheEpoch = visible.length
-      ? parseCacheEpochFromBatchResult(await prepareCacheEpochBumpStatement(rawDb, nowIso).run())
+      ? parseCacheEpochFromBatchResult(
+          await prepareCacheEpochBumpStatement(rawDb, nowIso).all<{ value_json: string }>(),
+        )
       : undefined;
     const extractedKeys =
       ((await emit?.bail(

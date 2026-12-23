@@ -1,7 +1,10 @@
 /// <reference types="bun" />
 import { TIER } from "../../plugins/analytics-insights/src/core/index.ts";
 import { findUnusedMediaAssetIds } from "../../plugins/media/src/lib/media-unused.ts";
-import { fetchMediaMetadataForUrls } from "../../plugins/media/src/server/fast-reader.ts";
+import {
+  fetchMediaMetadataForUrls,
+  mediaMetadataSql,
+} from "../../plugins/media/src/server/fast-reader.ts";
 import { MIRROR_FULL_ENTRIES_CHUNK_SIZE } from "../../plugins/r2-mirror/src/mirror/plan.ts";
 import { PUBLISHED_SQL } from "../../plugins/r2-mirror/src/mirror/types.ts";
 import { assertCond, explainPlan, type ScenarioResult, type StressContext } from "./harness.ts";
@@ -10,22 +13,21 @@ export async function runMediaAnalyticsScenarios(ctx: StressContext): Promise<Sc
   const results: ScenarioResult[] = [];
   const { db, d1, stats, nowSec } = ctx;
 
-  // 1. Media v_media_url_metadata covering seek + real fetchMediaMetadataForUrls
+  // 1. Media metadata LEFT JOIN covering seek + real fetchMediaMetadataForUrls
   {
     const failures: string[] = [];
-    const viewSql =
-      "SELECT asset_url, blurhash, asset_width, asset_height, variant_id, asset_id, preset, variant_width, variant_height, variant_key, variant_url, variant_mime_type, variant_size_bytes, variant_created_at FROM v_media_url_metadata WHERE asset_url IN (?, ?, ?)";
+    const hydrationSql = mediaMetadataSql(3);
     const urls = [
       "/blob/uploads/asset-1.webp",
       "/blob/uploads/asset-600.webp",
       "/blob/uploads/asset-1200.webp",
     ];
-    const plan = explainPlan(db, viewSql, urls).join(" | ");
+    const plan = explainPlan(db, hydrationSql, urls).join(" | ");
     const planOk =
       plan.includes("COVERING INDEX media_assets_url_meta_idx") &&
       plan.includes("media_variants_asset_preset_unique") &&
       !plan.includes("TEMP B-TREE");
-    assertCond(failures, planOk, `v_media_url_metadata plan fail: ${plan}`);
+    assertCond(failures, planOk, `media metadata LEFT JOIN plan fail: ${plan}`);
 
     ctx.resetStats();
     const start = performance.now();
@@ -41,7 +43,7 @@ export async function runMediaAnalyticsScenarios(ctx: StressContext): Promise<Sc
     assertCond(failures, stats.rtts === 1, `Expected 1 RTT, got ${stats.rtts}`);
 
     results.push({
-      name: "Media v_media_url_metadata covering seek",
+      name: "Media metadata LEFT JOIN covering seek",
       category: "media-analytics",
       planOk,
       planSummary: "COVERING media_assets_url_meta_idx",

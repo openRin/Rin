@@ -48,7 +48,7 @@ export const categoriesServerPlugin = defineServerPlugin({
 
     ctx.on(
       "entry:write-batch",
-      async ({ entryId, entrySlug, isNew, body, statements, db: reqDb }) => {
+      async ({ entryId, entrySlug, isNew, previousCategoryId, body, statements, db: reqDb }) => {
         const targetDb = reqDb ?? dbSvc.raw;
         if (body.categoryId === undefined) return;
         const nextCatId =
@@ -58,7 +58,8 @@ export const categoriesServerPlugin = defineServerPlugin({
               ? Number(body.categoryId)
               : undefined;
         if (nextCatId === undefined) return;
-        if (!isNew && entryId) {
+        if (!isNew && previousCategoryId === nextCatId) return;
+        if (!isNew && entryId && previousCategoryId === undefined) {
           const current = await targetDb
             .prepare("SELECT category_id FROM entries WHERE id = ? LIMIT 1")
             .bind(entryId)

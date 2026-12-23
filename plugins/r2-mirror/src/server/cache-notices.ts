@@ -110,7 +110,7 @@ export async function handleMirrorRunNow(input: {
   const full =
     dedupeKey === "mirror:full" ||
     intent.scope === "full" ||
-    (!intent.paths?.length && !intent.structuralTables?.length);
+    (!intent.paths?.length && !intent.structuralTables?.length && !intent.targets?.length);
   const scope = full
     ? { ...fullSync, ...(intent.d1Bookmark ? { d1Bookmark: intent.d1Bookmark } : {}) }
     : intent;

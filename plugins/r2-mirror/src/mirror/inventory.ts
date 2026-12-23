@@ -4,6 +4,7 @@ import { cacheConfigQuery, parseCacheConfig } from "./storage.ts";
 import { PUBLISHED_SQL, type PublishedEntryRow } from "./types.ts";
 
 interface TagRow {
+  [count: `locale${number}`]: number;
   slug: string;
   cnt: number;
   id: number;
@@ -12,12 +13,15 @@ interface TagRow {
 
 const entriesSql = (
   categories: boolean,
-) => `SELECT id, slug, type, listed, published_at, updated_at${categories ? ", category_id" : ""} FROM entries
+) => `SELECT id, slug, type, listed, published_at, updated_at,
+  (SELECT group_concat(locale) FROM entry_translations WHERE entry_id = entries.id) AS locales${categories ? ", category_id" : ""} FROM entries
   WHERE id > ? AND ${PUBLISHED_SQL} ORDER BY id ASC LIMIT ?`;
-const tagsSql = `SELECT t.id, t.slug, COUNT(*) AS cnt,
+const tagsSql = (strict: string[]) => `SELECT t.id, t.slug, COUNT(*) AS cnt,
+  ${strict.map((_, i) => `SUM(EXISTS (SELECT 1 FROM entry_translations tr WHERE tr.entry_id = e.id AND tr.locale = ?)) AS locale${i},`).join(" ")}
   MAX(e.id IN (SELECT value FROM json_each(?))) AS touched FROM tags t
   CROSS JOIN entry_tags et ON et.tag_id = t.id CROSS JOIN entries e ON e.id = et.entry_id
-  WHERE e.type = 'post' AND e.listed = 1 AND ${PUBLISHED_SQL} GROUP BY t.slug`;
+  WHERE e.type = 'post' AND e.listed = 1 AND ${PUBLISHED_SQL}
+    AND EXISTS (SELECT 1 FROM entry_translations tr WHERE tr.entry_id = e.id) GROUP BY t.slug`;
 
 export async function loadInventory(
   db: D1Database,
@@ -27,6 +31,9 @@ export async function loadInventory(
   cache?: R2CacheConfig,
 ) {
   const modules: Record<string, boolean> = { ...site.modules, tags: site.modules.tags !== false };
+  const strict = site.i18n.showUntranslatedInList
+    ? []
+    : site.i18n.enabledLocales.filter((locale) => locale !== site.i18n.defaultLocale);
   // Retry only when an optional plugin table is absent. Keep the remaining reads batched.
   for (;;) {
     try {
@@ -37,7 +44,7 @@ export async function loadInventory(
         .filter((tag) => tag.startsWith("entry:"))
         .map((tag) => Number(tag.slice(6)));
       const tags = modules.tags
-        ? statements.push(db.prepare(tagsSql).bind(JSON.stringify(ids))) - 1
+        ? statements.push(db.prepare(tagsSql(strict)).bind(...strict, JSON.stringify(ids))) - 1
         : -1;
       const moments = modules.moments ? add("SELECT COUNT(*) AS cnt FROM moments") : -1;
       const categories = modules.categories
@@ -56,6 +63,7 @@ export async function loadInventory(
       }
       return {
         entries,
+        strict,
         modules,
         tags: rows<TagRow>(tags),
         moments: rows<{ cnt: number }>(moments)[0]?.cnt ?? 0,
@@ -79,11 +87,25 @@ export async function loadInventory(
   }
 }
 
+// Match the EXISTS predicate in fetchPublishedEntriesBatchFast. The default
+// locale can fall back to any translation, even on strict multilingual sites.
+export function listedIn(entry: PublishedEntryRow, locale: string, site: PublicSiteConfig) {
+  return (
+    entry.type === "post" &&
+    entry.listed &&
+    entry.locales !== null &&
+    (site.i18n.showUntranslatedInList ||
+      locale === site.i18n.defaultLocale ||
+      entry.locales?.split(",").includes(locale))
+  );
+}
+
 export function archivePaths(
   rows: Awaited<ReturnType<typeof loadInventory>>,
   site: PublicSiteConfig,
   targets: Set<string>,
   affected: Set<string>,
+  locale: PublicSiteConfig["i18n"]["defaultLocale"],
 ) {
   const oldArchives = new Set(
     [...affected].map((key) => r2KeyToPublicPath(key).replace(/\/page\/\d+$/, "")),
@@ -91,7 +113,7 @@ export function archivePaths(
   const paths: string[] = [];
   const add = (base: string, count: number, touched: boolean) => {
     const pages = localizedPaths(
-      site.i18n.enabledLocales,
+      [locale],
       site.i18n.defaultLocale,
       paginated(base, count, site.pageSize),
     );
@@ -101,8 +123,13 @@ export function archivePaths(
       for (const path of pages) affected.add(publicPathToR2Key(path));
     }
   };
+  const index = rows.strict.indexOf(locale);
   for (const tag of rows.tags) {
-    add(`/tags/${tag.slug}`, tag.cnt, Boolean(tag.touched) || targets.has(`tag:${tag.id}`));
+    add(
+      `/tags/${tag.slug}`,
+      tag[`locale${index}`] ?? tag.cnt,
+      Boolean(tag.touched) || targets.has(`tag:${tag.id}`),
+    );
   }
   const nodes = new Map(
     rows.categories.map((row) => [
@@ -116,7 +143,7 @@ export function archivePaths(
   );
   // Match the SSR descendant query's depth cap, including nested archive counts.
   for (const entry of rows.entries) {
-    if (!entry.category_id || entry.type !== "post" || !entry.listed) continue;
+    if (!entry.category_id || !listedIn(entry, locale, site)) continue;
     let node = nodes.get(entry.category_id);
     for (let depth = 0; node && depth <= 32; depth++) {
       node.count++;

@@ -88,12 +88,14 @@ export interface PublishedEntryRow {
   slug: string;
   type: "post" | "page";
   listed: number;
+  locales?: string | null;
   category_id?: number | null;
   published_at?: string | null;
   updated_at?: string | null;
 }
 
 export interface MirrorJobPlan {
+  resetDeps?: boolean;
   absorbedJobs?: BackgroundTaskJobEnvelope[];
   jobId: string;
   scope: string;

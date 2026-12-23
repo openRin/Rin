@@ -881,7 +881,7 @@ describe("mirror-queue invariants (Spec)", () => {
     expect(mFresh.ack).not.toHaveBeenCalled();
   });
 
-  test("D1 quota error during full or deps dispatch acks affected messages without marking failed", async () => {
+  test("D1 quota error during full or deps dispatch acks affected messages and releases tracked jobs", async () => {
     const h = setup();
     h.liveJobsById([
       makeJob({ id: "jf", generation: 1 }),
@@ -904,7 +904,7 @@ describe("mirror-queue invariants (Spec)", () => {
       expect(m.ack).toHaveBeenCalledTimes(1);
       expect(m.retry).not.toHaveBeenCalled();
     }
-    expect(h.finishSpy).not.toHaveBeenCalled();
+    expect(h.finishSpy).toHaveBeenCalledTimes(2);
 
     h.dispatchSpy.mockClear();
     h.dispatchSpy.mockRejectedValueOnce(QUOTA_ERR);
@@ -922,7 +922,7 @@ describe("mirror-queue invariants (Spec)", () => {
       expect(m.ack).toHaveBeenCalledTimes(1);
       expect(m.retry).not.toHaveBeenCalled();
     }
-    expect(h.finishSpy).not.toHaveBeenCalled();
+    expect(h.finishSpy).toHaveBeenCalledTimes(3);
   });
 
   test("Error in finishTrackedJobs during final-attempt failure handling is logged and retries msgs", async () => {

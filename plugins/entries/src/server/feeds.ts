@@ -30,6 +30,7 @@ function stripCdataEnd(value: string): string {
 
 async function loadFeedData(
   d1: D1Database,
+  deps: Set<string> | undefined,
   localeParam?: string,
   host?: {
     kernel: {
@@ -68,7 +69,6 @@ async function loadFeedData(
     }
     throw err;
   }
-  const deps = getActiveReadTraceDeps(d1);
   deps?.add("site:siteName");
   deps?.add("site:siteDescription");
   const site = batch.site;
@@ -146,6 +146,7 @@ async function serveFeed(
   const origin = new URL(c.req.url).origin;
   const { site, locale, items } = await loadFeedData(
     c.get("rawDb"),
+    getActiveReadTraceDeps(c.env?.DB) ?? getActiveReadTraceDeps(c.get("rawDb")),
     localeParam,
     c.get("pluginHost"),
   );

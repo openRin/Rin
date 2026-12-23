@@ -37,6 +37,7 @@ export interface EntryWriteBatchHookPayload {
   readonly entryId: number;
   readonly entrySlug?: string;
   readonly isNew: boolean;
+  readonly previousCategoryId?: number | null;
   readonly body: Record<string, unknown>;
   readonly pluginMeta?: Readonly<Record<string, unknown>>;
   readonly nowIso: string;

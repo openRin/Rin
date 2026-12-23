@@ -1,6 +1,10 @@
 import type { RinEnv } from "@openrin/server";
 import { resolveMirrorBucket } from "@openrin/server/bindings";
-import { syncPageInputDepsInR2 } from "@openrin/server/input-provenance";
+import {
+  normalizePageInputDepTags,
+  PAGE_INPUT_DEPS_R2_KEY,
+  syncPageInputDepsInR2,
+} from "@openrin/server/input-provenance";
 import { findActiveJobByDedupeKey } from "@openrin/server/task-manager";
 import { collectPurgeUrls, filterKeyGroups, r2KeyToPublicPath } from "./paths.ts";
 import type { PreparedMirrorPlan } from "./plan.ts";
@@ -12,6 +16,7 @@ import {
   purgeCloudflareZoneUrls,
   readMirrorJson,
   readMirrorManifest,
+  writeMirrorJson,
   writeMirrorManifest,
 } from "./storage.ts";
 import { finishMirrorTaskIfLive, isMirrorTaskSuperseded } from "./task-job-sync.ts";
@@ -97,10 +102,6 @@ export async function finalizeSmallMirrorPlan(
   } = outcome;
   const deleted = new Set([...plan.keysToDelete, ...goneKeys]);
   const allKeysToDelete = [...deleted];
-  // A later plugin collection failure can carry these groups back into the active set.
-  const survivingGroups = (groups?: Record<string, string[]>) =>
-    deleted.size ? filterKeyGroups(groups, (key) => !deleted.has(key)) : groups;
-
   // Older full plans didn't carry the prior manifest. Only a failed render needs it.
   const fallback =
     failedKeys.length && plan.scope === "full" && !plan.prevKeys
@@ -114,14 +115,25 @@ export async function finalizeSmallMirrorPlan(
     plan.prevKeys ?? fallback?.keys ?? plan.baseKeys,
     allKeysToDelete,
   );
+  const live = deleted.size || failedKeys.length ? new Set(keys) : null;
+  const survivingGroups = (groups?: Record<string, string[]>) =>
+    live ? filterKeyGroups(groups, (key) => live.has(key)) : groups;
   const hashes = { ...(plan.prevHashes ?? fallback?.hashes), ...outcome.hashes };
   for (const key of allKeysToDelete) delete hashes[key];
 
   if (await isMirrorTaskSuperseded(env.DB, taskJobId, taskGeneration)) {
-    return { deleted: 0, purged: 0, durationMs: 0 };
+    return { skipped: true, deleted: 0, purged: 0, durationMs: 0 };
   }
   await deleteR2KeysBulk(bucket, allKeysToDelete);
-  if (depEntries.length || allKeysToDelete.length) {
+  if (plan.resetDeps && plan.scope === "full") {
+    // Replacing corrupt state must also discard malformed rows outside the new inventory.
+    const byPath = Object.fromEntries(
+      depEntries
+        .map(({ path, tags }) => [path, normalizePageInputDepTags(tags).sort()] as const)
+        .filter(([, tags]) => tags.length),
+    );
+    await writeMirrorJson(bucket, PAGE_INPUT_DEPS_R2_KEY, { version: 1, byPath });
+  } else if (depEntries.length || allKeysToDelete.length) {
     const deletedPaths = new Set<string>();
     for (const key of allKeysToDelete) {
       const publicPath = r2KeyToPublicPath(key);

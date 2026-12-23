@@ -45,7 +45,8 @@ function createMemoryBucket() {
         store.delete(key);
       }
     },
-    head: async () => null,
+    head: async (key: string) =>
+      store.has(key) ? { customMetadata: store.get(key)?.opts?.customMetadata } : null,
     list: async () => ({ objects: [], truncated: false, delimitedPrefixes: [] }),
   } as unknown as R2Bucket;
   return { bucket, store, putCalls, deleteCalls };
@@ -63,7 +64,7 @@ describe("r2-mirror hash-skip, failure accuracy, category filter & coalescing", 
     );
     spies.push(ssrSpy);
 
-    const { bucket, putCalls } = createMemoryBucket();
+    const { bucket, store, putCalls } = createMemoryBucket();
     const env = { DB: {} as D1Database, SITE_ORIGIN: "https://blog.example" } as unknown as RinEnv;
     const expectedHash = await computeMirrorContentHash(
       "text/html; charset=utf-8",
@@ -71,6 +72,10 @@ describe("r2-mirror hash-skip, failure accuracy, category filter & coalescing", 
       new TextEncoder().encode(html),
     );
 
+    store.set("post/same/index.html", {
+      body: html,
+      opts: { customMetadata: { mirrorHash: expectedHash } },
+    });
     const skipped = await renderPathToR2Detailed(
       bucket,
       env,
@@ -103,6 +108,26 @@ describe("r2-mirror hash-skip, failure accuracy, category filter & coalescing", 
     expect(written.status).toBe("written");
     expect(written.hash).toBe(expectedHash);
     expect(putCalls).toEqual(["post/same/index.html"]);
+
+    // A different publisher put bytes but died before publishing its manifest.
+    ssrSpy.mockResolvedValueOnce(new Response("interrupted"));
+    const render = () =>
+      renderPathToR2Detailed(
+        bucket,
+        env,
+        "https://blog.example",
+        "/post/same",
+        undefined,
+        DEFAULT_R2_CACHE_CONFIG,
+        undefined,
+        expectedHash,
+      );
+    expect((await render()).status).toBe("written");
+    expect((await render()).status).toBe("written");
+    expect(new TextDecoder().decode(store.get("post/same/index.html")!.body as Uint8Array)).toBe(
+      html,
+    );
+    expect((await render()).status).toBe("unchanged");
 
     let bodyCanceled = false;
     ssrSpy.mockImplementationOnce(
@@ -181,6 +206,10 @@ describe("r2-mirror hash-skip, failure accuracy, category filter & coalescing", 
       "no-cache, max-age=0, must-revalidate",
       new TextEncoder().encode("<html>same</html>"),
     );
+    store.set("index.html", {
+      body: "<html>same</html>",
+      opts: { customMetadata: { mirrorHash: sameHash } },
+    });
     store.set(MANIFEST_KEY, {
       body: JSON.stringify({
         epoch: 2,

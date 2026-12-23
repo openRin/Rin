@@ -1,7 +1,8 @@
 import type { RinEnv } from "@openrin/server";
 import { resolveTaskQueue } from "@openrin/server/bindings";
 import { syncPageInputDepsInR2 } from "@openrin/server/input-provenance";
-import { chunkValues } from "./plan.ts";
+import { FEED_OR_META_PATH_RE } from "./paths.ts";
+import type { PreparedMirrorPlan } from "./plan.ts";
 import { renderBatchToR2Detailed, runBounded } from "./render.ts";
 import { readMirrorJson, writeMirrorJson } from "./storage.ts";
 import { isMirrorTaskSuperseded } from "./task-job-sync.ts";
@@ -14,6 +15,37 @@ import {
 } from "./types.ts";
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+// Allow feed fan-out alongside the normal HTML batch, without raising
+// the HTML ceiling or overriding a configured Worker cap.
+export function canRenderInline(env: RinEnv, plan: PreparedMirrorPlan, size: number) {
+  const paths = plan.pathsToWrite;
+  if (paths.length <= size) return true;
+  return (
+    plan.scope === "deps" &&
+    !("RIN_MIRROR_BATCH_SIZE" in env) &&
+    paths.length <= 12 &&
+    paths.filter((path) => !FEED_OR_META_PATH_RE.test(path)).length <= size
+  );
+}
+
+// Cloudflare enforces both count and byte limits per sendBatch.
+function* queueBatches(messages: { body: unknown }[]) {
+  const encoder = new TextEncoder();
+  let batch: typeof messages = [];
+  let bytes = 0;
+  for (const message of messages) {
+    const size = encoder.encode(JSON.stringify(message.body)).byteLength + 128;
+    if (batch.length && (batch.length === 100 || bytes + size > 250_000)) {
+      yield batch;
+      batch = [];
+      bytes = 0;
+    }
+    batch.push(message);
+    bytes += size;
+  }
+  if (batch.length) yield batch;
+}
 
 export async function enqueueChunks(
   queue: Queue<unknown>,
@@ -28,7 +60,7 @@ export async function enqueueChunks(
       await send();
     }
   }
-  for (const batch of chunkValues(messages, 100)) {
+  for (const batch of queueBatches(messages)) {
     if (queue.sendBatch) {
       try {
         await retry(() => queue.sendBatch(batch));

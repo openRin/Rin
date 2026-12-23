@@ -295,6 +295,10 @@ describe("sync-chunked invariants (black-box)", () => {
     // 1) sendBatch fails once, succeeds on retry -> no single fallback.
     const mem1 = createInMemoryBucket();
     mem1.store.set(MANIFEST_KEY, JSON.stringify(manifest));
+    mem1.store.set(
+      inputProvMod.PAGE_INPUT_DEPS_R2_KEY,
+      JSON.stringify({ byPath: { "/p0": ["entry:1"] } }),
+    );
     const q1 = createFakeQueue({ failSendBatchTimes: 1 });
     const r1 = await dispatchMirrorSyncChunked(
       makeEnv(mem1.bucket, q1.binding, 2),
@@ -315,6 +319,7 @@ describe("sync-chunked invariants (black-box)", () => {
     expect(allMsgs).toHaveLength(6);
     for (const msg of allMsgs) {
       expect(msg.type).toBe("mirror:render-batch");
+      expect(msg.data).toHaveProperty("preloadedSite.siteName");
       const allowedKeys = new Set(msg.data.paths.map(publicPathToR2Key));
       expect(Object.keys(msg.data.prevHashes ?? {}).sort()).toEqual([...allowedKeys].sort());
       for (const hk of allowedKeys) {
@@ -325,6 +330,10 @@ describe("sync-chunked invariants (black-box)", () => {
     // 2) sendBatch fails twice -> bounded-concurrency single send fallback (maxInFlight <= 4).
     const mem2 = createInMemoryBucket();
     mem2.store.set(MANIFEST_KEY, JSON.stringify(manifest));
+    mem2.store.set(
+      inputProvMod.PAGE_INPUT_DEPS_R2_KEY,
+      JSON.stringify({ byPath: { "/p0": ["entry:1"] } }),
+    );
     const q2 = createFakeQueue({ failSendBatchTimes: 99, failSendOnce: true });
     const r2 = await dispatchMirrorSyncChunked(
       makeEnv(mem2.bucket, q2.binding, 2),
@@ -342,6 +351,10 @@ describe("sync-chunked invariants (black-box)", () => {
     try {
       const mem3 = createInMemoryBucket();
       mem3.store.set(MANIFEST_KEY, JSON.stringify(manifest));
+      mem3.store.set(
+        inputProvMod.PAGE_INPUT_DEPS_R2_KEY,
+        JSON.stringify({ byPath: { "/p0": ["entry:1"] } }),
+      );
       const q3 = createFakeQueue({ failSendBatchTimes: 99, failSendAlways: true });
       let thrown: unknown;
       try {
@@ -365,6 +378,10 @@ describe("sync-chunked invariants (black-box)", () => {
     // 4) Large plan without TASK_QUEUE throws loudly.
     const mem4 = createInMemoryBucket();
     mem4.store.set(MANIFEST_KEY, JSON.stringify(manifest));
+    mem4.store.set(
+      inputProvMod.PAGE_INPUT_DEPS_R2_KEY,
+      JSON.stringify({ byPath: { "/p0": ["entry:1"] } }),
+    );
     await expect(
       dispatchMirrorSyncChunked(makeEnv(mem4.bucket, undefined, 2), "https://example.com", {
         scope: "deps",
@@ -914,4 +931,29 @@ describe("sync-chunked invariants (black-box)", () => {
       depsSpy.mockRestore();
     }
   });
+});
+
+test("render batches respect UTF-8 byte limits and omit oversized site settings", async () => {
+  const paths = Array.from({ length: 40 }, (_, i) => `/post/${i}`);
+  const plan = makePreparedPlan(paths);
+  const spy = spyOn(planMod, "prepareMirrorPlan").mockResolvedValue(plan);
+  try {
+    for (const size of [9500, 12000]) {
+      plan.preloadedSite = { siteName: "界".repeat(size) } as PreparedMirrorPlan["preloadedSite"];
+      const mem = createInMemoryBucket();
+      const q = createFakeQueue();
+      await dispatchMirrorSyncChunked(makeEnv(mem.bucket, q.binding, 2), "https://example.com", {
+        scope: "deps",
+        paths,
+      });
+      expect(q.sentBatches.flat()).toHaveLength(20);
+      for (const batch of q.sentBatches) {
+        expect(new TextEncoder().encode(JSON.stringify(batch)).byteLength).toBeLessThan(250_000);
+      }
+      if (size === 9500) expect(q.sentBatches.length).toBeGreaterThan(1);
+      else expect(q.sentBatches.flat()[0]!.body).not.toHaveProperty("data.preloadedSite");
+    }
+  } finally {
+    spy.mockRestore();
+  }
 });

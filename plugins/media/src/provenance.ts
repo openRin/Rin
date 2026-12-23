@@ -17,10 +17,12 @@ export const MEDIA_RULES: TableProvenanceRule[] = [
 
 export function traceMediaLookup(session: unknown) {
   const deps = getActiveReadTraceDeps(session);
-  const hadCatalog = deps?.has("media:catalog");
+  const coarse = ["media:catalog", "table:media_assets", "table:media_variants"].filter(
+    (tag) => !deps?.has(tag),
+  );
   return (rows: readonly { asset_id?: number | null }[]) => {
     if (!deps) return;
-    if (!hadCatalog) deps.delete("media:catalog");
+    for (const tag of coarse) deps.delete(tag);
     for (const row of rows) if (row.asset_id) deps.add(`media:${row.asset_id}`);
   };
 }

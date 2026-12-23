@@ -132,10 +132,13 @@ export async function renderPathToR2Detailed(
     const bytes = new Uint8Array(await response.arrayBuffer());
     const hash = await computeMirrorContentHash(contentType, cacheControl, bytes);
     const result = { key, pathname, deps: [...traceDeps], hash };
-    if (hash === prevHash) return { ...result, status: "unchanged" };
+    // A cancelled publisher may have replaced the bytes without committing its manifest.
+    const current =
+      (fence?.taskJobId && env.DB) || hash === prevHash ? await bucket.head(key) : null;
+    if (hash === prevHash && current?.customMetadata?.mirrorHash === hash)
+      return { ...result, status: "unchanged" };
     let onlyIf: R2Conditional | undefined;
     if (fence?.taskJobId && env.DB) {
-      const current = await bucket.head(key);
       if (await isMirrorTaskSuperseded(env.DB, fence.taskJobId, fence.taskGeneration)) {
         return { key, pathname, status: "failed" };
       }
@@ -146,6 +149,7 @@ export async function renderPathToR2Detailed(
           : { etagDoesNotMatch: "*" };
     }
     const stored = await putR2WithRetry(bucket, key, bytes, {
+      customMetadata: { mirrorHash: hash },
       httpMetadata: { contentType, cacheControl },
       ...(onlyIf ? { onlyIf } : {}),
     });

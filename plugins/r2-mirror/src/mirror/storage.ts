@@ -2,6 +2,7 @@ import type { MirrorStatusDTO } from "@openrin/blog-core/contracts";
 import { DEFAULT_R2_CACHE_CONFIG, normalizeR2CacheConfig } from "@openrin/contracts";
 import { isMissingTableError, SETTING_KEYS } from "@openrin/core";
 import type { RinEnv } from "@openrin/server";
+import { PAGE_INPUT_DEPS_R2_KEY } from "@openrin/server/input-provenance";
 import { putR2WithRetry } from "./r2-retry.ts";
 import { invalidateMirrorStatusCache, writeMirrorSummary } from "./status-cache.ts";
 import {
@@ -124,10 +125,49 @@ export async function purgeCloudflareZoneUrls(env: RinEnv, urls: readonly string
   return purged;
 }
 
+function stringList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((s) => typeof s === "string" && s.trim());
+}
+
+export async function readDepsState(bucket: R2Bucket) {
+  try {
+    const index = await readMirrorJson<{ version?: number; byPath?: Record<string, unknown> }>(
+      bucket,
+      PAGE_INPUT_DEPS_R2_KEY,
+    );
+    const paths = index?.byPath;
+    // The SDK already routes missing/empty indexes to the public fallback.
+    // A malformed but nonempty map can instead look like a healthy miss.
+    if (!paths || typeof paths !== "object") return "empty";
+    const entries = Object.entries(paths);
+    if (!entries.length) return "empty";
+    if (
+      Array.isArray(paths) ||
+      (index?.version !== undefined && index.version !== 1) ||
+      !entries.every(([path, tags]) => path.startsWith("/") && stringList(tags) && tags.length > 0)
+    )
+      return "malformed";
+    return "valid";
+  } catch (err) {
+    if (err instanceof SyntaxError) return "empty";
+    throw err;
+  }
+}
+
 export async function readMirrorManifest(bucket: R2Bucket): Promise<MirrorManifest | null> {
   try {
     const manifest = await readMirrorJson<MirrorManifest>(bucket, MANIFEST_KEY);
-    if (!Array.isArray(manifest?.keys)) return null;
+    if (!manifest || !stringList(manifest.keys)) return null;
+    for (const group of [manifest.entryKeys, manifest.pluginKeys]) {
+      if (
+        group !== undefined &&
+        (!group ||
+          typeof group !== "object" ||
+          Array.isArray(group) ||
+          !Object.values(group).every(stringList))
+      )
+        return null;
+    }
     const { epoch, keys, entryKeys, pluginKeys, hashes } = manifest;
     return { epoch, keys, entryKeys, pluginKeys, hashes };
   } catch (err) {
@@ -174,7 +214,8 @@ export async function readLatestMirrorJob(db?: D1Database): Promise<MirrorJob | 
         `SELECT status, total, completed, COALESCE(started_at, created_at) AS startedAt,
         updated_at AS updatedAt, finished_at AS finishedAt, last_error AS error,
         CASE WHEN json_valid(meta_json) THEN meta_json END AS meta
-       FROM background_jobs WHERE dedupe_key = 'mirror:full' AND status != 'cancelled'
+       FROM background_jobs WHERE (dedupe_key = 'mirror:full' OR phase = 'mirror:failed-full'
+        OR (type = 'mirror:sync' AND title = 'adminSettings.mirrorTaskFull')) AND status != 'cancelled'
        ORDER BY updated_at DESC LIMIT 1`,
       )
       .first<{

@@ -22,6 +22,7 @@ import {
   isMissingTableError,
   safeJson,
 } from "@openrin/core";
+import { getActiveReadTraceDeps } from "@openrin/server/input-provenance";
 
 interface RawMomentRow {
   id: number;
@@ -91,6 +92,8 @@ export async function fetchMomentsPageFast(
     const countRow = (results[idx + 1]?.results?.[0] ?? null) as { total?: number } | null;
     const total = Number(countRow?.total ?? momentRows.length);
 
+    const deps = getActiveReadTraceDeps(session);
+    if (deps) for (const row of momentRows) deps.add(`moment:${row.id}`);
     const parsedMoments = momentRows.map((r) => {
       const translations = safeJson<MomentTranslationsMap>(r.translations_json, {});
       const rawMedia = safeJson<string[]>(r.media_json, []);
