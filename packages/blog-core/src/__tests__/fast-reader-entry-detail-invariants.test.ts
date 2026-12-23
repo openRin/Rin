@@ -804,6 +804,57 @@ describe("Track 1 — Spec & Invariant Tests", () => {
       expect(r2.buildEntry("zh-CN")).toBeNull();
     });
 
+    test("four consecutive missing-column failures stop at 4 batch calls (max retry limit) and reject", async () => {
+      const sqlite = createSqliteDb();
+      addEntry(sqlite, {
+        slug: "retry-cap",
+        passwordHash: "h",
+        translations: [{ locale: "zh-CN" }],
+      });
+      const h = createHarness(sqlite);
+      const errors = [
+        new Error("D1_ERROR: no such column: e.allow_raw_html"),
+        new Error("D1_ERROR: no such column: e.password_hint"),
+        new Error("D1_ERROR: no such column: e.password_hash"),
+        new Error("D1_ERROR: no such column: e.allow_raw_html"),
+      ];
+      let thrown = 0;
+      h.setBatchInterceptor(async () => {
+        throw errors[thrown++] ?? errors[3];
+      });
+      const preloadedSite = makePreloadedSite({}, { siteName: "Preloaded During Cap" });
+
+      await expect(fetchEntryPageFast(h.d1, "retry-cap", preloadedSite)).rejects.toThrow(
+        "D1_ERROR: no such column: e.allow_raw_html",
+      );
+      expect(thrown).toBe(4);
+      expect(h.stats.batchCalls).toBe(4);
+    });
+
+    test("unhandled required-column error immediately rejects after 1 batch call while genuine missing-table errors fall back to null", async () => {
+      const sqlite = createSqliteDb();
+      addEntry(sqlite, { slug: "req-col", translations: [{ locale: "zh-CN" }] });
+      const hCol = createHarness(sqlite);
+      hCol.setBatchError(new Error("D1_ERROR: no such column: e.slug"));
+
+      await expect(fetchEntryPageFast(hCol.d1, "req-col")).rejects.toThrow(
+        "D1_ERROR: no such column: e.slug",
+      );
+      expect(hCol.stats.batchCalls).toBe(1);
+
+      for (const tableError of [
+        "D1_ERROR: no such table: entries",
+        "D1_ERROR: no such table: site_settings",
+      ]) {
+        const hTable = createHarness(sqlite);
+        hTable.setBatchError(new Error(tableError));
+        const res = await fetchEntryPageFast(hTable.d1, "req-col");
+        expect(hTable.stats.batchCalls).toBe(1);
+        expect(res.site).toBe(DEFAULT_PUBLIC_SITE_CONFIG);
+        expect(res.buildEntry("zh-CN")).toBeNull();
+      }
+    });
+
     test("unexpected DB errors propagate and are never silently swallowed", async () => {
       const sqlite = createSqliteDb();
       addEntry(sqlite, { slug: "err-post", translations: [{ locale: "zh-CN" }] });
@@ -1926,29 +1977,6 @@ describe("Track 2 — [provisional] Characterization Tests", () => {
     expect(entry.passwordHint).toBeNull();
     expect(entry.summary).toBe("visible summary");
     expect(entry.renderedHtml).toBe("<p>NOW VISIBLE</p>");
-  });
-
-  test("[provisional] four consecutive schema failures stop at 4 batch calls (max retry limit) and fall back to null buildEntry", async () => {
-    const sqlite = createSqliteDb();
-    addEntry(sqlite, { slug: "retry-cap", passwordHash: "h", translations: [{ locale: "zh-CN" }] });
-    const h = createHarness(sqlite);
-    const errors = [
-      new Error("D1_ERROR: no such column: e.allow_raw_html"),
-      new Error("D1_ERROR: no such column: e.password_hint"),
-      new Error("D1_ERROR: no such column: e.password_hash"),
-      new Error("D1_ERROR: no such column: e.allow_raw_html"),
-    ];
-    let thrown = 0;
-    h.setBatchInterceptor(async () => {
-      throw errors[thrown++] ?? errors[3];
-    });
-    const preloadedSite = makePreloadedSite({}, { siteName: "Preloaded During Cap" });
-
-    const res = await fetchEntryPageFast(h.d1, "retry-cap", preloadedSite);
-    expect(thrown).toBe(4);
-    expect(h.stats.batchCalls).toBe(4);
-    expect(res.site).toBe(preloadedSite);
-    expect(res.buildEntry("zh-CN")).toBeNull();
   });
 
   test("[provisional] non-missing-column error on the 4th attempt propagates after exactly 4 batch calls", async () => {
