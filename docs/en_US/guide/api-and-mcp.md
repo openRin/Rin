@@ -18,7 +18,7 @@ Token capabilities depend on your role:
 ## Calling the REST API
 
 ```bash
-# List entries
+# List entries (supports type, status, sort=updated|created|published)
 curl -H "Authorization: Bearer rin_pat_YOUR_TOKEN" \
   https://blog.example.com/api/v1/admin/entries
 

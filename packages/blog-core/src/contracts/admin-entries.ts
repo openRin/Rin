@@ -2,6 +2,9 @@ import type { EntryFeatures, RenderMode, SupportedLocale, TocItem } from "@openr
 import * as v from "@openrin/contracts/validate";
 import type { CategorySummaryDTO, EntryStatus, EntryType } from "./entries.ts";
 
+export const ADMIN_ENTRY_SORTS = ["updated", "created", "published"] as const;
+export type AdminEntrySort = (typeof ADMIN_ENTRY_SORTS)[number];
+
 export interface AdminEntryTranslationSummary {
   locale: SupportedLocale;
   title: string;
@@ -20,6 +23,7 @@ export interface AdminEntryListItemDTO {
   passwordHint?: string | null;
   coverImage: string | null;
   publishedAt: string | null;
+  createdAt: string;
   updatedAt: string;
   authorId: number;
   authorName: string;
@@ -54,6 +58,7 @@ export interface AdminEntryDetailDTO {
   passwordHint?: string | null;
   coverImage: string | null;
   publishedAt: string | null;
+  createdAt: string;
   updatedAt: string;
   authorId: number;
   tagSlugs: string[];
