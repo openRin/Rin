@@ -10,6 +10,14 @@ import {
   parseAdminEntryAssets,
   partitionClientAssets,
 } from "./bundle-sizes.ts";
+import {
+  classifySourcePath,
+  computeHotspots,
+  countBranches,
+  measureCodeHealth,
+  parseJscpdJson,
+  parseKnipJson,
+} from "./code-health.ts";
 import { compareReports, renderPrComment } from "./compare.ts";
 import { buildDashboardSite } from "./dashboard.ts";
 import { DASHBOARD_I18N, DASHBOARD_LOCALES } from "./dashboard-i18n.ts";
@@ -20,6 +28,7 @@ import { appendSnapshot, getLatestBaseline } from "./history.ts";
 import {
   type BenchReport,
   type BenchSnapshot,
+  type CodeHealthReport,
   computeLatencyStats,
   type FreeTierBudgetReport,
   toMarkdownSummary,
@@ -542,5 +551,205 @@ describe("bench helpers", () => {
     expect(byId.get("entry_publish_full_sync")?.d1RowsWrittenPerOp ?? 999).toBeLessThan(150);
     const d1Written = report.resources.find((r) => r.id === "d1_rows_written");
     expect(d1Written?.dailyUsage ?? Number.POSITIVE_INFINITY).toBeLessThan(4_000);
+  });
+
+  test("code-health helpers classify paths, count branches, rank hotspots, and parse knip/jscpd JSON", () => {
+    expect(classifySourcePath("plugins/r2-mirror/src/mirror/plan.ts")).toBe("src");
+    expect(classifySourcePath("plugins/r2-mirror/src/__tests__/plan.test.ts")).toBe("test");
+    expect(classifySourcePath("tests/ssr/ssr.test.ts")).toBe("test");
+    expect(classifySourcePath("migrations/0001_init.sql")).toBe("ignore");
+    expect(classifySourcePath("packages/blog-core/src/index.d.ts")).toBe("ignore");
+
+    const br = countBranches("// if (ignored)\nif (a && b) {\n  return c ? d : e;\n}\n");
+    expect(br).toBe(3);
+
+    const hotspots = computeHotspots(
+      [
+        { file: "plugins/a.ts", loc: 500, branches: 50 },
+        { file: "plugins/b.ts", loc: 80, branches: 20 },
+        { file: "scripts/bench/dashboard-client.ts", loc: 700, branches: 80 },
+        { file: "plugins/c.ts", loc: 300, branches: 90 },
+      ],
+      new Map([
+        ["plugins/a.ts", 10],
+        ["plugins/b.ts", 99],
+        ["scripts/bench/dashboard-client.ts", 50],
+        ["plugins/c.ts", 20],
+      ]),
+    );
+    expect(hotspots.map((h) => h.file)).toEqual(["plugins/c.ts", "plugins/a.ts"]);
+
+    const knip = parseKnipJson(
+      JSON.stringify({
+        issues: [
+          {
+            file: "scripts/old.ts",
+            files: [{ name: "scripts/old.ts" }],
+            exports: [{ name: "foo" }, { name: "bar" }],
+            types: [{ name: "Baz" }],
+            dependencies: [{ name: "pkg-a" }],
+            devDependencies: [],
+            unlisted: [{ name: "pkg-b" }],
+            duplicates: [],
+          },
+        ],
+      }),
+    );
+    expect(knip.available).toBe(true);
+    expect(knip.unusedFiles).toBe(1);
+    expect(knip.unusedExports).toBe(2);
+    expect(knip.unusedTypes).toBe(1);
+    expect(knip.unusedDeps).toBe(1);
+    expect(knip.unlistedDeps).toBe(1);
+    expect(knip.totalIssues).toBe(6);
+    expect(knip.topFiles[0]).toEqual({
+      file: "scripts/old.ts",
+      issues: 6,
+      kinds: ["files", "exports", "types", "deps", "unlisted"],
+    });
+
+    const jscpd = parseJscpdJson(
+      JSON.stringify({
+        statistics: {
+          total: { clones: 2, duplicatedLines: 30, lines: 1000, percentage: 3.016 },
+        },
+        duplicates: [
+          {
+            lines: 10,
+            firstFile: { name: "/repo/a.ts", startLoc: { line: 1 }, endLoc: { line: 10 } },
+            secondFile: { name: "/repo/b.ts", startLoc: { line: 5 }, endLoc: { line: 14 } },
+          },
+          {
+            lines: 20,
+            firstFile: { name: "/repo/c.ts", startLoc: { line: 2 }, endLoc: { line: 21 } },
+            secondFile: { name: "/repo/d.ts", startLoc: { line: 9 }, endLoc: { line: 28 } },
+          },
+        ],
+      }),
+      "/repo",
+    );
+    expect(jscpd.available).toBe(true);
+    expect(jscpd.percentage).toBe(3.02);
+    expect(jscpd.topClones.map((c) => c.firstFile)).toEqual(["c.ts", "a.ts"]);
+    expect(jscpd.topClones[0]?.lines).toBe(20);
+  });
+
+  test("compareReports, renderPrComment, and buildDashboardSite support codeHealth snapshots", () => {
+    const makeHealth = (
+      srcLoc: number,
+      testLoc: number,
+      dupPct: number,
+      unusedFiles: number,
+    ): CodeHealthReport => ({
+      summary: {
+        srcFiles: 100,
+        srcLoc,
+        testFiles: 40,
+        testLoc,
+        testSrcRatio: Number((testLoc / srcLoc).toFixed(3)),
+        churnWindowDays: 30,
+      },
+      hotspots: [
+        {
+          file: "plugins/r2-mirror/src/mirror/plan.ts",
+          score: 20108,
+          churn: 22,
+          loc: 796,
+          branches: 118,
+        },
+      ],
+      knip: {
+        available: true,
+        totalIssues: 10 + unusedFiles,
+        unusedFiles,
+        unusedExports: 5,
+        unusedTypes: 3,
+        unusedDeps: 2,
+        unlistedDeps: 0,
+        duplicates: 0,
+        topFiles: [{ file: "scripts/dead.ts", issues: 3, kinds: ["files", "exports"] }],
+      },
+      jscpd: {
+        available: true,
+        clones: 12,
+        duplicatedLines: 200,
+        totalLines: 10000,
+        percentage: dupPct,
+        topClones: [
+          {
+            firstFile: "plugins/a.ts",
+            firstStartLine: 10,
+            firstEndLine: 25,
+            secondFile: "plugins/b.ts",
+            secondStartLine: 30,
+            secondEndLine: 45,
+            lines: 16,
+          },
+        ],
+      },
+    });
+
+    const base = makeReport({ codeHealth: makeHealth(50000, 30000, 2.0, 2) });
+    const curr = makeReport({ codeHealth: makeHealth(48000, 32000, 2.8, 4) });
+    const cmp = compareReports(curr, base);
+    expect(cmp.codeHealth.find((m) => m.id === "health/src_loc")?.delta).toBe(-2000);
+    expect(cmp.codeHealth.find((m) => m.id === "health/test_loc")?.higherIsBetter).toBe(true);
+    expect(cmp.warnings.some((w) => w.includes("health/jscpd_dup_pct"))).toBe(true);
+    expect(cmp.warnings.some((w) => w.includes("health/knip_unused_files"))).toBe(true);
+
+    const md = toMarkdownSummary(curr);
+    expect(md).toContain("### Code Health & Entropy");
+    expect(md).toContain("plugins/r2-mirror/src/mirror/plan.ts");
+
+    const comment = renderPrComment(
+      curr,
+      {
+        sha: "1111111abcdef",
+        shortSha: "1111111",
+        timestamp: "2026-12-22T00:00:00.000Z",
+        message: "base",
+        ref: "main",
+        report: base,
+      },
+      { headSha: "2222222abcdef" },
+    );
+    expect(comment).toContain("#### Code Health & Entropy");
+    expect(comment).toContain("health/src_loc");
+
+    const dir = mkdtempSync(join(tmpdir(), "rin-bench-health-site-"));
+    try {
+      const history = appendSnapshot(null, {
+        sha: "abc1234567",
+        shortSha: "abc1234",
+        timestamp: "2026-12-23T00:00:00.000Z",
+        message: "health snapshot",
+        ref: "main",
+        report: curr,
+      });
+      buildDashboardSite(history, dir);
+      const html = readFileSync(join(dir, "index.html"), "utf8");
+      const css = readFileSync(join(dir, "styles.css"), "utf8");
+      const js = readFileSync(join(dir, "app.js"), "utf8");
+      expect(html).toContain('data-tab="health"');
+      expect(html).toContain("health-view-wrap");
+      expect(css).not.toMatch(/border-left|border-inline-start/);
+      expect(js).not.toContain("innerHTML");
+      expect(js).toContain("health/src_loc");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("measureCodeHealth runs end-to-end with knip and jscpd on rin", async () => {
+    const rinRoot = join(import.meta.dir, "../..");
+    const report = await measureCodeHealth(rinRoot);
+    expect(report.summary.srcLoc).toBeGreaterThan(10_000);
+    expect(report.summary.testLoc).toBeGreaterThan(5_000);
+    expect(report.summary.testSrcRatio).toBeGreaterThan(0);
+    expect(report.hotspots.length).toBeGreaterThan(0);
+    expect(report.hotspots.length).toBeLessThanOrEqual(10);
+    expect(report.knip.available).toBe(true);
+    expect(report.jscpd.available).toBe(true);
+    expect(report.jscpd.totalLines).toBeGreaterThan(0);
   });
 });

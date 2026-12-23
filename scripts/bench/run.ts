@@ -2,6 +2,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { measureAllBundles } from "./bundle-sizes.ts";
+import { measureCodeHealth } from "./code-health.ts";
 import { renderPrComment } from "./compare.ts";
 import { buildDashboardSite } from "./dashboard.ts";
 import { measureFreeTierBudget } from "./free-tier-budget.ts";
@@ -9,7 +10,7 @@ import { appendSnapshot, getLatestBaseline, loadHistory, saveHistory } from "./h
 import { measureRuntimePerf } from "./runtime-perf.ts";
 import { type BenchReport, type BenchSnapshot, toMarkdownSummary } from "./types.ts";
 
-type OnlyMode = "all" | "bundle" | "perf" | "budget" | "none";
+type OnlyMode = "all" | "bundle" | "perf" | "budget" | "health" | "none";
 type OutputFormat = "json" | "markdown";
 
 interface CliOptions {
@@ -46,7 +47,15 @@ function parseArgs(argv: readonly string[]): CliOptions {
   for (const arg of argv) {
     if (arg.startsWith("--only=")) {
       const v = arg.slice("--only=".length);
-      if (v === "all" || v === "bundle" || v === "perf" || v === "budget" || v === "none") only = v;
+      if (
+        v === "all" ||
+        v === "bundle" ||
+        v === "perf" ||
+        v === "budget" ||
+        v === "health" ||
+        v === "none"
+      )
+        only = v;
       else throw new Error(`Invalid --only value: ${v}`);
     } else if (arg.startsWith("--format=")) {
       const v = arg.slice("--format=".length);
@@ -106,12 +115,15 @@ async function main() {
       opts.only === "all" || opts.only === "budget"
         ? await measureFreeTierBudget(rinRoot)
         : undefined;
+    const codeHealth =
+      opts.only === "all" || opts.only === "health" ? await measureCodeHealth(rinRoot) : undefined;
     report = {
       generatedAt: new Date().toISOString(),
       bundles,
       d1: perf.d1,
       latency: perf.latency,
       ...(budget ? { budget } : {}),
+      ...(codeHealth ? { codeHealth } : {}),
     };
   }
 

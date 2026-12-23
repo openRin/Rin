@@ -1,6 +1,7 @@
 import {
   type BenchReport,
   type BenchSnapshot,
+  type CodeHealthReport,
   type FreeTierResourceId,
   type FreeTierResourceStatus,
   fmtKiB,
@@ -14,6 +15,26 @@ export const D1_WARN_DELTA = 1;
 export const LATENCY_INFO_PCT = 0.15;
 export const BUDGET_WARN_DELTA_PCT = 0.15;
 export const BUDGET_WARN_MIN_USAGE_PCT = 2;
+export const JSCPD_DUP_WARN_DELTA_PP = 0.5;
+export const KNIP_UNUSED_FILES_WARN_DELTA = 2;
+
+export type CodeHealthMetricId =
+  | "health/src_loc"
+  | "health/test_loc"
+  | "health/test_src_ratio"
+  | "health/jscpd_dup_pct"
+  | "health/jscpd_clones"
+  | "health/knip_total"
+  | "health/knip_unused_files";
+
+export interface CodeHealthMetricComparison {
+  readonly id: CodeHealthMetricId;
+  readonly value: number;
+  readonly unit: "lines" | "ratio" | "pct" | "count";
+  readonly delta: number | null;
+  readonly higherIsBetter: boolean;
+  readonly warn: boolean;
+}
 
 export interface BundleComparison {
   readonly name: string;
@@ -62,7 +83,53 @@ export interface BenchComparison {
   readonly d1: readonly D1Comparison[];
   readonly latency: readonly LatencyComparison[];
   readonly budget: readonly BudgetComparison[];
+  readonly codeHealth: readonly CodeHealthMetricComparison[];
   readonly warnings: readonly string[];
+}
+
+function extractHealthScalars(
+  ch: CodeHealthReport | undefined,
+): Map<
+  CodeHealthMetricId,
+  { value: number; unit: CodeHealthMetricComparison["unit"]; higherIsBetter: boolean }
+> {
+  const map = new Map<
+    CodeHealthMetricId,
+    { value: number; unit: CodeHealthMetricComparison["unit"]; higherIsBetter: boolean }
+  >();
+  if (!ch) return map;
+  map.set("health/src_loc", { value: ch.summary.srcLoc, unit: "lines", higherIsBetter: false });
+  map.set("health/test_loc", { value: ch.summary.testLoc, unit: "lines", higherIsBetter: true });
+  map.set("health/test_src_ratio", {
+    value: ch.summary.testSrcRatio,
+    unit: "ratio",
+    higherIsBetter: true,
+  });
+  if (ch.jscpd.available) {
+    map.set("health/jscpd_dup_pct", {
+      value: ch.jscpd.percentage,
+      unit: "pct",
+      higherIsBetter: false,
+    });
+    map.set("health/jscpd_clones", {
+      value: ch.jscpd.clones,
+      unit: "count",
+      higherIsBetter: false,
+    });
+  }
+  if (ch.knip.available) {
+    map.set("health/knip_total", {
+      value: ch.knip.totalIssues,
+      unit: "count",
+      higherIsBetter: false,
+    });
+    map.set("health/knip_unused_files", {
+      value: ch.knip.unusedFiles,
+      unit: "count",
+      higherIsBetter: false,
+    });
+  }
+  return map;
 }
 
 export function compareReports(
@@ -174,7 +241,35 @@ export function compareReports(
     };
   });
 
-  return { bundles, d1, latency, budget, warnings };
+  const currHealth = extractHealthScalars(current.codeHealth);
+  const baseHealth = extractHealthScalars(baseline?.codeHealth);
+  const codeHealth: CodeHealthMetricComparison[] = [];
+  for (const [id, entry] of currHealth) {
+    const prev = baseHealth.get(id);
+    const delta = prev ? Number((entry.value - prev.value).toFixed(3)) : null;
+    const warn =
+      (id === "health/jscpd_dup_pct" && delta !== null && delta >= JSCPD_DUP_WARN_DELTA_PP) ||
+      (id === "health/knip_unused_files" &&
+        delta !== null &&
+        delta >= KNIP_UNUSED_FILES_WARN_DELTA);
+    if (warn && delta !== null) {
+      if (id === "health/jscpd_dup_pct") {
+        warnings.push(`\`${id}\` increased by +${delta.toFixed(2)}pp (${entry.value.toFixed(2)}%)`);
+      } else {
+        warnings.push(`\`${id}\` increased by +${delta} (${entry.value})`);
+      }
+    }
+    codeHealth.push({
+      id,
+      value: entry.value,
+      unit: entry.unit,
+      delta,
+      higherIsBetter: entry.higherIsBetter,
+      warn,
+    });
+  }
+
+  return { bundles, d1, latency, budget, codeHealth, warnings };
 }
 
 function fmtSignedBytes(delta: number | null, pct: number | null): string {
@@ -290,6 +385,47 @@ export function renderPrComment(
       );
     }
     lines.push("");
+  }
+
+  if (cmp.codeHealth.length > 0) {
+    const fmtHealthVal = (v: number, unit: CodeHealthMetricComparison["unit"]): string => {
+      if (unit === "ratio") return `${v.toFixed(3)}×`;
+      if (unit === "pct") return `${v.toFixed(2)}%`;
+      return Math.round(v).toLocaleString("en-US");
+    };
+    const fmtHealthDelta = (d: number | null, unit: CodeHealthMetricComparison["unit"]): string => {
+      if (d === null) return "new";
+      if (Math.abs(d) < 0.0005) return "±0";
+      const sign = d > 0 ? "+" : "-";
+      if (unit === "ratio") return `${sign}${Math.abs(d).toFixed(3)}×`;
+      if (unit === "pct") return `${sign}${Math.abs(d).toFixed(2)}pp`;
+      return `${sign}${Math.round(Math.abs(d)).toLocaleString("en-US")}`;
+    };
+    lines.push("#### Code Health & Entropy");
+    lines.push("| Metric | Current | Δ |");
+    lines.push("| --- | ---: | ---: |");
+    for (const m of cmp.codeHealth) {
+      const flag = m.warn ? " ⚠️" : "";
+      lines.push(
+        `| \`${m.id}\` | ${fmtHealthVal(m.value, m.unit)} | ${fmtHealthDelta(m.delta, m.unit)}${flag} |`,
+      );
+    }
+    lines.push("");
+    const topHotspots = current.codeHealth?.hotspots.slice(0, 5) ?? [];
+    if (topHotspots.length > 0) {
+      lines.push("<details><summary>Top 5 Churn × LOC Hotspots (30d)</summary>");
+      lines.push("");
+      lines.push("| File | Score | Churn | LOC | Branches |");
+      lines.push("| --- | ---: | ---: | ---: | ---: |");
+      for (const h of topHotspots) {
+        lines.push(
+          `| \`${h.file}\` | ${h.score.toLocaleString("en-US")} | ${h.churn} | ${h.loc} | ${h.branches} |`,
+        );
+      }
+      lines.push("");
+      lines.push("</details>");
+      lines.push("");
+    }
   }
 
   if (changedPlugins.length > 0) {

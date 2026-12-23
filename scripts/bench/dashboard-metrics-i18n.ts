@@ -318,4 +318,60 @@ export const DASHBOARD_METRICS_I18N: Record<string, MetricLocaleMap> = {
     "zh-TW": "Queue 操作",
     ja: "Queue 操作",
   },
+
+  // Code Health & Entropy metrics
+  "health/src_loc": {
+    en: "Source LOC",
+    "zh-CN": "源码行数",
+    "zh-TW": "原始碼行數",
+    ja: "ソース行数",
+  },
+  "health/test_loc": {
+    en: "Test LOC",
+    "zh-CN": "测试行数",
+    "zh-TW": "測試行數",
+    ja: "テスト行数",
+  },
+  "health/test_src_ratio": {
+    en: "Test / Source Ratio",
+    "zh-CN": "测试 / 源码比",
+    "zh-TW": "測試 / 原始碼比",
+    ja: "テスト / ソース比",
+  },
+  "health/jscpd_dup_pct": {
+    en: "Duplication % (jscpd)",
+    "zh-CN": "代码重复率 (jscpd)",
+    "zh-TW": "程式碼重複率 (jscpd)",
+    ja: "重複率 (jscpd)",
+  },
+  "health/jscpd_clones": {
+    en: "Exact Clones (jscpd)",
+    "zh-CN": "重复片段数 (jscpd)",
+    "zh-TW": "重複片段數 (jscpd)",
+    ja: "重複ブロック数 (jscpd)",
+  },
+  "health/knip_total": {
+    en: "knip Total Issues",
+    "zh-CN": "knip 总问题数",
+    "zh-TW": "knip 總問題數",
+    ja: "knip 検出総数",
+  },
+  "health/knip_unused_files": {
+    en: "Unused Files (knip)",
+    "zh-CN": "未使用文件 (knip)",
+    "zh-TW": "未使用檔案 (knip)",
+    ja: "未使用ファイル (knip)",
+  },
+  "health/knip_unused_exports": {
+    en: "Unused Exports & Types",
+    "zh-CN": "未使用导出与类型",
+    "zh-TW": "未使用匯出與型別",
+    ja: "未使用エクスポート・型",
+  },
+  "health/knip_unused_deps": {
+    en: "Unused / Unlisted Deps",
+    "zh-CN": "冗余 / 未声明依赖",
+    "zh-TW": "冗餘 / 未宣告依賴",
+    ja: "未使用・未宣言依存",
+  },
 };
