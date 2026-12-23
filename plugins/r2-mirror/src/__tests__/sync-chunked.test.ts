@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import * as fastReaderMod from "@openrin/blog-core/fast-reader";
 import { DEFAULT_R2_CACHE_CONFIG, type PublicSiteConfig } from "@openrin/contracts";
 import { Kernel } from "@openrin/plugin-kernel";
 import type { RinEnv } from "@openrin/server";
@@ -441,7 +440,7 @@ describe("r2-mirror parallel fan-out chunked sync", () => {
     const { env, stored, sendCalls, sendBatchCalls } = createRealisticMockEnv();
     const paths = Array.from({ length: 8 }, (_, i) => `/post/entry-${i + 1}`);
     const planSpy = spyOn(planMod, "prepareMirrorPlan").mockResolvedValue({
-      scope: "entry",
+      scope: "deps",
       epoch: 10,
       pathsToWrite: paths,
       keysToDelete: [],
@@ -458,7 +457,7 @@ describe("r2-mirror parallel fan-out chunked sync", () => {
     const res = await dispatchMirrorSyncChunked(
       env,
       "https://blog.example.com",
-      { scope: "entry", entryId: 1 },
+      { scope: "deps", paths },
       { trackProgress: false },
     );
 
@@ -617,63 +616,6 @@ describe("r2-mirror parallel fan-out chunked sync", () => {
       expect(sendBatchCalls).toHaveLength(1);
       expect(sendBatchCalls[0]).toHaveLength(5);
     }
-  });
-
-  test("prepareMirrorPlan limits pure static page updates to localized page paths and /sitemap.xml", async () => {
-    const { env, stored } = createRealisticMockEnv();
-    stored.set(
-      MANIFEST_KEY,
-      JSON.stringify({
-        epoch: 5,
-        keys: ["index.html", "archive/index.html", "about/index.html", "en/about/index.html"],
-        entryKeys: {
-          "42": ["about/index.html", "en/about/index.html"],
-          "99": ["post/old-post/index.html", "en/post/old-post/index.html"],
-        },
-      }),
-    );
-
-    const fakeSite = {
-      cacheEpoch: 6,
-      pageSize: 10,
-      i18n: { defaultLocale: "zh-CN", enabledLocales: ["zh-CN", "en"] },
-      modules: { moments: true, friends: true },
-    } as unknown as PublicSiteConfig;
-    const siteSpy = spyOn(fastReaderMod, "fetchSiteContextFast").mockResolvedValue(fakeSite);
-    spies.push(siteSpy);
-
-    const mockBatchResults = (
-      entryRows: Array<{ id: number; slug: string; type: "post" | "page" }>,
-    ) => {
-      env.DB = {
-        prepare: () => ({
-          bind: () => ({}),
-        }),
-        batch: async () => [
-          { results: [{ cnt: 25 }] },
-          { results: [] },
-          { results: entryRows },
-          { results: [] },
-        ],
-      } as unknown as D1Database;
-    };
-
-    // 1. Pure static page edit -> only /about, /en/about, /sitemap.xml
-    mockBatchResults([{ id: 42, slug: "about", type: "page" }]);
-    const pagePlan = await planMod.prepareMirrorPlan(env, { scope: "entry", entryId: 42 });
-    expect(pagePlan?.pathsToWrite).toEqual(["/about", "/en/about", "/sitemap.xml"]);
-    expect(pagePlan?.keysToDelete).toEqual([]);
-
-    // 2. Converting an existing post (manifest had post/...) to a page still rebuilds core listing/feeds
-    mockBatchResults([{ id: 99, slug: "old-post", type: "page" }]);
-    const convertedPlan = await planMod.prepareMirrorPlan(env, { scope: "entry", entryId: 99 });
-    expect(convertedPlan?.pathsToWrite).toContain("/");
-    expect(convertedPlan?.pathsToWrite).toContain("/archive");
-    expect(convertedPlan?.pathsToWrite).toContain("/old-post");
-    expect(convertedPlan?.keysToDelete).toEqual([
-      "post/old-post/index.html",
-      "en/post/old-post/index.html",
-    ]);
   });
 
   test("retries transient sendBatch failures and falls back to send() when sendBatch keeps failing", async () => {

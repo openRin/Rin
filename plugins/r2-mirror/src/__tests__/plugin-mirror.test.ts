@@ -283,7 +283,7 @@ describe("plugin mirror planning and queue dedup", () => {
     });
   });
 
-  test("prepareMirrorPlan handles incremental plugin:<id> sync and stale key cleanup", async () => {
+  test("prepareMirrorPlan retains live pluginKeys in full sync when collector shrinks or disables", async () => {
     const collectSpy = spyOn(webHostMod, "collectPluginMirrorPaths")
       .mockResolvedValueOnce(["/circle"])
       .mockResolvedValueOnce([]);
@@ -299,29 +299,21 @@ describe("plugin mirror planning and queue dedup", () => {
       },
     });
 
-    const shrinkPlan = await prepareMirrorPlan(env, {
-      scope: "plugin",
-      pluginId: "friend-circle",
-    });
+    const shrinkPlan = await prepareMirrorPlan(env, { scope: "full" });
     expect(shrinkPlan).not.toBeNull();
-    expect(collectSpy.mock.calls[0]?.[3]).toEqual({ pluginId: "friend-circle" });
-    expect(shrinkPlan!.pathsToWrite).toEqual(["/circle"]);
-    expect(shrinkPlan!.keysToDelete).toEqual(["circle/page/2/index.html"]);
+    expect(shrinkPlan!.pathsToWrite).toContain("/circle");
+    expect(shrinkPlan!.keysToDelete).toContain("circle/page/2/index.html");
     expect(shrinkPlan!.pluginKeys).toEqual({
       "friend-circle": ["circle/index.html"],
-      "other-plugin": ["other/index.html"],
     });
 
-    const disablePlan = await prepareMirrorPlan(env, {
-      scope: "plugin",
-      pluginId: "friend-circle",
-    });
+    const disablePlan = await prepareMirrorPlan(env, { scope: "full" });
     expect(disablePlan).not.toBeNull();
-    expect(disablePlan!.pathsToWrite).toEqual([]);
-    expect(disablePlan!.keysToDelete).toEqual(["circle/index.html", "circle/page/2/index.html"]);
-    expect(disablePlan!.pluginKeys).toEqual({
-      "other-plugin": ["other/index.html"],
-    });
+    expect(disablePlan!.pathsToWrite).not.toContain("/circle");
+    expect(disablePlan!.keysToDelete).toEqual(
+      expect.arrayContaining(["circle/index.html", "circle/page/2/index.html"]),
+    );
+    expect(disablePlan!.pluginKeys).toBeUndefined();
   });
 
   test("handleMirrorAfterApiMutation enqueues affected paths and queue dedup merges distinct deps messages", async () => {
@@ -420,17 +412,8 @@ describe("plugin mirror planning and queue dedup", () => {
       "friend-circle": ["circle/index.html"],
     });
 
-    // Incremental plugin sync must abort (return null) when collector throws
-    const pluginPlan = await prepareMirrorPlan(envWithManifest, {
-      scope: "plugin",
-      pluginId: "friend-circle",
-    });
-    expect(pluginPlan).toBeNull();
-
-    // Missing manifest on an uninitialized site must NOT trigger a full rebuild on incremental scope
+    // Missing manifest on an uninitialized site must NOT trigger a full rebuild on deps scope
     const emptyEnv = createMirrorEnv(undefined);
-    expect(await prepareMirrorPlan(emptyEnv, { scope: "friends" })).toBeNull();
-    expect(await prepareMirrorPlan(emptyEnv, { scope: "moments" })).toBeNull();
-    expect(await prepareMirrorPlan(emptyEnv, { scope: "entry", entryId: 1 })).toBeNull();
+    expect(await prepareMirrorPlan(emptyEnv, { scope: "deps", paths: ["/circle"] })).toBeNull();
   });
 });

@@ -290,7 +290,7 @@ describe("r2-mirror unified task manager integration", () => {
     expect(await res1.json()).toEqual({ ok: true, queued: false, skipped: "site-uninitialized" });
 
     // Layer 3: prepareMirrorPlan skips missing manifest on uninitialized site
-    expect(await prepareMirrorPlan(env, { scope: "entry", entryId: 1 })).toBeNull();
+    expect(await prepareMirrorPlan(env, { scope: "deps", paths: ["/post/hello"] })).toBeNull();
 
     // Mark site initialized
     sqlite.exec(`
@@ -303,7 +303,7 @@ describe("r2-mirror unified task manager integration", () => {
     `);
 
     // Layer 3: prepareMirrorPlan upgrades missing manifest to full with home-first ordering
-    const upgraded = await prepareMirrorPlan(env, { scope: "entry", entryId: 1 });
+    const upgraded = await prepareMirrorPlan(env, { scope: "deps", paths: ["/post/hello"] });
     expect(upgraded).not.toBeNull();
     expect(upgraded!.scope).toBe("full");
     expect(upgraded!.pathsToWrite[0]).toBe("/");
@@ -405,16 +405,8 @@ describe("r2-mirror unified task manager integration", () => {
     });
   });
 
-  test("generation-guarded finalize does not overwrite a newer scheduled generation and hot tier preserves entryTags for tail", async () => {
+  test("generation-guarded finalize does not overwrite a newer scheduled generation", async () => {
     const { sqlite, db } = createRealTestDb();
-    const { bucket } = createMemoryR2({
-      [MANIFEST_KEY]: JSON.stringify({
-        epoch: 1,
-        keys: ["index.html", "post/alpha/index.html", "tags/old-tag/index.html"],
-        entryKeys: { "1": ["post/alpha/index.html"] },
-        entryTags: { "1": ["old-tag"] },
-      }),
-    });
     sqlite.exec(`
       INSERT INTO site_settings (key, value_json, is_public) VALUES
         ('i18n.config', '{"defaultLocale":"en","enabledLocales":["en"]}', 1),
@@ -424,16 +416,9 @@ describe("r2-mirror unified task manager integration", () => {
     `);
     const env = {
       DB: db,
-      SITE_BUCKET: bucket,
       SITE_ORIGIN: "https://blog.example.com",
       TASK_QUEUE: { send: async () => {} },
     } as unknown as RinEnv;
-
-    // Hot plan must preserve manifest entryTags & prev entryKeys so tail computes accurate tag removals
-    const hotPlan = await prepareMirrorPlan(env, { scope: "entry", entryId: 1, tier: "hot" });
-    expect(hotPlan).not.toBeNull();
-    expect(hotPlan!.entryTags).toEqual({ "1": ["old-tag"] });
-    expect(hotPlan!.keysToDelete).toEqual([]);
 
     // Generation-guarded finish must not clobber a newer bumped scheduled generation
     const job1 = (

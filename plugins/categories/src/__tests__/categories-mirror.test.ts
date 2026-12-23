@@ -113,12 +113,15 @@ describe("@openrin/plugin-categories R2 mirror integration", () => {
         epoch: 1,
         updatedAt: "2026-01-01T00:00:00.000Z",
         keys: ["index.html", "post/vue-guide/index.html"],
-        entryKeys: { "1": ["post/vue-guide/index.html"] },
       }),
     );
-    const entryPlan = await prepareMirrorPlan(env, { scope: "entry", entryId: 1 });
-    expect(entryPlan).not.toBeNull();
-    expect(entryPlan!.pathsToWrite.some((p) => p.includes("/categories"))).toBe(false);
+    const depsPlan = await prepareMirrorPlan(env, {
+      scope: "deps",
+      paths: ["/post/vue-guide"],
+    });
+    expect(depsPlan).not.toBeNull();
+    expect(depsPlan!.pathsToWrite).toEqual(["/post/vue-guide"]);
+    expect(depsPlan!.pathsToWrite.some((p) => p.includes("/categories"))).toBe(false);
     expect(preparedSql.some((q) => /\bcategories\b/i.test(q))).toBe(false);
   });
 
@@ -143,13 +146,15 @@ describe("@openrin/plugin-categories R2 mirror integration", () => {
         epoch: 1,
         updatedAt: "2026-01-01T00:00:00.000Z",
         keys: ["index.html", "categories/index.html", "post/vue-guide/index.html"],
-        entryKeys: { "1": ["post/vue-guide/index.html"] },
       }),
     );
-    const entryPlan = await prepareMirrorPlan(env, { scope: "entry", entryId: 1 });
-    expect(entryPlan).not.toBeNull();
-    expect(entryPlan!.pathsToWrite).toContain("/categories");
-    expect(entryPlan!.pathsToWrite).toContain("/categories/tech");
-    expect(entryPlan!.pathsToWrite).toContain("/categories/vue");
+    const depsPlan = await prepareMirrorPlan(env, {
+      scope: "deps",
+      paths: ["/categories", "/categories/tech", "/categories/vue"],
+    });
+    expect(depsPlan).not.toBeNull();
+    expect(depsPlan!.pathsToWrite).toContain("/categories");
+    expect(depsPlan!.pathsToWrite).toContain("/categories/tech");
+    expect(depsPlan!.pathsToWrite).toContain("/categories/vue");
   });
 });

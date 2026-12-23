@@ -194,14 +194,15 @@ const CASES: Record<string, IsolationSpec> = {
           keys: fullPlan.pathsToWrite.map((p) =>
             p === "/" ? "index.html" : `${p.replace(/^\/+/, "")}/index.html`,
           ),
-          entryKeys: fullPlan.entryKeys,
-          entryTags: {},
         }),
       );
-      const entryPlan = await prepareMirrorPlan(r2Env, { scope: "entry", entryId: 1 });
-      if (!entryPlan?.pathsToWrite.includes("/post/iso-post")) {
+      const depsPlan = await prepareMirrorPlan(r2Env, {
+        scope: "deps",
+        paths: ["/post/iso-post"],
+      });
+      if (!depsPlan?.pathsToWrite.includes("/post/iso-post")) {
         throw new Error(
-          `r2-mirror entry plan missing /post/iso-post: ${JSON.stringify(entryPlan?.pathsToWrite)}`,
+          `r2-mirror deps plan missing /post/iso-post: ${JSON.stringify(depsPlan?.pathsToWrite)}`,
         );
       }
     },

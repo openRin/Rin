@@ -100,7 +100,7 @@ describe("moments multi-page R2 mirror", () => {
     ]);
   });
 
-  test("incremental moments plan writes pages 1..N and prunes stale /moments/page/* keys", async () => {
+  test("full moments plan writes pages 1..N and prunes stale /moments/page/* keys", async () => {
     const env = createMirrorEnv({
       momentsCount: 25,
       momentsEnabled: true,
@@ -115,21 +115,23 @@ describe("moments multi-page R2 mirror", () => {
       ],
     });
 
-    const plan = await prepareMirrorPlan(env, { scope: "moments" });
+    const plan = await prepareMirrorPlan(env, { scope: "full" });
     expect(plan).not.toBeNull();
-    expect(plan!.pathsToWrite).toEqual([
-      "/moments",
-      "/moments/page/2",
-      "/zh-cn/moments",
-      "/zh-cn/moments/page/2",
-    ]);
+    expect(plan!.pathsToWrite).toEqual(
+      expect.arrayContaining([
+        "/moments",
+        "/moments/page/2",
+        "/zh-cn/moments",
+        "/zh-cn/moments/page/2",
+      ]),
+    );
     expect(plan!.keysToDelete).toEqual([
       "moments/page/3/index.html",
       "zh-cn/moments/page/3/index.html",
     ]);
   });
 
-  test("incremental moments plan deletes all moments pages when module disabled", async () => {
+  test("full moments plan deletes all moments pages when module disabled", async () => {
     const env = createMirrorEnv({
       momentsCount: 40,
       momentsEnabled: false,
@@ -141,9 +143,9 @@ describe("moments multi-page R2 mirror", () => {
       ],
     });
 
-    const plan = await prepareMirrorPlan(env, { scope: "moments" });
+    const plan = await prepareMirrorPlan(env, { scope: "full" });
     expect(plan).not.toBeNull();
-    expect(plan!.pathsToWrite).toEqual([]);
+    expect(plan!.pathsToWrite.some((p) => p.includes("/moments"))).toBe(false);
     expect(plan!.keysToDelete).toEqual([
       "moments/index.html",
       "moments/page/2/index.html",

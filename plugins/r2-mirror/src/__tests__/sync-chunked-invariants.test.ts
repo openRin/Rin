@@ -258,7 +258,7 @@ describe("sync-chunked invariants (black-box)", () => {
     expect(non429Sleeps).toBe(0);
   });
 
-  test("dispatchMirrorSyncChunked returns empty result for missing bucket or scope=none", async () => {
+  test("dispatchMirrorSyncChunked returns empty result for missing bucket or empty deps", async () => {
     const resNoBucket = await dispatchMirrorSyncChunked(makeEnv(null), "https://example.com", {
       scope: "full",
     });
@@ -272,10 +272,11 @@ describe("sync-chunked invariants (black-box)", () => {
     });
 
     const mem = createInMemoryBucket();
-    const resNone = await dispatchMirrorSyncChunked(makeEnv(mem.bucket), "https://example.com", {
-      scope: "none",
+    const resEmpty = await dispatchMirrorSyncChunked(makeEnv(mem.bucket), "https://example.com", {
+      scope: "deps",
+      paths: [],
     });
-    expect(resNone).toEqual({
+    expect(resEmpty).toEqual({
       queued: false,
       written: 0,
       total: 0,

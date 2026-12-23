@@ -2,7 +2,7 @@
 import { TIER } from "../../plugins/analytics-insights/src/core/index.ts";
 import { findUnusedMediaAssetIds } from "../../plugins/media/src/lib/media-unused.ts";
 import { fetchMediaMetadataForUrls } from "../../plugins/media/src/server/fast-reader.ts";
-import { MIRROR_FULL_ENTRIES_CHUNK_SIZE } from "../../plugins/r2-mirror/src/mirror/plan-queries.ts";
+import { MIRROR_FULL_ENTRIES_CHUNK_SIZE } from "../../plugins/r2-mirror/src/mirror/plan.ts";
 import { PUBLISHED_SQL } from "../../plugins/r2-mirror/src/mirror/types.ts";
 import { assertCond, explainPlan, type ScenarioResult, type StressContext } from "./harness.ts";
 
