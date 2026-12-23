@@ -10,6 +10,7 @@ import {
 } from "@openrin/blog-core/fast-reader";
 import type { SupportedLocale } from "@openrin/contracts/lite";
 import { defineSsrPlugin } from "@openrin/plugin-kernel/ssr";
+import { registerTableProvenance } from "@openrin/server/input-provenance";
 import type { RinTheme, ThemeSiteViewModel } from "@openrin/theme-sdk";
 import { registerTagsPublicI18n } from "./i18n/public.ts";
 import { tagsEntriesContributor, tagsEntryContributor } from "./server/contributors.ts";
@@ -46,6 +47,8 @@ export default defineSsrPlugin({
   apply(ctx) {
     const ssr = ctx.require("ssr");
     const ssrMedia = ctx.service("ssrMedia");
+    ctx.onDispose(registerTableProvenance({ table: "tags", structural: true }));
+    ctx.onDispose(registerTableProvenance({ table: "entry_tags", structural: true }));
     ctx.onDispose(
       ssr.addNavItem(
         (site) => {

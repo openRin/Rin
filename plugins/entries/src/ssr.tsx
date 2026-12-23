@@ -25,8 +25,13 @@ import {
   type SsrLoadedProseEmbeds,
   type SsrRegistryService,
 } from "@openrin/plugin-kernel/ssr";
+import {
+  registerSettingProvenance,
+  registerTableProvenance,
+} from "@openrin/server/input-provenance";
 import type { RinTheme, ThemeBaseSlots, ThemeSiteViewModel } from "@openrin/theme-sdk";
 import { registerEntriesPublicI18n } from "./i18n/public.ts";
+import { ENTRIES_SETTING_PROVENANCE_RULES, ENTRIES_TABLE_PROVENANCE_RULES } from "./provenance.ts";
 import { resolveEntryNavSite } from "./server/entry-nav.ts";
 
 registerEntriesPublicI18n();
@@ -76,6 +81,12 @@ export const entriesSsrPlugin = defineSsrPlugin({
   inject: { required: ["ssr"] },
   apply(ctx) {
     const ssr = ctx.require("ssr") as SsrRegistryService;
+    for (const rule of ENTRIES_TABLE_PROVENANCE_RULES) {
+      ctx.onDispose(registerTableProvenance(rule));
+    }
+    for (const rule of ENTRIES_SETTING_PROVENANCE_RULES) {
+      ctx.onDispose(registerSettingProvenance(rule));
+    }
 
     ctx.onDispose(
       ssr.addNavItem(

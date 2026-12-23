@@ -7,6 +7,7 @@ import {
   type SsrMediaService,
   type SsrRegistryService,
 } from "@openrin/plugin-kernel/ssr";
+import { registerTableProvenance } from "@openrin/server/input-provenance";
 import type { RinTheme, ThemeSiteViewModel } from "@openrin/theme-sdk";
 import { Column, Container, Text } from "@openrin/ui/ssr";
 import { registerFriendsPublicI18n } from "./i18n/public.ts";
@@ -20,6 +21,7 @@ export const friendsSsrPlugin = defineSsrPlugin({
   apply(ctx) {
     const ssr = ctx.require("ssr") as SsrRegistryService;
     const ssrMedia = ctx.service("ssrMedia") as SsrMediaService | undefined;
+    ctx.onDispose(registerTableProvenance({ table: "friends", structural: true }));
     ctx.onDispose(
       ssr.addNavItem(
         (site) => {

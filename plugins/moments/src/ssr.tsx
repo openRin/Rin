@@ -1,6 +1,7 @@
 /** @jsxImportSource @openrin/jsx */
 import type { MediaBlurHashLookup, MediaVariantsLookup } from "@openrin/contracts/lite";
 import { defineSsrPlugin } from "@openrin/plugin-kernel/ssr";
+import { registerTableProvenance } from "@openrin/server/input-provenance";
 import {
   buildPaginationHref,
   type RinTheme,
@@ -28,6 +29,7 @@ export const momentsSsrPlugin = defineSsrPlugin({
   apply(ctx) {
     const ssr = ctx.require("ssr");
     const ssrMedia = ctx.service("ssrMedia");
+    ctx.onDispose(registerTableProvenance({ table: "moments", structural: true }));
     ctx.onDispose(
       ssr.addNavItem(
         (site) => {

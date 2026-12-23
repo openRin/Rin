@@ -6,9 +6,14 @@ import {
 } from "@openrin/blog-core/contracts";
 import { resolveEffectiveTimeZone } from "@openrin/contracts/lite";
 import { defineSsrPlugin, type SsrRegistryService } from "@openrin/plugin-kernel/ssr";
-import { getActiveReadTraceDeps, traceJsonSettingRead } from "@openrin/server/input-provenance";
+import {
+  getActiveReadTraceDeps,
+  registerTableProvenance,
+  traceJsonSettingRead,
+} from "@openrin/server/input-provenance";
 import type { ThemeSiteViewModel } from "@openrin/theme-sdk";
 import { registerCommentsPublicI18n } from "./i18n/public.ts";
+import { COMMENTS_TABLE_PROVENANCE } from "./provenance.ts";
 import { resolveCommentAvatar } from "./server/gravatar.ts";
 import { parseCommentsConfigJson } from "./server/settings.ts";
 import { StaticComments } from "./ssr/StaticComments.tsx";
@@ -20,6 +25,7 @@ export const commentsSsrPlugin = defineSsrPlugin({
   inject: ["ssr"],
   apply(ctx) {
     const ssr = ctx.require("ssr") as SsrRegistryService;
+    ctx.onDispose(registerTableProvenance(COMMENTS_TABLE_PROVENANCE));
     ctx.onDispose(
       ssr.extendPageBatch("entry", ({ db, params }) => {
         const subQuery = params.subQuery as string | undefined;
@@ -52,10 +58,19 @@ export const commentsSsrPlugin = defineSsrPlugin({
               user_avatar: string | null;
             }>;
             const cfgRow = results[1]?.results?.[0] as { value_json?: string } | undefined;
+            const readDeps = getActiveReadTraceDeps(db);
+            const resolvedEntryId =
+              typeof (state as { entryId?: unknown }).entryId === "number"
+                ? (state as { entryId: number }).entryId
+                : rows[0]?.entry_id;
+            if (readDeps && typeof resolvedEntryId === "number" && resolvedEntryId > 0) {
+              readDeps.delete("table:comments");
+              readDeps.add(`comments:entry:${resolvedEntryId}`);
+            }
             const commentsCfg = traceJsonSettingRead(
               BLOG_SETTING_KEYS.COMMENTS_CONFIG,
               parseCommentsConfigJson(cfgRow?.value_json),
-              getActiveReadTraceDeps(db),
+              readDeps,
             );
             state.comments = rows.map(
               (r): CommentDTO => ({

@@ -17,6 +17,7 @@ import { registerMcpToolList } from "@openrin/server/mcp-helpers";
 import { createJsonSettingsSection } from "@openrin/server/settings";
 import { DEFAULT_AI_CONFIG, type StoredAiConfig } from "@openrin/server/settings-store";
 import { registerEntriesServerErrors } from "./i18n/server-errors.ts";
+import { ENTRIES_SETTING_PROVENANCE_RULES, ENTRIES_TABLE_PROVENANCE_RULES } from "./provenance.ts";
 import { ENTRIES_MCP_TOOLS } from "./server/mcp-tools.ts";
 import {
   registerEntriesMediaHooks,
@@ -255,58 +256,14 @@ export const entriesServerPlugin = defineServerPlugin({
       const registerTable = cache.registerTableProvenance?.bind(cache);
       const registerSetting = cache.registerSettingProvenance?.bind(cache);
       if (registerTable) {
-        cacheCtx.onDispose(
-          registerTable({
-            table: "entries",
-            entityIdColumns: ["entry_id", "id"],
-            entityTagPrefix: "entry",
-            slugLookupRowIdColumns: ["entry_id", "id"],
-            listTag: "entries:list",
-            structuralColumns: ["slug", "status", "type", "listed", "published_at", "locale"],
-            listVisibleColumns: [
-              "slug",
-              "status",
-              "type",
-              "listed",
-              "published_at",
-              "locale",
-              "title",
-              "summary",
-              "pinned",
-              "pinned_at",
-              "cover_image",
-              "cover_image_variants",
-              "category_id",
-              "password_hash",
-              "sort_order",
-            ],
-            structural: true,
-            structuralTag: "entries",
-          }),
-        );
-        cacheCtx.onDispose(
-          registerTable({
-            table: "entry_translations",
-            entityIdColumns: ["entry_id", "id"],
-            entityTagPrefix: "entry",
-            slugLookupRowIdColumns: ["entry_id", "id"],
-            listTag: "entries:list",
-            structuralColumns: ["slug", "status", "type", "listed", "published_at", "locale"],
-            listVisibleColumns: ["title", "summary"],
-            structural: true,
-            structuralTag: "entries",
-          }),
-        );
-        cacheCtx.onDispose(
-          registerTable({
-            table: "entry_embeds",
-            entityIdColumns: ["entry_id"],
-            entityTagPrefix: "entry",
-          }),
-        );
+        for (const rule of ENTRIES_TABLE_PROVENANCE_RULES) {
+          cacheCtx.onDispose(registerTable(rule));
+        }
       }
       if (registerSetting) {
-        cacheCtx.onDispose(registerSetting({ key: "entries.config", structural: true }));
+        for (const rule of ENTRIES_SETTING_PROVENANCE_RULES) {
+          cacheCtx.onDispose(registerSetting(rule));
+        }
       }
     });
 

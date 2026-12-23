@@ -196,7 +196,10 @@ export async function fetchEntryPageFast(
       }
     }
 
-    const batchState: FastBatchState = { extras: {} };
+    const batchState: FastBatchState = {
+      ...(entryRow?.id ? { entryId: entryRow.id } : {}),
+      extras: {},
+    };
     const filteredMediaUrls = mediaUrls.filter((u): u is string => Boolean(u));
     if (filteredMediaUrls.length > 0) {
       const afterPromises: Promise<void>[] = [];

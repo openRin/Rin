@@ -4,6 +4,7 @@ import { defineServerPlugin, type TurnstileService } from "@openrin/plugin-kerne
 import { registerMcpToolList } from "@openrin/server/mcp-helpers";
 import { registerCommentsServerErrors } from "./i18n/server-errors.ts";
 import { COMMENTS_MIGRATIONS } from "./migrations.ts";
+import { COMMENTS_TABLE_PROVENANCE } from "./provenance.ts";
 import { COMMENTS_MCP_TOOLS } from "./server/mcp-tools.ts";
 import {
   registerCommentsMediaHooks,
@@ -49,16 +50,7 @@ export const commentsServerPlugin = defineServerPlugin({
     ctx.inject(["cache"], (cacheCtx) => {
       const cache = cacheCtx.require("cache");
       if (cache.registerTableProvenance) {
-        cacheCtx.onDispose(
-          cache.registerTableProvenance({
-            table: "comments",
-            entityIdColumns: ["entry_id"],
-            entityTagPrefix: "comments:entry",
-            publicColumns: ["status", "content", "content_html", "author_name", "entry_id"],
-            insertRequireColumn: "status",
-            insertRequireValue: "approved",
-          }),
-        );
+        cacheCtx.onDispose(cache.registerTableProvenance(COMMENTS_TABLE_PROVENANCE));
       }
     });
 

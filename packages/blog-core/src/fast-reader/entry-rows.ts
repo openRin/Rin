@@ -24,6 +24,7 @@ import {
 } from "./shared.ts";
 
 export interface FastBatchState {
+  entryId?: number;
   tagsByEntry?: Map<number, TagDTO[]>;
   matchedTag?: TagDTO | null;
   entryTags?: TagDTO[];

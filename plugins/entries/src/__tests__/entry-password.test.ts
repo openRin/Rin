@@ -241,11 +241,20 @@ function installUnlockDom(options: {
     removeItem: (k: string) => store.delete(k),
   };
 
-  Object.defineProperty(globalThis, "document", { value: mockDoc, configurable: true });
-  Object.defineProperty(globalThis, "window", { value: mockWin, configurable: true });
+  Object.defineProperty(globalThis, "document", {
+    value: mockDoc,
+    configurable: true,
+    writable: true,
+  });
+  Object.defineProperty(globalThis, "window", {
+    value: mockWin,
+    configurable: true,
+    writable: true,
+  });
   Object.defineProperty(globalThis, "sessionStorage", {
     value: mockSessionStorage,
     configurable: true,
+    writable: true,
   });
 
   return {
@@ -270,11 +279,20 @@ function installUnlockDom(options: {
 }
 
 afterEach(() => {
-  Object.defineProperty(globalThis, "document", { value: origDocument, configurable: true });
-  Object.defineProperty(globalThis, "window", { value: origWindow, configurable: true });
+  Object.defineProperty(globalThis, "document", {
+    value: origDocument,
+    configurable: true,
+    writable: true,
+  });
+  Object.defineProperty(globalThis, "window", {
+    value: origWindow,
+    configurable: true,
+    writable: true,
+  });
   Object.defineProperty(globalThis, "sessionStorage", {
     value: origSessionStorage,
     configurable: true,
+    writable: true,
   });
   globalThis.fetch = origFetch;
 });

@@ -1,6 +1,7 @@
 /** @jsxImportSource @openrin/jsx */
 import type { EntryStatsDTO } from "@openrin/blog-core/contracts";
 import { defineSsrPlugin } from "@openrin/plugin-kernel/ssr";
+import { registerTableProvenance } from "@openrin/server/input-provenance";
 import type { ThemeSiteViewModel } from "@openrin/theme-sdk";
 import { registerAnalyticsPublicI18n } from "./i18n/public.ts";
 import { estimateHllCount } from "./server/hll.ts";
@@ -12,6 +13,9 @@ export default defineSsrPlugin({
   inject: ["ssr"],
   apply(ctx) {
     const ssr = ctx.require("ssr");
+    ctx.onDispose(
+      registerTableProvenance({ table: "entry_stats", ignore: true, privateFallback: true }),
+    );
     ctx.onDispose(
       ssr.extendPageBatch("entry", ({ db, params }) => {
         const subQuery = params.subQuery as string | undefined;
