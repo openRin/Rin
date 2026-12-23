@@ -19,7 +19,7 @@
 
 ## Using in Admin & Key Behaviors
 
-1. **Writing & bulk actions**: Manage posts under **Admin → Entries**, with bulk publish, unpublish, pin/unpin, and delete. Top navigation links are decoupled and configured under **Settings → Navigation**.
+1. **Writing & bulk actions**: Manage posts under **Admin → Entries**, sort by recently updated (default), created date, or published date (pinned entries always stay first), and run bulk publish, unpublish, pin/unpin, or delete. Top navigation links are decoupled and configured under **Settings → Navigation**.
 2. **Password-protected posts**: Set `password` (stored as a `scrypt` hash) and optional `passwordHint` in the entry settings dialog.
    - Public visitors only see the hint and password form—protected HTML is never leaked in SSR output.
    - Submitting unlocks via `POST /api/v1/entries/:slug/unlock` (rate-limited to 10 attempts / 60s per IP and slug). Authors and admins auto-unlock when signed in.
@@ -46,7 +46,7 @@
 | `GET` | `/api/v1/entries/:slug` | Public | Fetch single entry; protected posts return hint and unlock placeholder only |
 | `POST` | `/api/v1/entries/:slug/unlock` | Public (10 / 60s limit) | Verify `password` (or author/admin `autoUnlock`); sets `setCacheScope(c, "none")` + `skipD1Bookmark(c)` |
 | `GET` | `/rss.xml`, `/atom.xml`, `/feed.json`, `/sitemap.xml`, `/sitemap.xsl` | Public | Mounted via `metaExtraRoutes` in `worker-hooks.ts` (feeds support locale prefixes) |
-| `GET` | `/api/v1/admin/entries` | `entries:manage:own` / `any` | Admin list with plugin `entries:filter` support |
+| `GET` | `/api/v1/admin/entries` | `entries:manage:own` / `any` | Admin list with `type`, `status`, `sort` (`updated` default / `created` / `published`), and plugin `entries:filter` support |
 | `GET` | `/api/v1/admin/entries/:id` | Author or `entries:manage:any` | Fetch entry and all translations (`includeRenderedHtml=0` omits HTML) |
 | `POST` | `/api/v1/admin/entries` | `entries:manage:own` | Create entry (supports `password`/`passwordHint`), enqueue compilation |
 | `PUT` | `/api/v1/admin/entries/:id` | Author or `entries:manage:any` | Full update (skips unchanged compilation; emits `entry:before-update` & `entry:write-batch`) |
@@ -62,7 +62,7 @@
 
 | Tool | Mutating | Permission | Description |
 | :--- | :---: | :--- | :--- |
-| `list_entries` | No | `entries:manage:own` / `any` | Paginated listing (max `limit: 100`) |
+| `list_entries` | No | `entries:manage:own` / `any` | Paginated listing (supports `sort`: `updated`/`created`/`published`, max `limit: 100`) |
 | `get_entry` | No | `entries:manage:own` / `any` | Fetch entry by ID; optional `renderedHtml`/`toc` |
 | `create_entry` | Yes | `entries:manage:own` / `any` | Create with full `translations` or shorthand `title` + `contentMd` |
 | `update_entry` | Yes | `entries:manage:own` / `any` | Merge-update fields or translations |

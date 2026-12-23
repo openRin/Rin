@@ -155,6 +155,11 @@ export const ENTRIES_MCP_TOOLS: readonly McpToolDefinition[] = [
       properties: {
         type: ENTRY_WRITE_PROPS.type,
         status: ENTRY_WRITE_PROPS.status,
+        sort: {
+          type: "string",
+          enum: ["updated", "created", "published"],
+          description: "Sort order (default: updated).",
+        },
         ...paginationProps(100),
       },
     },
@@ -165,7 +170,7 @@ export const ENTRIES_MCP_TOOLS: readonly McpToolDefinition[] = [
       (a) => {
         const { limit, offset } = resolveMcpPagination(a, { maxLimit: 100 });
         return {
-          path: `/v1/admin/entries${mcpQuery({ type: str(a.type), status: str(a.status), limit, offset })}`,
+          path: `/v1/admin/entries${mcpQuery({ type: str(a.type), status: str(a.status), sort: str(a.sort), limit, offset })}`,
         };
       },
       (data, a) => {

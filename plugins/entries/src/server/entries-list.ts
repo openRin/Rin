@@ -1,5 +1,9 @@
 import { canManageEntry } from "@openrin/blog-core";
-import type { AdminEntryDetailDTO, AdminEntryListItemDTO } from "@openrin/blog-core/contracts";
+import type {
+  AdminEntryDetailDTO,
+  AdminEntryListItemDTO,
+  AdminEntrySort,
+} from "@openrin/blog-core/contracts";
 import type { EntryFeatures, RinD1Database, SupportedLocale, TocItem } from "@openrin/contracts";
 import type { Router } from "@openrin/contracts/router";
 import { hasPermission } from "@openrin/core";
@@ -35,10 +39,19 @@ const DEFAULT_FEATURES: EntryFeatures = {
   hasImages: false,
 };
 
-function orderByPinned(includePinnedAt: boolean): string {
-  return includePinnedAt
-    ? "ORDER BY e.pinned DESC, e.pinned_at DESC, e.updated_at DESC, e.id DESC"
-    : "ORDER BY e.pinned DESC, e.updated_at DESC, e.id DESC";
+function parseAdminEntrySort(raw: string | undefined): AdminEntrySort {
+  if (raw === "created" || raw === "published") return raw;
+  return "updated";
+}
+
+function orderByPinned(includePinnedAt: boolean, sort: AdminEntrySort = "updated"): string {
+  const prefix = includePinnedAt
+    ? "ORDER BY e.pinned DESC, e.pinned_at DESC, "
+    : "ORDER BY e.pinned DESC, ";
+  if (sort === "created") return `${prefix}e.created_at DESC, e.id DESC`;
+  if (sort === "published")
+    return `${prefix}COALESCE(e.published_at, e.created_at) DESC, e.id DESC`;
+  return `${prefix}e.updated_at DESC, e.id DESC`;
 }
 
 function mapTranslations(trRows: readonly TranslationSummaryRow[]) {
@@ -78,6 +91,7 @@ export function registerEntryListRoutes(app: Router<ServerEnv>): void {
     const db = c.get("db");
     const typeFilter = c.req.query("type");
     const statusFilter = c.req.query("status");
+    const sort = parseAdminEntrySort(c.req.query("sort"));
     const conditions: string[] = [];
     const args: unknown[] = [];
     if (typeFilter === "post" || typeFilter === "page") {
@@ -102,7 +116,7 @@ export function registerEntryListRoutes(app: Router<ServerEnv>): void {
     }
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")} ` : "";
     const selectEntries = (includePinnedAt: boolean, suffix = "") =>
-      `SELECT e.*, u.display_name AS author_name FROM entries e LEFT JOIN users u ON e.author_id = u.id ${whereClause}${orderByPinned(includePinnedAt)}${suffix}`;
+      `SELECT e.*, u.display_name AS author_name FROM entries e LEFT JOIN users u ON e.author_id = u.id ${whereClause}${orderByPinned(includePinnedAt, sort)}${suffix}`;
     const pagination = parseOptionalPagination(c, { defaultLimit: 20, maxLimit: 100 });
 
     if (pagination === null) {
@@ -154,7 +168,7 @@ export function registerEntryListRoutes(app: Router<ServerEnv>): void {
     const paginatedTrJsonExpr =
       "COALESCE((SELECT json_group_array(json_object('entry_id', t.entry_id, 'locale', t.locale, 'title', t.title, 'render_version', t.render_version, 'render_mode', t.render_mode, 'sort_order', t.sort_order, 'id', t.id)) FROM entry_translations t WHERE t.entry_id = e.id), '[]') AS _translations_json";
     const selectEntriesWithTr = (includePinnedAt: boolean, suffix = "") =>
-      `SELECT e.*, u.display_name AS author_name, ${paginatedTrJsonExpr} FROM entries e LEFT JOIN users u ON e.author_id = u.id ${whereClause}${orderByPinned(includePinnedAt)}${suffix}`;
+      `SELECT e.*, u.display_name AS author_name, ${paginatedTrJsonExpr} FROM entries e LEFT JOIN users u ON e.author_id = u.id ${whereClause}${orderByPinned(includePinnedAt, sort)}${suffix}`;
 
     const paginatedResults = await runWithPinnedAtFallback((includePinnedAt) =>
       db.batch([

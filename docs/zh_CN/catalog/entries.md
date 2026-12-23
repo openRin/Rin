@@ -19,7 +19,7 @@
 
 ## 后台使用与关键行为
 
-1. **写作与管理**：在 **管理后台 → 文章** 新建或编辑内容；支持批量发布、取消发布、置顶/取消置顶与删除。顶部导航菜单已与页面解耦，统一在 **站点设置 → 导航菜单** 中配置。
+1. **写作与管理**：在 **管理后台 → 文章** 新建或编辑内容；支持按更新时间（默认）、创建日期或发布日期排序（置顶文章始终排在最前），并支持批量发布、取消发布、置顶/取消置顶与删除。顶部导航菜单已与页面解耦，统一在 **站点设置 → 导航菜单** 中配置。
 2. **密码保护文章**：在文章设置弹窗中填写 `password`（保存后自动以 `scrypt` 哈希存储）与可选 `passwordHint`。
    - 读者访问详情页时仅看到提示与密码框，不会泄露正文 HTML。
    - 输入正确密码后通过 `POST /api/v1/entries/:slug/unlock` 校验（每 IP + 文章 10 次 / 60 秒限流）并解锁正文；解锁状态保存在浏览器本地，作者本人或管理员登录状态下支持自动解锁。
@@ -46,7 +46,7 @@
 | `GET` | `/api/v1/entries/:slug` | 公开 | 查询单篇详情；受保护文章仅返回提示与解锁占位 |
 | `POST` | `/api/v1/entries/:slug/unlock` | 公开（10 次/60s 限流） | 校验 `password`（或作者/管理员 `autoUnlock`），返回解锁后的正文、`toc` 与 `features`；响应附加 `setCacheScope(c, "none")` + `skipD1Bookmark(c)` |
 | `GET` | `/rss.xml`、`/atom.xml`、`/feed.json`、`/sitemap.xml`、`/sitemap.xsl` | 公开 | 由 `worker-hooks.ts` 的 `metaExtraRoutes` 挂载（Feed 支持语言前缀变体） |
-| `GET` | `/api/v1/admin/entries` | `entries:manage:own` / `any` | 后台文章列表；支持插件 `entries:filter` 参数 |
+| `GET` | `/api/v1/admin/entries` | `entries:manage:own` / `any` | 后台文章列表；支持 `type`、`status`、`sort`（`updated` 默认 / `created` / `published`）及插件 `entries:filter` 参数 |
 | `GET` | `/api/v1/admin/entries/:id` | 作者或 `entries:manage:any` | 获取详情与全部译文；传 `includeRenderedHtml=0` 可省去编译 HTML |
 | `POST` | `/api/v1/admin/entries` | `entries:manage:own` | 创建文章（支持 `password`/`passwordHint`），异步入队编译 |
 | `PUT` | `/api/v1/admin/entries/:id` | 作者或 `entries:manage:any` | 全量更新（正文未变跳过编译；触发 `entry:before-update` 与 `entry:write-batch`） |
@@ -62,7 +62,7 @@
 
 | 工具名称 | 变更操作 | 所需权限 | 说明 |
 | :--- | :---: | :--- | :--- |
-| `list_entries` | 否 | `entries:manage:own` / `any` | 分页列出文章或页面（最大 `limit: 100`） |
+| `list_entries` | 否 | `entries:manage:own` / `any` | 分页列出文章或页面（支持 `sort`：`updated`/`created`/`published`，最大 `limit: 100`） |
 | `get_entry` | 否 | `entries:manage:own` / `any` | 按 ID 获取详情；按需返回 `renderedHtml`/`toc` |
 | `create_entry` | 是 | `entries:manage:own` / `any` | 创建文章或页面，支持完整 `translations` 或简写 `title` + `contentMd` |
 | `update_entry` | 是 | `entries:manage:own` / `any` | 合并更新指定字段或译文 |

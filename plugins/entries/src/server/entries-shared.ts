@@ -81,6 +81,7 @@ export function mapEntryBaseFields(row: TableRow<"entries">) {
     passwordHint: row.password_hint ?? null,
     coverImage: row.cover_image,
     publishedAt: row.published_at,
+    createdAt: row.created_at,
     updatedAt: row.updated_at,
     authorId: row.author_id,
     tagSlugs: [] as string[],

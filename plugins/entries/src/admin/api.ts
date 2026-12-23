@@ -9,6 +9,7 @@ import { adminMediaApi } from "@openrin/blog-admin";
 import type {
   AdminEntryDetailDTO,
   AdminEntryListItemDTO,
+  AdminEntrySort,
   BatchEntriesInput,
   BatchEntriesResponse,
   BatchTranslateEntriesInput,
@@ -27,9 +28,15 @@ import type {
 } from "@openrin/blog-core/contracts";
 import type { MediaAssetDTO } from "@openrin/contracts";
 
-function buildAdminEntriesPath(type?: EntryType, limit?: number, offset?: number): string {
+function buildAdminEntriesPath(
+  type?: EntryType,
+  limit?: number,
+  offset?: number,
+  sort?: AdminEntrySort,
+): string {
   const params = new URLSearchParams();
   if (type) params.set("type", type);
+  if (sort && sort !== "updated") params.set("sort", sort);
   if (limit !== undefined) params.set("limit", String(limit));
   if (offset !== undefined) params.set("offset", String(offset));
   const qs = params.toString();
@@ -74,9 +81,10 @@ export const entriesApi = {
     type?: EntryType,
     limit?: number,
     offset?: number,
+    sort?: AdminEntrySort,
   ): { items: AdminEntryListItemDTO[]; total?: number } | undefined {
     return peekCache<{ items: AdminEntryListItemDTO[]; total?: number }>(
-      buildAdminEntriesPath(type, limit, offset),
+      buildAdminEntriesPath(type, limit, offset, sort),
     );
   },
 
@@ -85,8 +93,9 @@ export const entriesApi = {
     force = false,
     limit?: number,
     offset?: number,
+    sort?: AdminEntrySort,
   ): Promise<{ items: AdminEntryListItemDTO[]; total?: number }> {
-    return cachedGet(buildAdminEntriesPath(type, limit, offset), force);
+    return cachedGet(buildAdminEntriesPath(type, limit, offset, sort), force);
   },
 
   getAdminEntry(id: number): Promise<AdminEntryDetailDTO> {

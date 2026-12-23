@@ -23,7 +23,7 @@ flowchart LR
 
 ### Posts
 
-- **Unified Post List**: View, batch-manage, or create posts under **Admin → Posts** (legacy standalone pages stay editable here while keeping their original URLs).
+- **Unified Post List**: View, sort by recently updated (default), created date, or published date (pinned entries always stay first), batch-manage, or create posts under **Admin → Posts** (legacy standalone pages stay editable here while keeping their original URLs).
 - **About & Featured Links**: Create a regular post (optionally unchecking public feed listing) and pin it in **Site Settings → Navigation Menu**.
 - **Markdown Writing**:
   - Supports syntax highlighting, five callout styles, math formulas, Mermaid diagrams, fullscreen tables, safe inline HTML/CSS blocks, and interactive ` ```html live ` widgets—scripts load lazily only when needed.

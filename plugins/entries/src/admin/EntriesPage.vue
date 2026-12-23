@@ -6,8 +6,20 @@ import {
   AdminPagination,
 } from "@openrin/admin-ui";
 import { useAdminPaginatedList } from "@openrin/blog-admin";
-import type { AdminEntryListItemDTO, EntryType } from "@openrin/blog-core/contracts";
-import { RinButton, RinColumn, RinRow, RinSegmented } from "@openrin/ui";
+import {
+  ADMIN_ENTRY_SORTS,
+  type AdminEntryListItemDTO,
+  type AdminEntrySort,
+  type EntryType,
+} from "@openrin/blog-core/contracts";
+import {
+  RinButton,
+  RinColumn,
+  RinRow,
+  RinSegmented,
+  RinSelect,
+  type RinSelectOption,
+} from "@openrin/ui";
 import { Archive, FilePlus2, Languages, Send, Trash2 } from "lucide-vue-next";
 import { computed, defineAsyncComponent, onMounted, ref, watch } from "vue";
 import { entriesApi } from "./api.ts";
@@ -19,8 +31,30 @@ import { useEntriesBatchActions } from "./use-entries-batch-actions.ts";
 const BatchTranslateDialog = defineAsyncComponent(() => import("./BatchTranslateDialog.vue"));
 
 const ENTRIES_PAGE_SIZE = 20;
+const ENTRIES_SORT_STORAGE_KEY = "rin.admin.entries.sort";
+
+function loadInitialSort(): AdminEntrySort {
+  try {
+    const raw = window.localStorage.getItem(ENTRIES_SORT_STORAGE_KEY);
+    if (raw && (ADMIN_ENTRY_SORTS as readonly string[]).includes(raw)) {
+      return raw as AdminEntrySort;
+    }
+  } catch {
+    // ignore storage access errors in restricted browsing contexts
+  }
+  return "updated";
+}
+
+function persistSort(sort: AdminEntrySort): void {
+  try {
+    window.localStorage.setItem(ENTRIES_SORT_STORAGE_KEY, sort);
+  } catch {
+    // ignore storage access errors in restricted browsing contexts
+  }
+}
 
 const typeFilter = ref<"all" | EntryType>("all");
+const sortBy = ref<AdminEntrySort>(loadInitialSort());
 const activeType = computed<EntryType | undefined>(() =>
   typeFilter.value === "all" ? undefined : typeFilter.value,
 );
@@ -28,6 +62,11 @@ const typeFilterOptions = computed(() => [
   { value: "all", label: t("adminEntries.filterAll") },
   { value: "post", label: t("adminEntries.filterPosts") },
   { value: "page", label: t("adminEntries.filterPages") },
+]);
+const sortOptions = computed<RinSelectOption[]>(() => [
+  { value: "updated", label: t("adminEntries.sortUpdated") },
+  { value: "created", label: t("adminEntries.sortCreated") },
+  { value: "published", label: t("adminEntries.sortPublished") },
 ]);
 
 let clearSelection: () => void = () => {};
@@ -43,9 +82,10 @@ const {
   handleAfterShrink: handleAfterDelete,
 } = useAdminPaginatedList<AdminEntryListItemDTO>({
   pageSize: ENTRIES_PAGE_SIZE,
-  peek: (limit, offset) => entriesApi.peekAdminEntries(activeType.value, limit, offset),
+  peek: (limit, offset) =>
+    entriesApi.peekAdminEntries(activeType.value, limit, offset, sortBy.value),
   fetch: (limit, offset, force) =>
-    entriesApi.listAdminEntries(activeType.value, force, limit, offset),
+    entriesApi.listAdminEntries(activeType.value, force, limit, offset, sortBy.value),
   errorMessage: () => t("adminEntries.loadFailed"),
   onPageChange: () => clearSelection(),
   hydrateOnPageChange: true,
@@ -82,7 +122,11 @@ const {
 });
 clearSelection = batch.clearSelection;
 
-watch(typeFilter, () => {
+watch(sortBy, (nextSort) => {
+  persistSort(nextSort);
+});
+
+watch([typeFilter, sortBy], () => {
   clearSelection();
   if (page.value !== 1) void goToPage(1);
   else void loadEntries(true);
@@ -104,6 +148,13 @@ onMounted(() => {
           :model-value="typeFilter"
           :options="typeFilterOptions"
           @update:model-value="typeFilter = $event as 'all' | EntryType"
+        />
+        <RinSelect
+          :model-value="sortBy"
+          :options="sortOptions"
+          size="sm"
+          :aria-label="t('adminEntries.sortLabel')"
+          @update:model-value="sortBy = $event as AdminEntrySort"
         />
         <AdminBatchControls
           :selecting="batch.selecting.value"

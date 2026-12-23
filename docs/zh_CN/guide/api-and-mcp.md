@@ -18,7 +18,7 @@
 ## 调用 REST API
 
 ```bash
-# 获取文章列表
+# 获取文章列表（支持 type、status、sort=updated|created|published）
 curl -H "Authorization: Bearer rin_pat_YOUR_TOKEN" \
   https://blog.example.com/api/v1/admin/entries
 
