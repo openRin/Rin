@@ -128,9 +128,7 @@ function assertPlanInvariants(plan: PreparedMirrorPlan): void {
       for (const k of keys) expect(deleteSet.has(k)).toBe(false);
     }
   }
-  // [suspect: old-code-quirk] incremental scopes prune keysToDelete from prevHashes,
-  // whereas full scope currently copies prev.hashes verbatim (see plan.ts full-sync return).
-  if (plan.scope !== "full" && plan.prevHashes) {
+  if (plan.prevHashes) {
     for (const k of Object.keys(plan.prevHashes)) {
       expect(deleteSet.has(k)).toBe(false);
     }
@@ -234,8 +232,9 @@ describe("r2-mirror plan invariants (black-box)", () => {
       expect(pDefault!.entryTags?.["5"]).toBeUndefined();
       expect(pDefault!.entryTags?.["6"]).toBeUndefined();
       expect(pDefault!.entryTags?.["1"]?.sort()).toEqual(["edge", "ts"]);
-      // Stale key is scheduled for deletion (full-scope prevHashes pruning is flagged [suspect] in assertPlanInvariants).
+      // Stale key is scheduled for deletion and pruned from prevHashes.
       expect(pDefault!.keysToDelete).toContain("stale-page/index.html");
+      expect(pDefault!.prevHashes?.["stale-page/index.html"]).toBeUndefined();
       // Prior manifest hashes retained for live keys (full sync hash-skipping).
       expect(pDefault!.prevHashes?.["index.html"]).toBe("h1");
       // Unlisted/draft keys do not stay in baseKeys.
