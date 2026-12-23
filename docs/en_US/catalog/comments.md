@@ -81,8 +81,12 @@ All 5 events ship with 4-locale default templates, `#comment-<id>` anchors, and 
 
 ### SSR, Island & Hooks
 
-- SSR: `extendPageBatch("entry")` loads approved comments; `entry:after-content` renders `StaticComments` and mounts the `Comments` island.
-- Island (`{ entryId, locale, turnstileSiteKey? }`): Desktop Popover (`comment-popover.ts`), mobile Drawer (`comment-drawer.ts`), sort toggle (`comment-sort.ts`, default `newest`), highlight scroll (`comment-highlight.ts`), saved guest profile, drafts, and local pending preview (`pending-storage.ts`).
-- Hooks: `comment:before-create` (`bail`, returns HTTP 403) and `comment:after-create` (`parallel`).
+- SSR: `extendPageBatch("entry")` loads approved comments; `entry:after-content` renders `StaticComments` (merging `comment.meta` and `extras.commentMetaById`, up to 8 plain-text metadata items via `appendCommentMetaExtras`) and mounts the `Comments` island.
+- Island (`{ entryId, locale, turnstileSiteKey? }`): Desktop Popover (`comment-popover.ts`), mobile Drawer (`comment-drawer.ts`), sort toggle (`comment-sort.ts`, default `newest`), highlight scroll (`comment-highlight.ts`), saved guest profile, drafts, and local pending preview (`pending-storage.ts`); dispatches `rin:comment-appended` on the comments root whenever a comment node is appended.
+- Admin slot: `comments:item-meta` (receives `{ comment }`) inside each moderation card footer alongside plain-text `comment.meta`.
+- Hooks (`@openrin/blog-core/events`):
+  - `comment:before-create` (`bail`, returns HTTP 403) and `comment:after-create` (`parallel`, emitted on both public `POST /v1/comments` and admin `POST /v1/admin/comments`; admin creation omits `pagePath` so analytics are not double-counted) receive a sanitized read-only `request: EventRequestContext` (strips `cookie`, `authorization`, `cf-access-*`, `x-api-key`, `x-rin-deploy-*`, `x-rin-internal-*`, `x-rin-auth-*`, `x-rin-secret-*`, etc.; prioritizes `user-agent`, `sec-ch-ua*`, `accept-language`, `referer`, `origin`; includes normalized `ip` and allowlisted `cf` fields). Any `comment.meta` added during `comment:after-create` is sanitized and returned in the `201` response (`pluginMeta` is stripped from public `201` responses).
+  - `comments:hydrate-batch-plan` (`serial`): batch-hydrate `meta` / `pluginMeta` on `GET /v1/comments` and `GET /v1/admin/comments` (chunk `IN (...)` queries at `<= 80` IDs to stay within D1's bind-parameter limit).
+  - `comment:after-moderate`, `comment:after-delete`, `comment:after-batch` (`parallel`): post-mutation side-effect hooks.
 
 </details>

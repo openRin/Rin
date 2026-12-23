@@ -36,6 +36,8 @@ const {
   password,
   clearPassword,
   passwordHint,
+  pluginMeta,
+  setPluginMeta,
   translations,
   loading,
   saving,
@@ -143,6 +145,8 @@ useTopbarPublicLink(() =>
               currentTitle: currentTranslation?.title ?? '',
               currentSummary: currentTranslation?.summary ?? '',
               currentContentMd: currentTranslation?.contentMd ?? '',
+              pluginMeta,
+              setPluginMeta,
             }"
           />
           <RinButton
@@ -214,6 +218,9 @@ useTopbarPublicLink(() =>
         :type-options="typeOptions"
         :status-options="statusOptions"
         :path-preview="entryPathPreview"
+        :entry-id="entryId"
+        :plugin-meta="pluginMeta"
+        :set-plugin-meta="setPluginMeta"
         :current-translation="currentTranslation ?? null"
         @extract-cover="openArticleImagePicker"
       />

@@ -4,6 +4,12 @@ import * as v from "@openrin/contracts/validate";
 export const COMMENT_STATUSES = ["pending", "approved", "rejected"] as const;
 export type CommentStatus = (typeof COMMENT_STATUSES)[number];
 
+export interface CommentMetaItem {
+  label: string;
+  title?: string;
+  key?: string;
+}
+
 export interface CommentDTO {
   id: number;
   entryId: number;
@@ -15,6 +21,8 @@ export interface CommentDTO {
   content: string;
   status: CommentStatus;
   createdAt: string;
+  meta?: CommentMetaItem[];
+  pluginMeta?: Record<string, unknown>;
 }
 
 export interface AdminCommentDTO extends CommentDTO {

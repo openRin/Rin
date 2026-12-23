@@ -85,14 +85,15 @@
 ### SSR & Lifecycle Events (`@openrin/blog-core/events`)
 
 - SSR pages: `entries:home` (`/`, `/page/:page`), `entries:archive` (`/archive`), `entries:detail` (`/post/:slug`, `/:slug`, priority `-100`); Live Fragment: `site:stats` (`maxAge: 30`).
-- Editor slots: `editor:header-actions` (e.g. `revisions`), `editor:actions` (e.g. `ai-summary`), `editor:meta`.
+- Editor slots: `editor:header-actions` (e.g. `revisions`, receives `entryId`, `locale`, `reloadEntry`, `pluginMeta`, `setPluginMeta`, etc.), `editor:actions` (e.g. `ai-summary`), `editor:meta` (receives `entryId`, `slug`, `type`, `status`, `tagsText`, `categoryId`, `currentTranslation`, `pluginMeta`, `setPluginMeta`; `pluginMeta` state lives in the editor page so closing the dialog preserves unsaved values).
+- `pluginMeta` pass-through: `UpsertEntrySchema` accepts an optional `pluginMeta` map (max `32` keys, max nesting depth `16`, max `64 KB` serialized JSON, recursively forbids prototype-pollution keys) and forwards it to `entry:write-batch`, `entry:after-create`, and `entry:after-update` (pass `null` rather than `undefined` when explicitly clearing the last server-side key); `EntrySummaryDTO` / `EntryDetailDTO` expose public plugin metadata set via `setEntryPluginMeta` (automatically omitted on password-protected entries).
 
 | Event | Mode | Description |
 | :--- | :--- | :--- |
 | `entries:filter` | `serial` | Append SQL `WHERE` conditions to admin listing |
 | `entry:before-update` | `serial` | Runs before update (provides `previousTranslations` / `nextTranslations` and `statements` for `revisions`) |
-| `entry:write-batch` | `serial` | Append related writes into the atomic `db.batch()` |
-| `entry:hydrate-batch-plan` | `serial` | Batch-load extra fields for admin list/detail |
+| `entry:write-batch` | `serial` | Append related writes into the atomic `db.batch()` (includes `body` and optional `pluginMeta`) |
+| `entry:hydrate-batch-plan` | `serial` | Batch-load extra fields for admin list/detail (may populate `pluginMeta`) |
 | `public:entries-contributors` / `public:entry-contributors` | `waterfall` | Append `FastBatchContributor` instances to public queries |
 | `entry:after-create` / `entry:after-update` / `entry:after-delete` | `parallel` | Post-mutation side-effect hooks |
 | `entry:after-publish` | `parallel` | Fired on first publish or draft→published transition |

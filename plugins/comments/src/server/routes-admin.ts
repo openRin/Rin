@@ -4,7 +4,7 @@ import {
   type CommentStatus,
   ModerateCommentSchema,
 } from "@openrin/blog-core/contracts";
-import type { InferOutput } from "@openrin/contracts";
+import type { InferOutput, RinD1Database } from "@openrin/contracts";
 import { Router } from "@openrin/contracts/router";
 import { parseCacheEpochFromBatchResult, prepareCacheEpochBumpStatement } from "@openrin/core";
 import { prepUpdate, type TableRow } from "@openrin/db";
@@ -20,6 +20,7 @@ import {
   resolveSiteOrigin,
   syncCommentMediaRefs,
 } from "./comment-write-helpers.ts";
+import { hydrateCommentDtos } from "./hydrate-comments.ts";
 import {
   type AdminCommentRow,
   type EntrySummaryRow,
@@ -127,6 +128,11 @@ export function createAdminCommentsRoutes(emit?: PluginRuntimeContext["emit"]) {
     const items = ((result?.results ?? []) as AdminCommentRow[]).map((r) =>
       mapAdminCommentRow(r, commentsCfg),
     );
+    await hydrateCommentDtos(c.get("pluginHost"), rawDb, {
+      scope: "admin",
+      entryId: validEntryId ?? undefined,
+      items,
+    });
     return c.json({ items, total, pendingCount });
   });
 
@@ -199,6 +205,19 @@ export function createAdminCommentsRoutes(emit?: PluginRuntimeContext["emit"]) {
       if (input.content !== undefined) {
         await syncCommentMediaRefs(emit, rawDb, updatedRow.id, [updatedRow.content]);
       }
+      const host = c.get("pluginHost");
+      if (host) {
+        await host.kernel.events
+          .parallel("comment:after-moderate", {
+            db: rawDb as unknown as RinD1Database,
+            commentId: updatedRow.id,
+            entryId: updatedRow.entry_id,
+            status: updatedRow.status,
+          })
+          .catch((err) => {
+            console.error("[comments] comment:after-moderate hook error:", err);
+          });
+      }
       return c.json({
         ok: true,
         status: updatedRow.status as CommentStatus,
@@ -255,6 +274,18 @@ export function createAdminCommentsRoutes(emit?: PluginRuntimeContext["emit"]) {
       )) as string[] | undefined) ?? [];
     if (extractedKeys.length > 0) {
       await syncCommentMediaRefs(emit, rawDb, id, [], "");
+    }
+    const host = c.get("pluginHost");
+    if (host) {
+      await host.kernel.events
+        .parallel("comment:after-delete", {
+          db: rawDb as unknown as RinD1Database,
+          commentId: deletedRow.id,
+          entryId: deletedRow.entry_id,
+        })
+        .catch((err) => {
+          console.error("[comments] comment:after-delete hook error:", err);
+        });
     }
     return c.json({
       ok: true,

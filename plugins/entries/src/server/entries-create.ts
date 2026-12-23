@@ -168,6 +168,7 @@ export function registerEntryCreateRoute(
         entrySlug: pendingSlug,
         isNew: true,
         body: input as unknown as Record<string, unknown>,
+        ...(input.pluginMeta ? { pluginMeta: input.pluginMeta } : {}),
         nowIso,
         statements: writeStmts,
       });
@@ -251,6 +252,7 @@ export function registerEntryCreateRoute(
         slug: finalSlug,
         type: createdType,
         status: createdStatus,
+        ...(input.pluginMeta ? { pluginMeta: input.pluginMeta } : {}),
       });
       if (createdStatus === "published") {
         await emitAfterPublish(host, db, c.env, c.req.url, {

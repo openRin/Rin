@@ -45,6 +45,54 @@ export interface AuthorSummaryDTO {
   avatarUrl: string | null;
 }
 
+export type PluginMetaMap = Record<string, unknown>;
+
+export const MAX_PLUGIN_META_KEYS = 32;
+export const MAX_PLUGIN_META_BYTES = 65_536;
+export const MAX_PLUGIN_META_DEPTH = 16;
+const FORBIDDEN_PLUGIN_META_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const pluginMetaEncoder = new TextEncoder();
+
+function hasSafePluginMetaTree(value: unknown, depth: number): boolean {
+  if (depth > MAX_PLUGIN_META_DEPTH) return false;
+  if (value === null || typeof value !== "object") return true;
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      if (!hasSafePluginMetaTree(item, depth + 1)) return false;
+    }
+    return true;
+  }
+  for (const key of Object.keys(value)) {
+    if (FORBIDDEN_PLUGIN_META_KEYS.has(key)) return false;
+    if (!hasSafePluginMetaTree((value as Record<string, unknown>)[key], depth + 1)) return false;
+  }
+  return true;
+}
+
+export const PluginMetaSchema = v.pipe(
+  v.unknown(),
+  v.check(
+    (val) =>
+      typeof val === "object" &&
+      val !== null &&
+      !Array.isArray(val) &&
+      Object.keys(val).length <= MAX_PLUGIN_META_KEYS,
+    "Invalid pluginMeta: expected plain object with at most 32 top-level keys",
+  ),
+  v.transform((val) => val as Record<string, unknown>),
+  v.record(v.pipe(v.string(), v.minLength(1), v.maxLength(64)), v.unknown()),
+  v.check((val) => {
+    if (!hasSafePluginMetaTree(val, 0)) return false;
+    try {
+      const serialized = JSON.stringify(val);
+      if (serialized === undefined) return false;
+      return pluginMetaEncoder.encode(serialized).byteLength <= MAX_PLUGIN_META_BYTES;
+    } catch {
+      return false;
+    }
+  }, "Invalid pluginMeta: max 32 keys, max depth 16, max 64 KB JSON, no forbidden keys"),
+);
+
 export interface EntrySummaryDTO {
   id: number;
   slug: string;
@@ -71,6 +119,7 @@ export interface EntrySummaryDTO {
   isProtected: boolean;
   passwordHint?: string | null;
   allowRawHtml?: boolean;
+  pluginMeta?: PluginMetaMap;
 }
 
 export interface EntryDetailDTO extends EntrySummaryDTO {
@@ -131,6 +180,7 @@ export const UpsertEntrySchema = v.object({
   passwordHint: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.maxLength(200)))),
   tagSlugs: v.optional(v.array(v.string()), []),
   categoryId: v.optional(v.nullable(v.pipe(v.number(), v.integer(), v.minValue(1)))),
+  pluginMeta: v.optional(PluginMetaSchema),
   translations: v.pipe(v.array(UpsertTranslationSchema), v.minLength(1)),
 });
 

@@ -31,11 +31,44 @@ export interface FastBatchState {
   categoryByEntry?: Map<number, CategorySummaryDTO>;
   matchedCategory?: CategoryDTO | null;
   entryCategory?: CategorySummaryDTO | null;
+  entryPluginMeta?: Record<string, unknown>;
+  pluginMetaByEntry?: Map<number, Record<string, unknown>>;
   stats?: EntryStatsDTO;
   comments?: CommentDTO[];
   variantsByUrl?: MediaVariantsLookup;
   blurhashByUrl?: MediaBlurHashLookup;
   extras?: Record<string, unknown>;
+}
+
+const FORBIDDEN_META_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+export function setEntryPluginMeta(
+  state: FastBatchState,
+  entryId: number | null,
+  pluginId: string,
+  value: unknown,
+): void {
+  if (!pluginId || FORBIDDEN_META_KEYS.has(pluginId)) return;
+  if (entryId === null) {
+    if (!state.entryPluginMeta) state.entryPluginMeta = {};
+    if (value === undefined) {
+      delete state.entryPluginMeta[pluginId];
+    } else {
+      state.entryPluginMeta[pluginId] = value;
+    }
+    return;
+  }
+  if (!state.pluginMetaByEntry) state.pluginMetaByEntry = new Map();
+  let map = state.pluginMetaByEntry.get(entryId);
+  if (!map) {
+    map = {};
+    state.pluginMetaByEntry.set(entryId, map);
+  }
+  if (value === undefined) {
+    delete map[pluginId];
+  } else {
+    map[pluginId] = value;
+  }
 }
 
 export interface FastBatchFilterPlan {
@@ -245,6 +278,7 @@ export function mapEntrySummaryRows(params: {
   trByEntry: ReadonlyMap<number, readonly RawEntryLightTrRow[]>;
   tagsByEntry: ReadonlyMap<number, TagDTO[]>;
   categoryByEntry?: ReadonlyMap<number, CategorySummaryDTO>;
+  pluginMetaByEntry?: ReadonlyMap<number, Record<string, unknown>>;
   variantsByUrl: MediaVariantsLookup;
   blurhashByUrl?: MediaBlurHashLookup;
   site: PublicSiteConfig;
@@ -258,6 +292,7 @@ export function mapEntrySummaryRows(params: {
     trByEntry,
     tagsByEntry,
     categoryByEntry,
+    pluginMetaByEntry,
     variantsByUrl,
     blurhashByUrl,
     site,
@@ -279,6 +314,7 @@ export function mapEntrySummaryRows(params: {
     const chosen = exact ?? list[0];
     if (!chosen) continue;
     const isProtected = Boolean(entry.password_hash);
+    const entryPluginMeta = !isProtected ? pluginMetaByEntry?.get(entry.id) : undefined;
     const manualSummary = chosen.summary.trim();
     const resolvedSummary = isProtected
       ? ""
@@ -329,6 +365,9 @@ export function mapEntrySummaryRows(params: {
           ),
       isProtected,
       passwordHint: isProtected ? (entry.password_hint ?? null) : null,
+      ...(entryPluginMeta && Object.keys(entryPluginMeta).length > 0
+        ? { pluginMeta: { ...entryPluginMeta } }
+        : {}),
     });
   }
   if (pageOverride && (pageOverride.limit !== undefined || pageOverride.offset !== undefined)) {

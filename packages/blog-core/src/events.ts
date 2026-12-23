@@ -1,8 +1,18 @@
 import "@openrin/plugin-kernel";
 import type { RinD1Database, SupportedLocale } from "@openrin/contracts";
+import type { CommentDTO } from "./contracts/modules.ts";
 import type { MediaCollectLiveRefsPayload, MediaRewriteUrlsPayload } from "./events-media.ts";
+import type { EventRequestContext } from "./request-context.ts";
 
+export {
+  appendCommentMeta,
+  appendCommentMetaExtras,
+  COMMENT_META_EXTRAS_KEY,
+  resolveCommentMetaItems,
+  sanitizeCommentMetaItems,
+} from "./comment-meta.ts";
 export * from "./events-media.ts";
+export type { EventRequestCfProperties, EventRequestContext } from "./request-context.ts";
 
 export interface EntryTranslationSnapshot {
   readonly locale: string;
@@ -28,8 +38,25 @@ export interface EntryWriteBatchHookPayload {
   readonly entrySlug?: string;
   readonly isNew: boolean;
   readonly body: Record<string, unknown>;
+  readonly pluginMeta?: Readonly<Record<string, unknown>>;
   readonly nowIso: string;
   readonly statements: unknown[];
+}
+
+export interface CommentsHydrateBatchPlanHookPayload {
+  readonly db: RinD1Database;
+  readonly scope: "public" | "admin";
+  readonly entryId?: number;
+  /** Subscribers building `IN (...)` queries should chunk IDs at <= 80 for D1 parameter limits. */
+  readonly commentIds: readonly number[];
+  readonly statements: unknown[];
+  readonly applyResults: Array<
+    (
+      results: ReadonlyArray<{ results?: unknown[] }>,
+      offset: number,
+      comments: Array<Record<string, unknown>>,
+    ) => number
+  >;
 }
 
 export interface AnalyticsOverviewBatchHookPayload {
@@ -114,6 +141,7 @@ declare module "@openrin/plugin-kernel" {
       slug: string;
       type: string;
       status: string;
+      readonly pluginMeta?: Readonly<Record<string, unknown>>;
     }) => void | Promise<void>;
     "entry:before-update": (payload: EntryBeforeUpdateHookPayload) => void | Promise<void>;
     "entry:after-update": (payload: {
@@ -123,6 +151,7 @@ declare module "@openrin/plugin-kernel" {
       type: string;
       status: string;
       skipFtsSync?: boolean;
+      readonly pluginMeta?: Readonly<Record<string, unknown>>;
     }) => void | Promise<void>;
     "entry:after-publish": (payload: {
       readonly db?: RinD1Database;
@@ -149,11 +178,15 @@ declare module "@openrin/plugin-kernel" {
       payload: AnalyticsOverviewBatchHookPayload,
     ) => void | Promise<void>;
     "entries:filter": (payload: EntriesFilterHookPayload) => void | Promise<void>;
+    "comments:hydrate-batch-plan": (
+      payload: CommentsHydrateBatchPlanHookPayload,
+    ) => void | Promise<void>;
     "comment:before-create": (payload: {
       entryId: number;
       content: string;
       guestName: string;
       guestEmail: string;
+      readonly request?: EventRequestContext;
     }) =>
       | { reject?: boolean; reason?: string }
       | undefined
@@ -170,12 +203,27 @@ declare module "@openrin/plugin-kernel" {
       region?: string;
       referer?: string;
       siteOrigin?: string;
+      readonly request?: EventRequestContext;
+      readonly comment?: CommentDTO;
+      readonly source?: "public" | "admin";
     }) => void | Promise<void>;
     "comment:after-moderate": (payload: {
+      readonly db?: RinD1Database;
       commentId: number;
+      readonly entryId?: number;
       status: string;
     }) => void | Promise<void>;
-    "comment:after-delete": (payload: { commentId: number }) => void | Promise<void>;
+    "comment:after-delete": (payload: {
+      readonly db?: RinD1Database;
+      commentId: number;
+      readonly entryId?: number;
+    }) => void | Promise<void>;
+    "comment:after-batch": (payload: {
+      readonly db: RinD1Database;
+      readonly env?: Record<string, unknown>;
+      readonly commentIds: readonly number[];
+      readonly action: string;
+    }) => void | Promise<void>;
     "moment:after-create": (payload: { momentId: number }) => void | Promise<void>;
     "moment:after-delete": (payload: { momentId: number }) => void | Promise<void>;
     "friend:before-apply": (payload: {

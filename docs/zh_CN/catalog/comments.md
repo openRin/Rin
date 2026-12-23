@@ -81,8 +81,12 @@
 
 ### SSR、Island 与自定义事件
 
-- SSR：`extendPageBatch("entry")` 同步查询已审核评论；`entry:after-content` 插槽渲染 `StaticComments` 与 `Comments` Island 挂载点。
-- Island（`{ entryId, locale, turnstileSiteKey? }`）：支持桌面端 Popover（`comment-popover.ts`）/ 移动端 Drawer（`comment-drawer.ts`）、正/倒序切换（`comment-sort.ts`，默认 `newest`）、锚点高亮滚动（`comment-highlight.ts`）、草稿/访客资料/待审核本地预览存储（`pending-storage.ts`、`guest-profile-storage.ts`）。
-- 事件钩子：`comment:before-create`（`bail` 同步拦截并返回 HTTP 403）与 `comment:after-create`（`parallel` 异步副作用）。
+- SSR：`extendPageBatch("entry")` 同步查询已审核评论；`entry:after-content` 插槽渲染 `StaticComments`（自动合并 `comment.meta` 与 `extras.commentMetaById`，通过 `appendCommentMetaExtras` 写入，仅以纯文本渲染最多 8 项元信息）并挂载 `Comments` Island。
+- Island（`{ entryId, locale, turnstileSiteKey? }`）：支持桌面端 Popover（`comment-popover.ts`）/ 移动端 Drawer（`comment-drawer.ts`）、正/倒序切换（`comment-sort.ts`，默认 `newest`）、锚点高亮滚动（`comment-highlight.ts`）、草稿/访客资料/待审核本地预览存储（`pending-storage.ts`、`guest-profile-storage.ts`）；动态追加评论后在根节点派发 `rin:comment-appended` 自定义事件。
+- Admin 插槽：后台评论卡片底部提供 `comments:item-meta` 插槽（传入 `{ comment }`）并自动渲染纯文本 `comment.meta`。
+- 事件钩子（`@openrin/blog-core/events`）：
+  - `comment:before-create`（`bail`，返回 HTTP 403）与 `comment:after-create`（`parallel`，`POST /v1/comments` 与 `POST /v1/admin/comments` 均触发；后台创建不传 `pagePath` 避免污染统计）均透传脱敏后的只读 `request: EventRequestContext`（剥离 `cookie`/`authorization`/`cf-access-*`/`x-api-key`/`x-rin-deploy-*`/`x-rin-internal-*`/`x-rin-auth-*`/`x-rin-secret-*` 等敏感头，优先保留 `user-agent`、`sec-ch-ua*`、`accept-language`、`referer`、`origin` 等常规头、归一化 `ip` 与白名单 `cf` 字段）；`comment:after-create` 若向 `comment.meta` 写入元信息，将在 `201` 响应前自动清洗返回（公开响应自动剥离 `pluginMeta`）。
+  - `comments:hydrate-batch-plan`（`serial`）：在 `GET /v1/comments` 与 `GET /v1/admin/comments` 中批量回填 `meta` / `pluginMeta`（构造 `IN (...)` 查询时请按 `<= 80` 分片以遵守 D1 绑定参数上限）。
+  - `comment:after-moderate`、`comment:after-delete`、`comment:after-batch`（`parallel`）：审核、删除与批量操作后的异步副作用钩子。
 
 </details>

@@ -242,6 +242,12 @@ export async function fetchEntryPageFast(
         const chosen = trRows.find((t) => t.locale === locale) ?? trRows[0];
         if (!chosen) return null;
 
+        const resolvedPluginMeta: Record<string, unknown> | undefined = !isProtectedEntry
+          ? {
+              ...(batchState.pluginMetaByEntry?.get(entryRow.id) ?? {}),
+              ...(batchState.entryPluginMeta ?? {}),
+            }
+          : undefined;
         const entry: EntryDetailDTO = {
           id: entryRow.id,
           slug: entryRow.slug,
@@ -287,6 +293,9 @@ export async function fetchEntryPageFast(
           isProtected: isProtectedEntry,
           passwordHint: isProtectedEntry ? (entryRow.password_hint ?? null) : null,
           ...(isRawHtmlEntry ? { allowRawHtml: true } : {}),
+          ...(resolvedPluginMeta && Object.keys(resolvedPluginMeta).length > 0
+            ? { pluginMeta: resolvedPluginMeta }
+            : {}),
           contentMd: isProtectedEntry || !includeContentMd ? "" : (chosen.content_md ?? ""),
           renderedHtml: isProtectedEntry
             ? ""

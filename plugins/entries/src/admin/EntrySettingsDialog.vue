@@ -48,6 +48,9 @@ const props = defineProps<{
   typeOptions: readonly RinSelectOption[];
   statusOptions: readonly RinSelectOption[];
   pathPreview?: string;
+  entryId?: number | null;
+  pluginMeta?: Record<string, unknown>;
+  setPluginMeta?: (key: string, value: unknown) => void;
   currentTranslation: {
     locale: SupportedLocale;
     summary: string;
@@ -327,7 +330,17 @@ function handleCategoryChange(val: string | number | null) {
 
       <PluginSlot
         name="editor:meta"
-        :slot-props="{ tagsText, currentTranslation: props.currentTranslation }"
+        :slot-props="{
+          entryId: props.entryId ?? null,
+          slug,
+          type,
+          status,
+          tagsText,
+          categoryId,
+          currentTranslation: props.currentTranslation,
+          pluginMeta: props.pluginMeta ?? {},
+          setPluginMeta: props.setPluginMeta,
+        }"
       />
 
       <RinRow justify="end">

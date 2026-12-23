@@ -343,6 +343,7 @@ export function registerEntryUpdateRoute(
         entryId: id,
         isNew: false,
         body: input as unknown as Record<string, unknown>,
+        ...(input.pluginMeta ? { pluginMeta: input.pluginMeta } : {}),
         nowIso,
         statements: writeStmts,
       });
@@ -389,7 +390,8 @@ export function registerEntryUpdateRoute(
       const categoryUnchanged =
         input.categoryId === undefined ||
         (input.categoryId ?? null) === (existing.category_id ?? null);
-      if (!anyListMetaChanged && categoryUnchanged) {
+      const hasPluginMeta = Boolean(input.pluginMeta && Object.keys(input.pluginMeta).length > 0);
+      if (!anyListMetaChanged && categoryUnchanged && !hasPluginMeta) {
         c.header("X-Rin-Task-Defer-Mirror", "1");
       }
     }
@@ -404,6 +406,7 @@ export function registerEntryUpdateRoute(
         type: input.type,
         status: input.status,
         skipFtsSync,
+        ...(input.pluginMeta ? { pluginMeta: input.pluginMeta } : {}),
       });
       if (input.status === "published" && existing.status !== "published") {
         await emitAfterPublish(host, db, c.env, c.req.url, {
