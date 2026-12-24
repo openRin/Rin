@@ -28,6 +28,7 @@ import {
   enqueueEntryCompileBatch,
   isUniqueSlugError,
   resolveEntryRefLabel,
+  runEntryWriteWithSchemaFallback,
 } from "./entries-shared.ts";
 import { extractFirstCoverImage } from "./entry-meta.ts";
 import { hashEntryPassword } from "./entry-password.ts";
@@ -274,12 +275,16 @@ export function registerEntryUpdateRoute(
     const bumpEpoch = wasPublished || published;
     if (bumpEpoch) statements.push(prepareCacheEpochBumpStatement(db, nowIso));
     const finishWrites = captureEntryWrites(c.get("writeProvenance"));
-    const results = await db.batch(statements).catch((err) => {
-      if (isUniqueSlugError(err)) {
-        throw new AppError("CONFLICT", 409, "entries.slugExists", { params: { slug } });
-      }
-      throw err;
-    });
+    const results = await runEntryWriteWithSchemaFallback(
+      c.get("rawDb"),
+      () => db.batch(statements),
+      (err) => {
+        if (isUniqueSlugError(err)) {
+          throw new AppError("CONFLICT", 409, "entries.slugExists", { params: { slug } });
+        }
+        throw err;
+      },
+    );
     const cacheEpoch = bumpEpoch ? parseCacheEpochFromBatchResult(results.at(-1)) : undefined;
 
     if (plan.embedsChanged) {

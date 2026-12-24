@@ -1,4 +1,5 @@
 export * from "./comment-meta.ts";
+export * from "./entries/entry-category-fk.ts";
 export * from "./entries/entry-embeds.ts";
 export * from "./entries/entry-fts.ts";
 export * from "./entries/entry-tags.ts";

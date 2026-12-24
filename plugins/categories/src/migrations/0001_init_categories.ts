@@ -15,6 +15,6 @@ export const INIT_CATEGORIES_MIGRATION: PluginMigration = {
 );
 CREATE INDEX IF NOT EXISTS categories_parent_idx ON categories (parent_id);
 CREATE INDEX IF NOT EXISTS categories_sort_idx ON categories (sort_order, id);
-ALTER TABLE entries ADD COLUMN category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL;
+ALTER TABLE entries ADD COLUMN category_id INTEGER;
 CREATE INDEX IF NOT EXISTS entries_category_idx ON entries (category_id, type, status, listed, published_at);`,
 };
