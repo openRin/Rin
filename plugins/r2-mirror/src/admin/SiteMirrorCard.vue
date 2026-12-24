@@ -19,9 +19,10 @@ const emit = defineEmits<{
 const { t } = useAdminI18n();
 
 const activeJob = computed(() => props.job ?? props.status?.job ?? null);
-const lastSyncedIso = computed(
-  () =>
-    activeJob.value?.finishedAt || activeJob.value?.updatedAt || props.status?.dirtyUpdatedAt || "",
+const lastSyncedIso = computed(() =>
+  activeJob.value?.status === "completed"
+    ? activeJob.value.finishedAt || activeJob.value.updatedAt || ""
+    : "",
 );
 const lastSyncedText = computed(() =>
   lastSyncedIso.value ? formatIsoDateTime(lastSyncedIso.value, { seconds: false }) : "",

@@ -102,6 +102,7 @@ function planTranslations(
   rows: StoredTranslation[],
   next: Input["translations"],
   rawChanged: boolean,
+  disablingRawHtml: boolean,
   now: string,
 ) {
   const remaining = new Map(rows.map((row) => [row.locale, row]));
@@ -141,6 +142,11 @@ function planTranslations(
     if (compile) {
       pending.push(tr);
       patch.render_version = 0;
+      if (disablingRawHtml) {
+        patch.rendered_html = "";
+        patch.toc_json = "[]";
+        patch.plain_text = "";
+      }
     }
     patch.updated_at = now;
     statements.push(
@@ -187,7 +193,8 @@ export function registerEntryUpdateRoute(
     const nowIso = new Date().toISOString();
     const { patch, publishedAt } = await entryPatch(old, input, slug, nowIso);
     const rawChanged = patch.allow_raw_html !== undefined;
-    const plan = planTranslations(db, id, rows, translations, rawChanged, nowIso);
+    const disablingRawHtml = rawChanged && patch.allow_raw_html === 0;
+    const plan = planTranslations(db, id, rows, translations, rawChanged, disablingRawHtml, nowIso);
     if (plan.pending.length) requireTaskQueue(c.env);
     const statements = [
       prepUpdate(db, "entries", { ...patch, updated_at: nowIso }, { id }),
@@ -264,11 +271,12 @@ export function registerEntryUpdateRoute(
     const categoryChanged =
       input.categoryId !== undefined && input.categoryId !== (old.category_id ?? null);
     const hasPluginMeta = Boolean(pluginMeta && Object.keys(pluginMeta).length > 0);
+    const hasNonRawPatch = Object.keys(patch).some((key) => key !== "allow_raw_html");
     if (
       published &&
       tasks.length &&
       !plan.listChanged &&
-      !Object.keys(patch).length &&
+      !hasNonRawPatch &&
       !categoryChanged &&
       !c.get("writeProvenance")?.structuralTables.size &&
       !hasPluginMeta

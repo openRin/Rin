@@ -526,11 +526,14 @@ describe("end-to-end mirror invalidation matrix (HTTP API → provenance → R2 
       ),
     });
     expect(out.prov.structuralTables).toEqual([]);
-    expect(out.mode).toBe("deps");
-    expect(out.paths).toContain("/post/post-a");
-    expect(out.paths).not.toContain("/");
-    expect(out.paths).not.toContain("/post/post-b");
-    expect(out.paths).not.toContain("/friends");
+    // Changing allowRawHtml defers the mirror rebuild until async recompilation completes.
+    expect(out.res.headers.get("X-Rin-Task-Defer-Mirror")).toBe("1");
+    expect(out.mode).toBe("none");
+    expect(out.lookup.overflow).toBe(false);
+    expect(out.lookup.paths).toContain("/post/post-a");
+    expect(out.lookup.paths).not.toContain("/");
+    expect(out.lookup.paths).not.toContain("/post/post-b");
+    expect(out.lookup.paths).not.toContain("/friends");
   });
 
   test("quick-toggling pinned does not overwrite listed or trigger full rebuild; no-op is none", async () => {

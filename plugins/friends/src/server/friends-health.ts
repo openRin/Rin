@@ -4,6 +4,8 @@ import { isBlockedRemoteHost } from "@openrin/server/utils";
 
 const PROBE_CONCURRENCY = 6;
 const MAX_HEALTH_REDIRECTS = 3;
+const PROBE_DUE_INTERVAL_MS = 6 * 60 * 60 * 1000;
+const REFRESH_CHECKED_AT_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const HEALTH_USER_AGENT = "Rin-FriendHealthCheck/1.0 (+https://github.com/openrin/rin)";
 
 export interface CheckFriendsHealthOptions {
@@ -98,12 +100,20 @@ export async function checkAllFriendsHealth(
   options?: CheckFriendsHealthOptions,
 ): Promise<Array<{ id: number; healthStatus: string }>> {
   const limit = Math.max(1, Math.min(200, Math.floor(options?.limit ?? 20)));
+  const nowMs = Date.now();
+  const sixHoursAgoIso = new Date(nowMs - PROBE_DUE_INTERVAL_MS).toISOString();
+  const twentyFourHoursAgoMs = nowMs - REFRESH_CHECKED_AT_INTERVAL_MS;
   const res = await db
     .prepare(
-      "SELECT id, site_url, health_status FROM friends WHERE status = 'approved' ORDER BY last_checked_at ASC LIMIT ?",
+      "SELECT id, site_url, health_status, last_checked_at FROM friends WHERE status = 'approved' AND (last_checked_at IS NULL OR last_checked_at < ?) ORDER BY last_checked_at ASC LIMIT ?",
     )
-    .bind(limit)
-    .all<{ id: number; site_url: string; health_status: string }>();
+    .bind(sixHoursAgoIso, limit)
+    .all<{
+      id: number;
+      site_url: string;
+      health_status: string;
+      last_checked_at: string | null;
+    }>();
   const rows = res.results ?? [];
   if (rows.length === 0) {
     return [];
@@ -130,10 +140,10 @@ export async function checkAllFriendsHealth(
     }),
   );
 
-  const nowIso = new Date().toISOString();
+  const nowIso = new Date(nowMs).toISOString();
   const changedHealthyIds: number[] = [];
   const changedUnreachableIds: number[] = [];
-  const unchangedIds: number[] = [];
+  const staleUnchangedIds: number[] = [];
   let statusChangedCount = 0;
   for (let i = 0; i < results.length; i += 1) {
     const item = results[i]!;
@@ -142,7 +152,10 @@ export async function checkAllFriendsHealth(
       if (item.healthStatus === "healthy") changedHealthyIds.push(item.id);
       else changedUnreachableIds.push(item.id);
     } else {
-      unchangedIds.push(item.id);
+      const checkedMs = rows[i]?.last_checked_at ? Date.parse(rows[i]!.last_checked_at!) : NaN;
+      if (!Number.isFinite(checkedMs) || checkedMs < twentyFourHoursAgoMs) {
+        staleUnchangedIds.push(item.id);
+      }
     }
   }
 
@@ -161,7 +174,7 @@ export async function checkAllFriendsHealth(
   };
   pushStatusUpdates(changedHealthyIds, "healthy");
   pushStatusUpdates(changedUnreachableIds, "unreachable");
-  for (const chunk of chunkArray(unchangedIds, 80)) {
+  for (const chunk of chunkArray(staleUnchangedIds, 80)) {
     const placeholders = chunk.map(() => "?").join(", ");
     writeStmts.push(
       db
@@ -173,6 +186,8 @@ export async function checkAllFriendsHealth(
     writeStmts.push(prepareCacheEpochBumpStatement(db, nowIso));
   }
 
-  await batchStatements(db, writeStmts);
+  if (writeStmts.length > 0) {
+    await batchStatements(db, writeStmts);
+  }
   return results;
 }
