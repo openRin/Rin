@@ -18,7 +18,7 @@
       "description": "プライバシー重視の PV カウントと HyperLogLog UV 推定"
     }
   },
-  "version": "1.2.10-dev",
+  "version": "1.2.11",
   "author": "Rin",
   "defaultEnabled": true,
   "affectsPublicSite": true,

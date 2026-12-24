@@ -22,7 +22,7 @@
       "description": "階層型の記事カテゴリー、カテゴリー別アーカイブページとツリー管理"
     }
   },
-  "version": "1.2.10-dev",
+  "version": "1.2.11",
   "author": "Rin",
   "defaultEnabled": false,
   "locked": false,
