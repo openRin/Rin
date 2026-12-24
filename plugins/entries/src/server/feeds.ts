@@ -11,6 +11,7 @@ import { sanitizeRenderedHtml } from "@openrin/markdown/edge";
 import type { ServerEnv } from "@openrin/server";
 import { getActiveReadTraceDeps } from "@openrin/server/input-provenance";
 import { escapeXml, stripInvalidXmlChars } from "@openrin/server/utils";
+import { ensureEntriesTableProvenance } from "../provenance.ts";
 import { buildContentEtag, matchesIfNoneMatch } from "./http-etag.ts";
 
 interface FeedItemWithHtml extends EntrySummaryDTO {
@@ -48,6 +49,7 @@ async function loadFeedData(
   if (localeParam && !requestedLocale) {
     return { site: {} as PublicSiteConfig, locale: null, items: [] };
   }
+  ensureEntriesTableProvenance();
   const contributors = host
     ? ((await host.kernel.events.waterfall("public:entries-contributors", [])) as never[])
     : [];

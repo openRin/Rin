@@ -98,7 +98,8 @@ export function createEntryRoutes(
         undefined,
         c.get("rawDb"),
       );
-      finishWrites([id], isPublished ? [id] : []);
+      const affectsListed = isPublished && (Boolean(existing.listed) || nextListed);
+      finishWrites([id], isPublished ? [id] : [], affectsListed ? [id] : []);
       const cacheEpoch = isPublished
         ? parseCacheEpochFromBatchResult(results[1] as D1Result<{ value_json?: string }>)
         : undefined;
@@ -143,7 +144,8 @@ export function createEntryRoutes(
       : undefined;
 
     await deleteEntryEmbeds(c.get("rawDb"), id);
-    finishWrites([id], isPublished ? [id] : []);
+    const isListed = isPublished && Boolean(existing.listed);
+    finishWrites([id], isPublished ? [id] : [], isListed ? [id] : []);
     await emit?.parallel(
       "media:sync-references" as never,
       {

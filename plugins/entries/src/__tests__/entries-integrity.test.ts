@@ -5,7 +5,11 @@ import { resolve } from "node:path";
 import type { RinDatabase } from "@openrin/db";
 import { RENDER_VERSION } from "@openrin/markdown/edge";
 import { createApiApp, type RinEnv } from "@openrin/server";
-import { consumeWriteProvenance, wrapD1ForReadTrace } from "@openrin/server/input-provenance";
+import {
+  consumeWriteProvenance,
+  resetProvenanceRegistry,
+  wrapD1ForReadTrace,
+} from "@openrin/server/input-provenance";
 import { createPublicMetaApp } from "@openrin/server/meta";
 import { createSqliteD1Mock } from "../../../../tests/server/d1-mock.ts";
 import { TEST_BUILTIN_PLUGINS } from "../../../../tests/server/test-plugins.ts";
@@ -16,6 +20,7 @@ import {
   startBatchTranslateJob,
   translateEntryToLocale,
 } from "../ai/translate-entry.ts";
+import { ensureEntriesTableProvenance } from "../provenance.ts";
 import { buildCompileTaskPayload } from "../server/entries-create.ts";
 import { registerFeedRoutes } from "../server/feeds.ts";
 import { registerSitemapRoute } from "../server/sitemap.ts";
@@ -826,4 +831,246 @@ test("mixed bulk mutations expose only public entry IDs to the mirror", async ()
     expect(trace?.mutatedTags).not.toContain("entry:12");
     expect(trace?.structuralTables.includes("entries")).toBe(action === "delete");
   }
+});
+
+describe("unlisted entry write provenance regressions", () => {
+  const LIST_TAGS = [
+    "entries:list",
+    "tags:list",
+    "entry_tags:list",
+    "table:entries",
+    "table:entry_translations",
+    "table:entry_tags",
+    "table:tags",
+  ];
+  const LIST_STRUCTURAL_TABLES = ["entry_translations", "entry_tags", "tags"];
+
+  function expectNoListInvalidation(trace: ReturnType<typeof consumeWriteProvenance>) {
+    expect(trace).not.toBeNull();
+    for (const tag of LIST_TAGS) {
+      expect(trace!.mutatedTags).not.toContain(tag);
+    }
+    for (const table of LIST_STRUCTURAL_TABLES) {
+      expect(trace!.structuralTables).not.toContain(table);
+    }
+  }
+
+  test("creating, updating, pinning, and deleting unlisted entries never emit list/tag provenance", async () => {
+    const { req, authHeaders } = await setupIntegrityEnv();
+
+    // 1. POST new published unlisted entry with tags
+    const createRes = await req("/v1/admin/entries", {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        slug: "secret-post",
+        type: "post",
+        status: "published",
+        listed: false,
+        tagSlugs: ["hidden-tag"],
+        translations: [{ locale: "en", title: "Secret", summary: "Hidden", contentMd: "# Secret" }],
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as { id: number };
+    const createTrace = consumeWriteProvenance(createRes);
+    expect(createTrace?.mutatedTags).toContain(`entry:${created.id}`);
+    expect(createTrace?.structuralTables).toContain("entries");
+    expectNoListInvalidation(createTrace);
+
+    // 2. PUT update title, summary, tags, and add a new locale on an unlisted entry
+    const updateRes = await req(`/v1/admin/entries/${created.id}`, {
+      method: "PUT",
+      headers: authHeaders,
+      body: JSON.stringify({
+        slug: "secret-post",
+        type: "post",
+        status: "published",
+        listed: false,
+        tagSlugs: ["hidden-tag", "another-tag"],
+        translations: [
+          { locale: "en", title: "Secret Updated", summary: "Updated", contentMd: "# Secret" },
+          { locale: "zh-CN", title: "秘密", summary: "隐藏", contentMd: "# 秘密" },
+        ],
+      }),
+    });
+    expect(updateRes.status).toBe(200);
+    const updateTrace = consumeWriteProvenance(updateRes);
+    expect(updateTrace?.mutatedTags).toContain(`entry:${created.id}`);
+    expectNoListInvalidation(updateTrace);
+
+    // 3. PATCH pinned on an unlisted entry
+    const pinRes = await req(`/v1/admin/entries/${created.id}`, {
+      method: "PATCH",
+      headers: authHeaders,
+      body: JSON.stringify({ pinned: true }),
+    });
+    expect(pinRes.status).toBe(200);
+    const pinTrace = consumeWriteProvenance(pinRes);
+    expect(pinTrace?.mutatedTags).toContain(`entry:${created.id}`);
+    expectNoListInvalidation(pinTrace);
+
+    // 4. DELETE unlisted entry
+    const delRes = await req(`/v1/admin/entries/${created.id}`, {
+      method: "DELETE",
+      headers: authHeaders,
+    });
+    expect(delRes.status).toBe(200);
+    const delTrace = consumeWriteProvenance(delRes);
+    expect(delTrace?.mutatedTags).toContain(`entry:${created.id}`);
+    expect(delTrace?.structuralTables).toContain("entries");
+    expectNoListInvalidation(delTrace);
+  });
+
+  test("draft -> published unlisted omits list tags, while toggling listed emits entries:list", async () => {
+    const { req, authHeaders } = await setupIntegrityEnv();
+
+    const draftRes = await req("/v1/admin/entries", {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        slug: "draft-to-unlisted",
+        type: "post",
+        status: "draft",
+        listed: false,
+        translations: [{ locale: "en", title: "Draft", summary: "S", contentMd: "Body" }],
+      }),
+    });
+    expect(draftRes.status).toBe(201);
+    const { id } = (await draftRes.json()) as { id: number };
+
+    // draft -> published unlisted
+    const pubUnlistedRes = await req(`/v1/admin/entries/${id}`, {
+      method: "PUT",
+      headers: authHeaders,
+      body: JSON.stringify({
+        slug: "draft-to-unlisted",
+        type: "post",
+        status: "published",
+        listed: false,
+        translations: [{ locale: "en", title: "Draft", summary: "S", contentMd: "Body" }],
+      }),
+    });
+    expect(pubUnlistedRes.status).toBe(200);
+    const pubUnlistedTrace = consumeWriteProvenance(pubUnlistedRes);
+    expect(pubUnlistedTrace?.mutatedTags).toContain(`entry:${id}`);
+    expect(pubUnlistedTrace?.structuralTables).toContain("entries");
+    expectNoListInvalidation(pubUnlistedTrace);
+
+    // PATCH unlisted -> listed
+    const listRes = await req(`/v1/admin/entries/${id}`, {
+      method: "PATCH",
+      headers: authHeaders,
+      body: JSON.stringify({ listed: true }),
+    });
+    expect(listRes.status).toBe(200);
+    const listTrace = consumeWriteProvenance(listRes);
+    expect(listTrace?.mutatedTags).toContain(`entry:${id}`);
+    expect(listTrace?.mutatedTags).toContain("entries:list");
+    expect(listTrace?.structuralTables).toContain("entries");
+
+    // PUT listed -> unlisted
+    const unlistRes = await req(`/v1/admin/entries/${id}`, {
+      method: "PUT",
+      headers: authHeaders,
+      body: JSON.stringify({
+        slug: "draft-to-unlisted",
+        type: "post",
+        status: "published",
+        listed: false,
+        translations: [{ locale: "en", title: "Draft", summary: "S", contentMd: "Body" }],
+      }),
+    });
+    expect(unlistRes.status).toBe(200);
+    const unlistTrace = consumeWriteProvenance(unlistRes);
+    expect(unlistTrace?.mutatedTags).toContain(`entry:${id}`);
+    expect(unlistTrace?.mutatedTags).toContain("entries:list");
+    expect(unlistTrace?.structuralTables).toContain("entries");
+  });
+
+  test("batch operations omit entries:list for unlisted-only entries and emit it for mixed batches", async () => {
+    const { sqlite, req, authHeaders, now } = await setupIntegrityEnv();
+    sqlite
+      .prepare(
+        `INSERT INTO entries (id, slug, type, status, listed, author_id, published_at, created_at, updated_at) VALUES
+         (21, 'unlisted-draft', 'post', 'draft', 0, 1, NULL, ?, ?),
+         (22, 'listed-pub', 'post', 'published', 1, 1, ?, ?, ?)`,
+      )
+      .run(now, now, now, now, now);
+
+    for (const action of ["publish", "pin", "unpublish", "delete"] as const) {
+      if (action === "delete") {
+        // Re-publish 21 first so it is visible before deletion
+        sqlite
+          .prepare("UPDATE entries SET status = 'published', published_at = ? WHERE id = 21")
+          .run(now);
+      }
+      const res = await req("/v1/admin/entries/batch", {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({ ids: [21], action }),
+      });
+      expect(res.status).toBe(200);
+      const trace = consumeWriteProvenance(res);
+      expect(trace?.mutatedTags).toContain("entry:21");
+      expectNoListInvalidation(trace);
+    }
+
+    // Re-seed an unlisted draft and run a mixed batch containing a listed entry (22)
+    sqlite
+      .prepare(
+        "INSERT INTO entries (id, slug, type, status, listed, author_id, published_at, created_at, updated_at) VALUES (23, 'unlisted-mix', 'post', 'draft', 0, 1, NULL, ?, ?)",
+      )
+      .run(now, now);
+    const mixRes = await req("/v1/admin/entries/batch", {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ ids: [22, 23], action: "pin" }),
+    });
+    expect(mixRes.status).toBe(200);
+    const mixTrace = consumeWriteProvenance(mixRes);
+    expect(mixTrace?.mutatedTags).toContain("entry:22");
+    expect(mixTrace?.mutatedTags).toContain("entries:list");
+  });
+
+  test("cold-isolate feed and sitemap read traces register entries provenance instead of table:entries", async () => {
+    const { sqlite, env, now } = await setupIntegrityEnv();
+    sqlite
+      .prepare(
+        "INSERT INTO entries (id, slug, type, status, listed, author_id, published_at, created_at, updated_at) VALUES (31, 'public-post', 'post', 'published', 1, 1, ?, ?, ?)",
+      )
+      .run(now, now, now);
+    sqlite
+      .prepare(
+        "INSERT INTO entry_translations (entry_id, locale, title, summary, content_md, rendered_html, render_version, updated_at) VALUES (31, 'en', 'Public', 'Summary', 'Hi', '<p>Hi</p>', ?, ?)",
+      )
+      .run(RENDER_VERSION, now);
+
+    const meta = createPublicMetaApp({ extraRoutes: [registerFeedRoutes, registerSitemapRoute] });
+    try {
+      resetProvenanceRegistry();
+      const rssDeps = new Set<string>();
+      const rssRes = await meta.fetch(new Request("https://rin.example/rss.xml"), {
+        ...env,
+        DB: wrapD1ForReadTrace(env.DB, rssDeps),
+      });
+      expect(rssRes.status).toBe(200);
+      expect(rssDeps.has("entries:list")).toBe(true);
+      expect(rssDeps.has("table:entries")).toBe(false);
+      expect(rssDeps.has("table:entry_translations")).toBe(false);
+
+      resetProvenanceRegistry();
+      const sitemapDeps = new Set<string>();
+      const sitemapRes = await meta.fetch(new Request("https://rin.example/sitemap.xml"), {
+        ...env,
+        DB: wrapD1ForReadTrace(env.DB, sitemapDeps),
+      });
+      expect(sitemapRes.status).toBe(200);
+      expect(sitemapDeps.has("entries:list")).toBe(true);
+      expect(sitemapDeps.has("table:entries")).toBe(false);
+      expect(sitemapDeps.has("table:entry_translations")).toBe(false);
+    } finally {
+      ensureEntriesTableProvenance();
+    }
+  });
 });

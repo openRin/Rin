@@ -1,8 +1,10 @@
 import { captureWrites } from "@openrin/blog-core";
-import type {
-  SettingProvenanceRule,
-  TableProvenanceRule,
-  WriteProvenanceTracker,
+import {
+  findTablesForEntityTag,
+  registerTableProvenance,
+  type SettingProvenanceRule,
+  type TableProvenanceRule,
+  type WriteProvenanceTracker,
 } from "@openrin/server/input-provenance";
 
 export const ENTRIES_TABLE_PROVENANCE_RULES: readonly TableProvenanceRule[] = [
@@ -62,24 +64,34 @@ export const ENTRIES_SETTING_PROVENANCE_RULES: readonly SettingProvenanceRule[] 
   { key: "entries.config", structural: true },
 ];
 
+export function ensureEntriesTableProvenance(): void {
+  if (findTablesForEntityTag("entry:1").includes("entries")) return;
+  for (const rule of ENTRIES_TABLE_PROVENANCE_RULES) {
+    registerTableProvenance(rule);
+  }
+}
+
 export function captureEntryWrites(tracker?: WriteProvenanceTracker) {
   const refine = captureWrites(tracker);
-  return (affected: number[], visible: number[]) => {
+  return (affected: number[], visible: number[], listed: number[] = visible) => {
     const hidden = new Set(affected.map((id) => `entry:${id}`));
     for (const id of visible) {
       hidden.delete(`entry:${id}`);
       tracker?.mutatedTags.add(`entry:${id}`);
     }
-    const tables = ["entries", "entry_translations", "entry_tags", "tags"];
+    const hasVisible = visible.length > 0;
+    const hasListed = listed.length > 0;
+    const listTables = ["entry_translations", "entry_tags", "tags"];
+    const allTables = ["entries", ...listTables];
     const lists = new Set([
       "entries:list",
       "tags:list",
       "entry_tags:list",
-      ...tables.map((t) => `table:${t}`),
+      ...allTables.map((t) => `table:${t}`),
     ]);
     refine(
-      (tag) => hidden.has(tag) || (!visible.length && lists.has(tag)),
-      visible.length ? [] : tables,
+      (tag) => hidden.has(tag) || (!hasListed && lists.has(tag)),
+      !hasVisible ? allTables : !hasListed ? listTables : [],
     );
   };
 }

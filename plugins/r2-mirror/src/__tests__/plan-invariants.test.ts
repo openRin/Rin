@@ -646,3 +646,119 @@ test("strict locales add and remove only eligible home, tag and ancestor paginat
     f.close();
   }
 });
+
+test("publishing, deleting, and listing an unlisted post updates only the expected pages", async () => {
+  const f = createFixture({
+    seedSql:
+      RICH_SEED +
+      `
+      DELETE FROM entries WHERE id = 6;
+      DELETE FROM entry_tags WHERE entry_id = 6;
+      UPDATE entries SET category_id = 1 WHERE id IN (1, 2, 3);
+    `,
+  });
+  const collect = spyOn(webHostMod, "collectPluginMirrorPaths").mockResolvedValue([]);
+  try {
+    const initial = (await prepareMirrorPlan(f.env, { scope: "full" }))!;
+    const keys = initial.pathsToWrite.map(publicPathToR2Key);
+    f.bucketStore.set(
+      MANIFEST_KEY,
+      JSON.stringify({ epoch: 1, keys, entryKeys: initial.entryKeys }),
+    );
+
+    // Publish a new unlisted post with tag and category
+    f.sqlite.exec(`
+      INSERT INTO entries (id, slug, type, status, listed, category_id, author_id, published_at, updated_at)
+      VALUES (6, 'unlisted-post', 'post', 'published', 0, 1, 1, '2026-01-06T00:00:00.000Z', '2026-01-06T00:00:00.000Z');
+      INSERT INTO entry_translations (entry_id, locale, title) VALUES (6, 'en', 'unlisted-post');
+      INSERT INTO entry_tags (entry_id, tag_id) VALUES (6, 20);
+    `);
+
+    for (const hint of [
+      { scope: "deps" as const, structuralTables: ["entries"], targets: ["entry:6"], paths: [] },
+      { scope: "deps" as const, structuralTables: ["entries"], paths: [] },
+    ]) {
+      const pubPlan = (await prepareMirrorPlan(f.env, hint))!;
+      assertPlanInvariants(pubPlan);
+      expect([...pubPlan.pathsToWrite].sort()).toEqual([
+        "/post/unlisted-post",
+        "/zh-cn/post/unlisted-post",
+      ]);
+      expect(pubPlan.keysToDelete).toEqual([]);
+      for (const forbidden of [
+        "/",
+        "/page/2",
+        "/archive",
+        "/rss.xml",
+        "/atom.xml",
+        "/feed.json",
+        "/sitemap.xml",
+        "/tags",
+        "/tags/edge",
+        "/categories",
+        "/categories/notes",
+        "/zh-cn",
+        "/zh-cn/archive",
+        "/zh-cn/rss.xml",
+        "/zh-cn/tags/edge",
+        "/zh-cn/categories/notes",
+      ]) {
+        expect(pubPlan.pathsToWrite).not.toContain(forbidden);
+      }
+    }
+
+    // Record the published unlisted post in the manifest
+    const withUnlistedKeys = [
+      ...keys,
+      publicPathToR2Key("/post/unlisted-post"),
+      publicPathToR2Key("/zh-cn/post/unlisted-post"),
+    ];
+    const withUnlistedEntryKeys = {
+      ...initial.entryKeys,
+      "6": [
+        publicPathToR2Key("/post/unlisted-post"),
+        publicPathToR2Key("/zh-cn/post/unlisted-post"),
+      ],
+    };
+    f.bucketStore.set(
+      MANIFEST_KEY,
+      JSON.stringify({ epoch: 2, keys: withUnlistedKeys, entryKeys: withUnlistedEntryKeys }),
+    );
+
+    // Transition unlisted -> listed refreshes home, archive, RSS, tags, and categories
+    f.sqlite.exec("UPDATE entries SET listed = 1 WHERE id = 6");
+    const listPlan = (await prepareMirrorPlan(f.env, {
+      scope: "deps",
+      structuralTables: ["entries"],
+      targets: ["entry:6", "entries:list"],
+      paths: ["/post/unlisted-post", "/zh-cn/post/unlisted-post"],
+    }))!;
+    assertPlanInvariants(listPlan);
+    for (const required of [
+      "/post/unlisted-post",
+      "/zh-cn/post/unlisted-post",
+      "/tags/edge",
+      "/categories/notes",
+    ]) {
+      expect(listPlan.pathsToWrite).toContain(required);
+    }
+
+    // Revert to unlisted and delete it -> removes only the unlisted entry's keys
+    f.sqlite.exec("DELETE FROM entry_tags WHERE entry_id = 6; DELETE FROM entries WHERE id = 6;");
+    const delPlan = (await prepareMirrorPlan(f.env, {
+      scope: "deps",
+      structuralTables: ["entries"],
+      targets: ["entry:6"],
+      paths: ["/post/unlisted-post", "/zh-cn/post/unlisted-post"],
+    }))!;
+    assertPlanInvariants(delPlan);
+    expect(delPlan.pathsToWrite).toEqual([]);
+    expect([...delPlan.keysToDelete].sort()).toEqual([
+      "post/unlisted-post/index.html",
+      "zh-cn/post/unlisted-post/index.html",
+    ]);
+  } finally {
+    collect.mockRestore();
+    f.close();
+  }
+});

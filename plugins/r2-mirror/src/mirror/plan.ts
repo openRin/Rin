@@ -132,7 +132,7 @@ async function planInventory(
       )
     ) {
       targets.add(target);
-      inferred.push(entry.id);
+      if (entry.type === "post" && entry.listed) inferred.push(entry.id);
     }
     if (targets.has(target)) for (const key of keys) affected.add(key);
   }

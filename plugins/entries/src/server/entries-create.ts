@@ -263,7 +263,8 @@ export function registerEntryCreateRoute(
       createdId,
       input.translations.map((tr) => tr.contentMd),
     );
-    finishWrites([createdId], isPublished ? [createdId] : []);
+    const isListed = isPublished && Boolean(input.listed);
+    finishWrites([createdId], isPublished ? [createdId] : [], isListed ? [createdId] : []);
     if (compileTasks.length > 0) {
       await enqueueEntryCompileBatch(c.env, c.get("rawDb"), compileTasks, {
         entryId: createdId,

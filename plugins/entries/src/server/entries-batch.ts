@@ -29,6 +29,7 @@ import {
   createBatchTranslateBackgroundJob,
 } from "../ai/translate-job.ts";
 
+import { captureEntryWrites } from "../provenance.ts";
 import { assertCanManageEntries, createStaleRendersRouter } from "./entries-stale-renders.ts";
 
 export { createStaleRendersRouter };
@@ -273,6 +274,7 @@ export function createTranslateBatchRouter(): Router<ServerEnv> {
       }
 
       const uiLocale = resolveRequestLocaleFromContext(c);
+      const finishWrites = captureEntryWrites(c.get("writeProvenance"));
       const res = await translateEntryToLocale(rawDb, input.entryId, input.targetLocale, {
         sourceLocale: input.sourceLocale,
         overwrite: Boolean(input.overwrite),
@@ -281,6 +283,14 @@ export function createTranslateBatchRouter(): Router<ServerEnv> {
         jobId: input.jobId,
         actorRole: user.role,
       });
+      const isPublished = entryRow.status === "published";
+      const isListed = isPublished && Boolean(entryRow.listed);
+      const updated = res.ok && !res.skipped;
+      finishWrites(
+        [input.entryId],
+        updated && isPublished ? [input.entryId] : [],
+        updated && isListed ? [input.entryId] : [],
+      );
       const job = await readBatchTranslateJob(rawDb);
       return c.json({ ok: res.ok, skipped: res.skipped, reason: res.reason, job });
     },

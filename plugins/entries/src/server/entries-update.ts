@@ -291,8 +291,11 @@ export function registerEntryUpdateRoute(
       const texts = translations.map((tr) => tr.contentMd);
       await syncEntryEmbeds(db, id, texts);
     }
-    finishWrites([id], bumpEpoch ? [id] : []);
-    if (bumpEpoch && plan.localesChanged) c.get("writeProvenance")?.mutatedTags.add("entries:list");
+    const affectsListed =
+      (wasPublished && Boolean(old.listed)) || (published && Boolean(input.listed));
+    finishWrites([id], bumpEpoch ? [id] : [], affectsListed ? [id] : []);
+    if (affectsListed && plan.localesChanged)
+      c.get("writeProvenance")?.mutatedTags.add("entries:list");
     const tasks = await Promise.all(
       plan.pending.map(async (tr) => {
         const hash = await computeContentHash(tr.contentMd);

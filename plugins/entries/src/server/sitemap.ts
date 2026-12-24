@@ -19,12 +19,14 @@ import {
 import { buildLocalizedPath } from "@openrin/i18n/routing";
 import type { ServerEnv } from "@openrin/server";
 import { escapeXml, safeJsonParse } from "@openrin/server/utils";
+import { ensureEntriesTableProvenance } from "../provenance.ts";
 import { buildContentEtag, matchesIfNoneMatch } from "./http-etag.ts";
 import { handleSitemapXslRequest, SITEMAP_XSL } from "./sitemap-xsl.ts";
 
 export { handleSitemapXslRequest, SITEMAP_XSL };
 
 export async function handleSitemapRequest(c: RouterContext<ServerEnv>): Promise<Response> {
+  ensureEntriesTableProvenance();
   const origin = new URL(c.req.url).origin;
   const session = getReadSession(c.env.DB);
   const host = c.get("pluginHost");

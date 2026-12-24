@@ -27,12 +27,18 @@ function collectAffectedEntryRows(
   batchResults: D1Result[],
   startIndex: number,
   chunkCount: number,
-): Array<{ id: number; status?: string }> {
-  const affected: Array<{ id: number; status?: string }> = [];
+): Array<{ id: number; status?: string; listed?: number | boolean }> {
+  const affected: Array<{ id: number; status?: string; listed?: number | boolean }> = [];
   for (let i = startIndex; i < startIndex + chunkCount; i++) {
-    const rows = (batchResults[i]?.results ?? []) as Array<{ id?: number; status?: string }>;
+    const rows = (batchResults[i]?.results ?? []) as Array<{
+      id?: number;
+      status?: string;
+      listed?: number | boolean;
+    }>;
     for (const row of rows) {
-      if (typeof row.id === "number") affected.push({ id: row.id, status: row.status });
+      if (typeof row.id === "number") {
+        affected.push({ id: row.id, status: row.status, listed: row.listed });
+      }
     }
   }
   return affected;
@@ -183,18 +189,20 @@ export function createEntryBulkRouter(): Router<ServerEnv> {
         switch (input.action) {
           case "delete":
             return rawDb
-              .prepare(`DELETE FROM entries WHERE id IN (${ph})${ownerClause} RETURNING id, status`)
+              .prepare(
+                `DELETE FROM entries WHERE id IN (${ph})${ownerClause} RETURNING id, status, listed`,
+              )
               .bind(...chunk, ...ownerArgs);
           case "unpublish":
             return rawDb
               .prepare(
-                `UPDATE entries SET status = 'draft', updated_at = ? WHERE id IN (${ph}) AND status != 'draft'${ownerClause} RETURNING id, status`,
+                `UPDATE entries SET status = 'draft', updated_at = ? WHERE id IN (${ph}) AND status != 'draft'${ownerClause} RETURNING id, status, listed`,
               )
               .bind(nowIso, ...chunk, ...ownerArgs);
           case "publish":
             return rawDb
               .prepare(
-                `UPDATE entries SET status = 'published', published_at = COALESCE(published_at, ?), updated_at = ? WHERE id IN (${ph}) AND status != 'published'${ownerClause} RETURNING id, status`,
+                `UPDATE entries SET status = 'published', published_at = COALESCE(published_at, ?), updated_at = ? WHERE id IN (${ph}) AND status != 'published'${ownerClause} RETURNING id, status, listed`,
               )
               .bind(nowIso, nowIso, ...chunk, ...ownerArgs);
           case "enableRawHtml":
@@ -202,7 +210,7 @@ export function createEntryBulkRouter(): Router<ServerEnv> {
             const rawVal = input.action === "enableRawHtml" ? 1 : 0;
             return rawDb
               .prepare(
-                `UPDATE entries SET allow_raw_html = ?, updated_at = ? WHERE id IN (${ph}) AND (COALESCE(allow_raw_html, 0) != ? OR EXISTS (SELECT 1 FROM entry_translations t WHERE t.entry_id = entries.id AND t.render_version = 0))${ownerClause} RETURNING id, status`,
+                `UPDATE entries SET allow_raw_html = ?, updated_at = ? WHERE id IN (${ph}) AND (COALESCE(allow_raw_html, 0) != ? OR EXISTS (SELECT 1 FROM entry_translations t WHERE t.entry_id = entries.id AND t.render_version = 0))${ownerClause} RETURNING id, status, listed`,
               )
               .bind(rawVal, nowIso, ...chunk, rawVal, ...ownerArgs);
           }
@@ -220,7 +228,7 @@ export function createEntryBulkRouter(): Router<ServerEnv> {
                 : [pinnedVal, nowIso, ...chunk, pinnedVal, ...ownerArgs];
             return rawDb
               .prepare(
-                `UPDATE entries SET pinned = ?${pinnedAtSql}, updated_at = ? WHERE id IN (${ph}) AND pinned != ?${ownerClause} RETURNING id, status`,
+                `UPDATE entries SET pinned = ?${pinnedAtSql}, updated_at = ? WHERE id IN (${ph}) AND pinned != ?${ownerClause} RETURNING id, status, listed`,
               )
               .bind(...args);
           }
@@ -280,7 +288,18 @@ export function createEntryBulkRouter(): Router<ServerEnv> {
       );
     }
 
-    finishWrites(affectedIds, publicAffectedIds);
+    const listedAffectedIds =
+      input.action === "publish"
+        ? affectedRows.filter((r) => Boolean(r.listed)).map((r) => r.id)
+        : input.action === "unpublish"
+          ? affectedRows
+              .filter((r) => prePublishedIds?.has(r.id) && Boolean(r.listed))
+              .map((r) => r.id)
+          : affectedRows
+              .filter((r) => r.status === "published" && Boolean(r.listed))
+              .map((r) => r.id);
+
+    finishWrites(affectedIds, publicAffectedIds, listedAffectedIds);
     await c.get("pluginHost")?.kernel.events.parallel("entry:after-batch", {
       db: rawDb as never,
       env: c.env as unknown as Record<string, unknown>,
