@@ -1,4 +1,8 @@
-import { canManageEntry } from "@openrin/blog-core";
+import {
+  canManageEntry,
+  isMissingCategoriesTableFkError,
+  repairDanglingCategoryForeignKey,
+} from "@openrin/blog-core";
 import { isMissingPinnedAtColumnError } from "@openrin/blog-core/fast-reader";
 import type { RinD1Database } from "@openrin/contracts";
 import { isMissingTableError } from "@openrin/core";
@@ -25,19 +29,40 @@ export function isUniqueSlugError(err: unknown): boolean {
   return err instanceof Error && /UNIQUE constraint failed/i.test(err.message);
 }
 
-export async function runWithPinnedAtFallback<T>(
+export async function runEntryWriteWithSchemaFallback<T>(
+  rawDb: D1Database | undefined,
   exec: (includePinnedAt: boolean) => Promise<T>,
   onError?: (err: unknown) => never,
 ): Promise<T> {
-  try {
-    return await exec(true);
-  } catch (err) {
-    if (isMissingPinnedAtColumnError(err)) {
-      return await exec(false);
+  let includePinnedAt = true;
+  let repairedCategoryFk = false;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      return await exec(includePinnedAt);
+    } catch (err) {
+      if (!repairedCategoryFk && rawDb && isMissingCategoriesTableFkError(err)) {
+        repairedCategoryFk = true;
+        if (await repairDanglingCategoryForeignKey(rawDb)) {
+          continue;
+        }
+      }
+      if (includePinnedAt && isMissingPinnedAtColumnError(err)) {
+        includePinnedAt = false;
+        continue;
+      }
+      if (onError) onError(err);
+      throw err;
     }
-    if (onError) onError(err);
-    throw err;
   }
+  throw new Error("Exhausted entry write schema fallback retries");
+}
+
+export async function runWithPinnedAtFallback<T>(
+  exec: (includePinnedAt: boolean) => Promise<T>,
+  onError?: (err: unknown) => never,
+  rawDb?: D1Database,
+): Promise<T> {
+  return runEntryWriteWithSchemaFallback(rawDb, exec, onError);
 }
 
 export function applyHydrateAppliers(

@@ -1,5 +1,6 @@
 import { CATEGORY_RULE } from "./provenance.ts";
 import "@openrin/blog-core/events";
+import { dropEntriesCategoryColumn } from "@openrin/blog-core";
 import type { CategorySummaryDTO } from "@openrin/blog-core/contracts";
 import { registerBlogPermissions } from "@openrin/blog-core/rbac";
 import { chunkArray } from "@openrin/db";
@@ -23,6 +24,9 @@ export const categoriesServerPlugin = defineServerPlugin({
   defaultEnabled: false,
   ownedTables: ["categories"],
   migrations: CATEGORIES_MIGRATIONS,
+  async onUninstall({ db }) {
+    await dropEntriesCategoryColumn(db);
+  },
   inject: { required: ["db", "router"], optional: ["cache"] },
   apply(ctx) {
     const dbSvc = ctx.require("db");

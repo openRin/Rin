@@ -1,6 +1,5 @@
 import { isMissingAllowRawHtmlColumnError } from "@openrin/blog-core";
 import { type BatchEntriesResponse, BatchEntriesSchema } from "@openrin/blog-core/contracts";
-import { isMissingPinnedAtColumnError } from "@openrin/blog-core/fast-reader";
 import type { InferOutput } from "@openrin/contracts";
 import { Router } from "@openrin/contracts/router";
 import {
@@ -20,6 +19,7 @@ import {
   requireTaskQueue,
 } from "@openrin/server/task-queue";
 import { captureEntryWrites } from "../provenance.ts";
+import { runEntryWriteWithSchemaFallback } from "./entries-shared.ts";
 import { assertCanManageEntries } from "./entries-stale-renders.ts";
 import { COMPILE_TRANSLATION_TASK, computeContentHash } from "./translation-compile-constants.ts";
 
@@ -227,16 +227,16 @@ export function createEntryBulkRouter(): Router<ServerEnv> {
         }
       });
     const finishWrites = captureEntryWrites(c.get("writeProvenance"));
-    let batchResults: D1Result<unknown>[];
-    try {
-      batchResults = await rawDb.batch([...prePubStmts, ...buildUpdateStmts(true)]);
-    } catch (err) {
-      if (isRawHtmlAction && isMissingAllowRawHtmlColumnError(err)) {
-        throw new AppError("BAD_REQUEST", 400, "entries.rawHtmlMigrationRequired");
-      }
-      if (!isMissingPinnedAtColumnError(err)) throw err;
-      batchResults = await rawDb.batch([...prePubStmts, ...buildUpdateStmts(false)]);
-    }
+    const batchResults = await runEntryWriteWithSchemaFallback(
+      rawDb,
+      (includePinnedAt) => rawDb.batch([...prePubStmts, ...buildUpdateStmts(includePinnedAt)]),
+      (err) => {
+        if (isRawHtmlAction && isMissingAllowRawHtmlColumnError(err)) {
+          throw new AppError("BAD_REQUEST", 400, "entries.rawHtmlMigrationRequired");
+        }
+        throw err;
+      },
+    );
 
     const prePublishedIds =
       prePubStmts.length > 0

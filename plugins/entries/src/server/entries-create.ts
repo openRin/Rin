@@ -229,6 +229,7 @@ export function registerEntryCreateRoute(
         }
         throw err;
       },
+      c.get("rawDb"),
     );
 
     const createdRow = batchResults[0]?.results?.[0] as

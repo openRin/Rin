@@ -13,7 +13,12 @@ import { captureEntryWrites } from "../provenance.ts";
 import { registerEntryCreateRoute } from "./entries-create.ts";
 import { registerEntryEmbedPreviewRoute } from "./entries-embed-preview.ts";
 import { registerEntryListRoutes } from "./entries-list.ts";
-import { computeNextPinnedAt, loadOwnedEntry, runWithPinnedAtFallback } from "./entries-shared.ts";
+import {
+  computeNextPinnedAt,
+  loadOwnedEntry,
+  runEntryWriteWithSchemaFallback,
+  runWithPinnedAtFallback,
+} from "./entries-shared.ts";
 import { registerEntryUpdateRoute } from "./entries-update.ts";
 
 const PatchEntryQuickSchema = v.object({
@@ -83,12 +88,16 @@ export function createEntryRoutes(
         ...(isPublished ? [prepareCacheEpochBumpStatement(db, nowIso)] : []),
       ];
       const finishWrites = captureEntryWrites(c.get("writeProvenance"));
-      const results = await runWithPinnedAtFallback((includePinnedAt) => {
-        if (!includePinnedAt) {
-          patchStmts[0] = prepUpdate(db, "entries", buildPatchFields(false), { id });
-        }
-        return db.batch(patchStmts);
-      });
+      const results = await runWithPinnedAtFallback(
+        (includePinnedAt) => {
+          if (!includePinnedAt) {
+            patchStmts[0] = prepUpdate(db, "entries", buildPatchFields(false), { id });
+          }
+          return db.batch(patchStmts);
+        },
+        undefined,
+        c.get("rawDb"),
+      );
       finishWrites([id], isPublished ? [id] : []);
       const cacheEpoch = isPublished
         ? parseCacheEpochFromBatchResult(results[1] as D1Result<{ value_json?: string }>)
@@ -123,10 +132,12 @@ export function createEntryRoutes(
 
     const isPublished = existing.status === "published";
     const finishWrites = captureEntryWrites(c.get("writeProvenance"));
-    const results = await db.batch([
-      prepDelete(db, "entries", { id }),
-      ...(isPublished ? [prepareCacheEpochBumpStatement(db)] : []),
-    ]);
+    const results = await runEntryWriteWithSchemaFallback(c.get("rawDb"), () =>
+      db.batch([
+        prepDelete(db, "entries", { id }),
+        ...(isPublished ? [prepareCacheEpochBumpStatement(db)] : []),
+      ]),
+    );
     const cacheEpoch = isPublished
       ? parseCacheEpochFromBatchResult(results[1] as D1Result<{ value_json?: string }>)
       : undefined;
