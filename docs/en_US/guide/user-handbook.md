@@ -36,6 +36,7 @@ flowchart LR
 - **Raw HTML Mode (Admin only)**: For standalone full HTML/CSS/JS pages that cannot live inside a ` ```html live ` widget, site administrators can explicitly opt in per entry under **Entry Settings**, or batch-toggle it from the entries list multi-select bar under **More** (with a confirmation prompt when enabling and background recompilation). Default sanitization stays on for all other entries, imports, and comments; the editor preview runs in an isolated sandbox iframe without `allow-same-origin`, syndication feeds stay sanitized, and non-admins cannot enable, edit, or restore raw HTML entries.
 - **Quick Post Actions**: Signed-in admins automatically see inline **Edit** and **Pin / Unpin** controls in the meta bar on public post pages, with zero overhead for anonymous visitors.
 - **Multilingual Content**: Use the locale tabs in the editor toolbar to maintain localized titles, summaries, and bodies for the same post.
+- **Publish Time & Scheduling**: Specify, edit, or clear a custom publish time in **Post Settings**. Leaving it blank uses the current time when publishing; setting a future timestamp hides the post from public pages until that time passes.
 - **Image Cropper & Cover**: Use the built-in image picker in post settings to upload files, import by URL, and crop covers directly into the media library.
 - **Post Password Protection**:
   - Set, change, or remove an access password and optional hint in **Post Settings**.

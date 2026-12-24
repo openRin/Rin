@@ -19,7 +19,7 @@
 
 ## Using in Admin & Key Behaviors
 
-1. **Writing & bulk actions**: Manage posts under **Admin → Entries**, sort by recently updated (default), created date, or published date (pinned entries always stay first), and run bulk publish, unpublish, pin/unpin, or delete. Top navigation links are decoupled and configured under **Settings → Navigation**.
+1. **Writing & bulk actions**: Manage posts under **Admin → Entries**, sort by recently updated (default), created date, or published date (pinned entries always stay first), and run bulk publish, unpublish, pin/unpin, or delete. Specify, edit, or clear a custom publish time in **Post Settings** (future timestamps hide the entry from public pages until that time passes). Top navigation links are decoupled and configured under **Settings → Navigation**.
 2. **Password-protected posts**: Set `password` (stored as a `scrypt` hash) and optional `passwordHint` in the entry settings dialog.
    - Public visitors only see the hint and password form—protected HTML is never leaked in SSR output.
    - Submitting unlocks via `POST /api/v1/entries/:slug/unlock` (rate-limited to 10 attempts / 60s per IP and slug). Authors and admins auto-unlock when signed in.

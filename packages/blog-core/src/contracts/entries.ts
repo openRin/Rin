@@ -158,6 +158,43 @@ export const UpsertTranslationSchema = v.object({
 });
 
 const ENTRY_SLUG_RE = /^(?:$|[\p{L}\p{N}]+(?:[-_][\p{L}\p{N}]+)*)$/u;
+const ISO_DATETIME_RE =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,6}))?)?(Z|([+-])(\d{2}):(\d{2}))$/i;
+
+function isValidIsoTimestamp(raw: string): boolean {
+  if (!raw) return true;
+  const match = raw.match(ISO_DATETIME_RE);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = match[6] ? Number(match[6]) : 0;
+  if (month < 1 || month > 12 || day < 1 || hour > 23 || minute > 59 || second > 59) return false;
+  const utcCheck = new Date(0);
+  utcCheck.setUTCFullYear(year, month - 1, day);
+  if (
+    utcCheck.getUTCFullYear() !== year ||
+    utcCheck.getUTCMonth() !== month - 1 ||
+    utcCheck.getUTCDate() !== day
+  ) {
+    return false;
+  }
+  if (match[8] !== "Z" && match[8] !== "z") {
+    const tzHour = Number(match[10]);
+    const tzMin = Number(match[11]);
+    if (tzHour > 23 || tzMin > 59) return false;
+  }
+  return !Number.isNaN(new Date(raw).getTime());
+}
+
+export const PublishedAtSchema = v.pipe(
+  v.string(),
+  v.trim(),
+  v.check(isValidIsoTimestamp, "Invalid ISO 8601 publish timestamp"),
+  v.transform((val): string | null => (val ? new Date(val).toISOString() : null)),
+);
 
 export const UpsertEntrySchema = v.object({
   slug: v.optional(
@@ -175,7 +212,7 @@ export const UpsertEntrySchema = v.object({
   listed: v.optional(v.boolean(), true),
   allowRawHtml: v.optional(v.boolean()),
   coverImage: v.optional(v.nullable(v.string()), null),
-  publishedAt: v.optional(v.nullable(v.string()), null),
+  publishedAt: v.optional(v.nullable(PublishedAtSchema)),
   password: v.optional(v.nullable(v.pipe(v.string(), v.maxLength(128)))),
   passwordHint: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.maxLength(200)))),
   tagSlugs: v.optional(v.array(v.string()), []),

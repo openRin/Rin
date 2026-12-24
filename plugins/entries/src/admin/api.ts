@@ -106,14 +106,16 @@ export const entriesApi = {
     return apiRequest<AdminEntryDetailDTO>(`/api/v1/admin/entries/${id}`);
   },
 
-  createEntry(input: UpsertEntryInput): Promise<{ id: number; slug: string; cacheEpoch: number }> {
+  createEntry(
+    input: UpsertEntryInput,
+  ): Promise<{ id: number; slug: string; publishedAt?: string | null; cacheEpoch?: number }> {
     return mutateJson("POST", "/api/v1/admin/entries", input, ENTRY_MUTATION_INVALIDATE);
   },
 
   updateEntry(
     id: number,
     input: UpsertEntryInput,
-  ): Promise<{ id: number; slug: string; cacheEpoch: number }> {
+  ): Promise<{ id: number; slug: string; publishedAt?: string | null; cacheEpoch?: number }> {
     return mutateJson("PUT", `/api/v1/admin/entries/${id}`, input, ENTRY_MUTATION_INVALIDATE);
   },
 

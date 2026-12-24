@@ -109,6 +109,11 @@ export const entriesAdmin = {
     tagRemove: "タグ「{{tag}}」を削除",
     tagsEmptyHint: "タグ名を入力して Enter で追加",
     coverImage: "カバー画像 URL",
+    publishedAt: "公開日時",
+    clearPublishedAt: "クリア",
+    publishedAtHint: "空欄の場合は公開時の現在時刻を使用します。",
+    publishedAtFutureHint:
+      "未来の日時が設定されています。この時刻になるまで公開ページには表示されません。",
     pinned: "固定",
     listed: "一覧に表示",
     passwordSection: "パスワード保護",

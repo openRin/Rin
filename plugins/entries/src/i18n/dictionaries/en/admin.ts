@@ -105,6 +105,11 @@ export const entriesAdmin = {
     tagRemove: 'Remove tag "{{tag}}"',
     tagsEmptyHint: "Type a tag name and press Enter to add",
     coverImage: "Cover Image URL",
+    publishedAt: "Publish Time",
+    clearPublishedAt: "Clear",
+    publishedAtHint: "Leave blank to use the current time when publishing.",
+    publishedAtFutureHint:
+      "Scheduled in the future: public pages hide this entry until this time passes.",
     pinned: "Pinned",
     listed: "Listed publicly",
     passwordSection: "Password Protection",
