@@ -15,10 +15,12 @@ export interface StoredEntriesConfig {
     | "/post/:year/:month/:slug"
     | "/:year/:month/:slug"
     | "/post/:id";
+  autoCoverFromContent?: boolean;
 }
 
 export const DEFAULT_ENTRIES_CONFIG: StoredEntriesConfig = {
   postPermalinkFormat: "/post/:slug",
+  autoCoverFromContent: false,
 };
 
 export interface StoredCommentsConfig {

@@ -53,6 +53,17 @@ export function getVisibilityLabelKey(status: string, listed: boolean) {
     : ("adminEntries.visibilityUnlisted" as const);
 }
 
+export function extractFirstCoverImage(
+  translations: ReadonlyArray<{ contentMd: string }>,
+): string | null {
+  for (const tr of translations) {
+    for (const url of extractImagesFromMarkdown(tr.contentMd)) {
+      if (!url.startsWith("//")) return url;
+    }
+  }
+  return null;
+}
+
 export function extractAllArticleImages(
   translations: readonly EditableTranslation[],
   activeLocale: SupportedLocale,

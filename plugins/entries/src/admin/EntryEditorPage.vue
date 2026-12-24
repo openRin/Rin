@@ -30,6 +30,7 @@ const {
   allowRawHtml,
   isAdminUser,
   coverImage,
+  autoCoverFromContent,
   publishedAt,
   tagsText,
   categoryId,
@@ -217,6 +218,7 @@ useTopbarPublicLink(() =>
         v-model:password-hint="passwordHint"
         :has-password="hasPassword"
         :can-allow-raw-html="isAdminUser"
+        :auto-cover-from-content="autoCoverFromContent"
         :type-options="typeOptions"
         :status-options="statusOptions"
         :path-preview="entryPathPreview"

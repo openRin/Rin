@@ -47,6 +47,7 @@ const passwordHint = defineModel<string>("passwordHint", { default: "" });
 const props = defineProps<{
   hasPassword: boolean;
   canAllowRawHtml?: boolean;
+  autoCoverFromContent?: boolean;
   typeOptions: readonly RinSelectOption[];
   statusOptions: readonly RinSelectOption[];
   pathPreview?: string;
@@ -190,28 +191,38 @@ function handleCategoryChange(val: string | number | null) {
         :placeholder="t('adminEditor.tagsPlaceholder')"
       />
 
-      <RinImageUpload
-        v-model="coverImage"
-        :upload-fn="uploadAvatar"
-        :aspect-ratio="16 / 9"
-        :output-width="1280"
-        shape="rounded"
-        :label="t('adminEditor.coverImage')"
-        :labels="avatarLabels"
-      >
-        <template #actions="{ openUrl, busy }">
-          <RinButton
-            type="button"
-            variant="secondary"
-            size="sm"
-            :disabled="busy"
-            @click="emit('extractCover', openUrl)"
-          >
-            <Images :size="14" />
-            <span>{{ t("adminEditor.extractFromContent") }}</span>
-          </RinButton>
-        </template>
-      </RinImageUpload>
+      <RinColumn :gap="1">
+        <RinImageUpload
+          v-model="coverImage"
+          :upload-fn="uploadAvatar"
+          :aspect-ratio="16 / 9"
+          :output-width="1280"
+          shape="rounded"
+          :label="t('adminEditor.coverImage')"
+          :labels="avatarLabels"
+        >
+          <template #actions="{ openUrl, busy }">
+            <RinButton
+              type="button"
+              variant="secondary"
+              size="sm"
+              :disabled="busy"
+              @click="emit('extractCover', openUrl)"
+            >
+              <Images :size="14" />
+              <span>{{ t("adminEditor.extractFromContent") }}</span>
+            </RinButton>
+          </template>
+        </RinImageUpload>
+        <p
+          v-if="props.autoCoverFromContent && !coverImage.trim()"
+          class="rin-text entry-password-clear-note"
+          data-size="xs"
+          data-tone="muted"
+        >
+          {{ t("adminEditor.autoCoverFromContentHint") }}
+        </p>
+      </RinColumn>
 
       <template v-if="props.currentTranslation">
         <RinInput

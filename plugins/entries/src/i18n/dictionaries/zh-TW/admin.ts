@@ -102,6 +102,7 @@ export const entriesAdmin = {
     tagRemove: "移除標籤「{{tag}}」",
     tagsEmptyHint: "輸入標籤名稱並按 Enter 新增",
     coverImage: "封面圖連結",
+    autoCoverFromContentHint: "留空時將自動使用正文中的第一張圖片作為封面。",
     publishedAt: "發佈時間",
     clearPublishedAt: "清除",
     publishedAtHint: "留空則在發佈時使用目前時間。",
@@ -193,6 +194,9 @@ export const entriesAdmin = {
     postPermalinkFormat: "文章固定連結格式",
     postPermalinkFormatDesc:
       "選擇文章詳情頁的 URL 結構。切換後，舊格式連結仍會自動 301 重新導向至新位址。",
+    autoCoverFromContent: "未設定封面時自動使用正文首圖",
+    autoCoverFromContentDesc:
+      "儲存未設定封面的文章時，自動擷取正文中第一張安全圖片作為封面圖（不影響封存匯入）。",
   },
   adminConfirm: {
     deleteEntryTitle: "刪除內容",

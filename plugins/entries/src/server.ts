@@ -2,6 +2,7 @@ import "@openrin/blog-core/events";
 import {
   BLOG_SETTING_KEYS,
   DEFAULT_ENTRIES_CONFIG,
+  normalizeAutoCoverFromContent,
   normalizePostPermalinkFormat,
   type StoredEntriesConfig,
 } from "@openrin/blog-core/contracts";
@@ -36,7 +37,7 @@ registerBlogPublicI18n();
 registerBlogPermissions();
 registerEntriesServerErrors();
 
-const entriesSettingsSection = createJsonSettingsSection<StoredEntriesConfig>({
+export const entriesSettingsSection = createJsonSettingsSection<StoredEntriesConfig>({
   id: "entries",
   key: BLOG_SETTING_KEYS.ENTRIES_CONFIG,
   isPublic: true,
@@ -46,11 +47,13 @@ const entriesSettingsSection = createJsonSettingsSection<StoredEntriesConfig>({
   toAdmin(stored) {
     return {
       postPermalinkFormat: normalizePostPermalinkFormat(stored.postPermalinkFormat),
+      autoCoverFromContent: normalizeAutoCoverFromContent(stored.autoCoverFromContent),
     };
   },
   fromInput(input) {
     return {
       postPermalinkFormat: normalizePostPermalinkFormat(input.postPermalinkFormat),
+      autoCoverFromContent: normalizeAutoCoverFromContent(input.autoCoverFromContent),
     };
   },
 });
