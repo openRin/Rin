@@ -1,9 +1,9 @@
 import type { RinEnv } from "@openrin/server";
-import { resolveAnalyticsEngine, resolveMirrorBucket } from "@openrin/server/bindings";
+import { resolveAnalyticsEngine } from "@openrin/server/bindings";
 import { enqueueOpportunisticCompaction } from "./compactor.ts";
 import { DIMENSION, floorToStep, METRIC, type MetricCode, TIER, TIER_STEP } from "./constants.ts";
 import { normalizePagePath, normalizeRefererKey, sanitizeRefererUrl } from "./referer.ts";
-import { enqueueSpooledAnalyticsEvent } from "./spool.ts";
+import { enqueueSpooledAnalyticsEvent, resolveAnalyticsSpoolBucket } from "./spool.ts";
 
 export { normalizePagePath };
 
@@ -225,8 +225,8 @@ export async function recordAnalyticsEvent(
   input: AnalyticsEventInput,
   env?: RinEnv,
 ): Promise<void> {
-  const mirrorBucket = env ? resolveMirrorBucket(env)?.bucket : undefined;
-  if (mirrorBucket) {
+  const spoolBucket = resolveAnalyticsSpoolBucket(env);
+  if (spoolBucket) {
     const nowSec = input.nowSec ?? Math.floor(Date.now() / 1000);
     const normalizedPath = normalizePagePath(input.pagePath);
     const normalizedRegion = input.region || "unknown";
@@ -245,7 +245,7 @@ export async function recordAnalyticsEvent(
       resourceId: input.entryId,
     });
 
-    await enqueueSpooledAnalyticsEvent(mirrorBucket, {
+    await enqueueSpooledAnalyticsEvent(spoolBucket, {
       ts: nowSec,
       metric: input.metric,
       path: normalizedPath,
@@ -289,7 +289,7 @@ export function createInsightsVisitSink() {
     normalizeRegionKey,
     sanitizeRefererUrl,
     usesR2Spool(env?: RinEnv): boolean {
-      return Boolean(env && resolveMirrorBucket(env)?.bucket);
+      return Boolean(resolveAnalyticsSpoolBucket(env));
     },
     prepareVisitStatement(
       db: D1Database,

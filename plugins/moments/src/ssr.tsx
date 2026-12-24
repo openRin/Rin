@@ -102,7 +102,8 @@ export const momentsSsrPlugin = defineSsrPlugin({
               m.renderedHtml.includes("<pre") ||
               m.renderedHtml.includes("data-rin-math=") ||
               m.renderedHtml.includes('class="katex') ||
-              m.renderedHtml.includes('data-language="mermaid"'),
+              m.renderedHtml.includes('data-language="mermaid"') ||
+              m.renderedHtml.includes('data-rin-live="1"'),
           );
         },
         render({ data, theme, site, render, slots }) {

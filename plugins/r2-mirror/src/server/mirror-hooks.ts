@@ -1,7 +1,7 @@
 import type { Kernel } from "@openrin/plugin-kernel";
 import type { RinEnv } from "@openrin/server";
 import { resolveMirrorBucket, resolveTaskQueue } from "@openrin/server/bindings";
-import { isD1QuotaError } from "@openrin/server/errors";
+import { isD1ReadOnlyOrQuotaError } from "@openrin/server/errors";
 import { isPublicFallbackTag } from "@openrin/server/input-provenance";
 import type { WorkerAfterApiMutationContext, WorkerLifecycleHooks } from "@openrin/web-host";
 import { retryMessageWithDelay, StaleWorkerAssetsError } from "../mirror/asset-fingerprint.ts";
@@ -183,7 +183,7 @@ export async function handleMirrorQueueBatch(
     if (env.SITE_ORIGIN && resolveMirrorBucket(env)) {
       await dispatchQueueProvenance(env, env.SITE_ORIGIN, mutatedTags, structuralTables).catch(
         (err) => {
-          if (!isD1QuotaError(err)) throw err;
+          if (!isD1ReadOnlyOrQuotaError(err)) throw err;
           console.error("[queue] Skipping mirror provenance dispatch due to D1 quota limit:", err);
         },
       );
@@ -219,7 +219,7 @@ export async function handleMirrorQueueBatch(
         continue;
       }
       console.error(`[queue] ${type} failed:`, err);
-      const quota = isD1QuotaError(err);
+      const quota = isD1ReadOnlyOrQuotaError(err);
       if (data?.taskJobId && (quota || msg.attempts >= 3)) {
         await finishMirrorTaskIfLive(env.DB, data.taskJobId, data.taskGeneration, "failed", {
           error: String(err),

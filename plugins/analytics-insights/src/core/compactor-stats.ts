@@ -36,7 +36,9 @@ function parseTierCounts(raw: unknown): AnalyticsCompactionTierCounts | undefine
   return { fine5m, hourly1h, daily1d };
 }
 
-function parseCompactionStateJsonStrict(rawJson: string | undefined): AnalyticsCompactionState {
+export function parseCompactionStateJsonStrict(
+  rawJson: string | undefined,
+): AnalyticsCompactionState {
   if (!rawJson) {
     return { lastCompactedAt: null, lastPrunedRows: 0 };
   }

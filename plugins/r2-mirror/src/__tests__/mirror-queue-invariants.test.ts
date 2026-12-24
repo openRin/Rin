@@ -1387,4 +1387,79 @@ describe("mirror-queue characterization [provisional]", () => {
     expect(m.ack).toHaveBeenCalledTimes(1);
     expect(m.retry).not.toHaveBeenCalled();
   });
+
+  test("result.busy defers via TASK_QUEUE while result.skipped acks cleanly without deferring", async () => {
+    const h = setup();
+    const sent: Array<{ body: unknown; options?: unknown }> = [];
+    const env = {
+      DB: h.db,
+      SITE_ORIGIN: ORIGIN_A,
+      TASK_QUEUE: {
+        send: async (body: unknown, options?: unknown) => {
+          sent.push({ body, options });
+        },
+        sendBatch: async () => {},
+      },
+    } as unknown as RinEnv;
+    h.liveJobsById([
+      makeJob({ id: "j-primary", generation: 2, status: "queued" }),
+      makeJob({ id: "j-absorbed", generation: 1, status: "queued" }),
+    ]);
+
+    // Case 1: busy re-enqueues with backoff and does not finish absorbed jobs.
+    h.dispatchSpy.mockResolvedValueOnce({
+      queued: true,
+      busy: true,
+      total: 0,
+      written: 0,
+    });
+    const mBusy = makeMessage({
+      body: {
+        ...mirrorBody({ origin: ORIGIN_A, paths: ["/a"] }, { id: "j-primary", generation: 2 }),
+        deferrals: 1,
+      },
+    });
+    await processMirrorSyncMessages([mBusy.msg], env);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.body).toMatchObject({ deferrals: 2 });
+    expect(sent[0]?.options).toEqual({ delaySeconds: 10 });
+    expect(h.finishSpy).not.toHaveBeenCalled();
+    expect(mBusy.ack).toHaveBeenCalledTimes(1);
+
+    // Case 2: skipped acks cleanly as a superseded no-op without re-enqueueing.
+    sent.length = 0;
+    h.dispatchSpy.mockResolvedValueOnce({
+      queued: false,
+      skipped: true,
+      total: 0,
+      written: 0,
+    });
+    const mAbsorbed = makeMessage({
+      body: mirrorBody({ origin: ORIGIN_A, paths: ["/b"] }, { id: "j-absorbed", generation: 1 }),
+    });
+    const mPrimary = makeMessage({
+      body: mirrorBody({ origin: ORIGIN_A, paths: ["/c"] }, { id: "j-primary", generation: 2 }),
+    });
+    await processMirrorSyncMessages([mAbsorbed.msg, mPrimary.msg], env);
+    expect(sent).toHaveLength(0);
+    expect(h.finishSpy).toHaveBeenCalledTimes(1);
+    expect(h.finishSpy).toHaveBeenCalledWith(h.db, "j-absorbed", 1, "completed", undefined);
+    expect(mAbsorbed.ack).toHaveBeenCalledTimes(1);
+    expect(mPrimary.ack).toHaveBeenCalledTimes(1);
+    expect(mAbsorbed.retry).not.toHaveBeenCalled();
+    expect(mPrimary.retry).not.toHaveBeenCalled();
+  });
+
+  test("D1 read-only error acks mirror:sync message cleanly instead of retrying", async () => {
+    const h = setup();
+    h.dispatchSpy.mockRejectedValueOnce(
+      new Error("D1_ERROR: attempt to write a readonly database"),
+    );
+    const m = makeMessage({
+      body: mirrorBody({ origin: ORIGIN_A, paths: ["/ro"] }, { id: "j-ro", generation: 1 }),
+    });
+    await processMirrorSyncMessages([m.msg], h.env);
+    expect(m.ack).toHaveBeenCalledTimes(1);
+    expect(m.retry).not.toHaveBeenCalled();
+  });
 });

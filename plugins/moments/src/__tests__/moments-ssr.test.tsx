@@ -153,4 +153,20 @@ describe("moments SSR pagination", () => {
     expect(html).toContain('href="/moments/page/3"');
     expect(html).toContain('rel="next"');
   });
+
+  test('needsEnhancer returns true when a moment contains data-rin-live="1"', () => {
+    const { page } = captureMomentsPage();
+    const makeData = (renderedHtml: string) => ({
+      localizeMoments: () => ({
+        items: [{ id: 1, media: [], renderedHtml }],
+        total: 1,
+      }),
+    });
+    const site = { locale: "en" };
+
+    expect(page.needsEnhancer?.(makeData("<p>Plain text</p>"), site as never)).toBe(false);
+    expect(
+      page.needsEnhancer?.(makeData('<div data-rin-live="1">Live widget</div>'), site as never),
+    ).toBe(true);
+  });
 });

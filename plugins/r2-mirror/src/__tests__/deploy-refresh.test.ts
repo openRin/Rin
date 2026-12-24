@@ -132,6 +132,7 @@ describe("r2-mirror Worker routes & Zone rules", () => {
       expect(rule.expression).toContain('not starts_with(http.request.uri.path, "/admin/")');
       expect(rule.expression).toContain('not starts_with(http.request.uri.path, "/assets/")');
       expect(rule.expression).toContain('not starts_with(http.request.uri.path, "/fonts/")');
+      expect(rule.expression).toContain('not starts_with(http.request.uri.path, "/_rin_")');
     }
 
     const cacheRule = buildMirrorZoneCacheRule(["demo.openrin.org"]);
@@ -146,6 +147,7 @@ describe("r2-mirror Worker routes & Zone rules", () => {
     expect(cacheRule.expression).toContain('not starts_with(http.request.uri.path, "/admin/")');
     expect(cacheRule.expression).toContain('not starts_with(http.request.uri.path, "/assets/")');
     expect(cacheRule.expression).toContain('not starts_with(http.request.uri.path, "/fonts/")');
+    expect(cacheRule.expression).toContain('not starts_with(http.request.uri.path, "/_rin_")');
   });
 });
 

@@ -162,11 +162,12 @@ onMounted(() => {
           :options="typeFilterOptions"
           @update:model-value="typeFilter = $event as 'all' | EntryType"
         />
+        <label class="sr-only" for="entries-sort">{{ t("adminEntries.sortLabel") }}</label>
         <RinSelect
+          id="entries-sort"
           :model-value="sortBy"
           :options="sortOptions"
           size="sm"
-          :aria-label="t('adminEntries.sortLabel')"
           @update:model-value="sortBy = $event as AdminEntrySort"
         />
         <AdminBatchControls
