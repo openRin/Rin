@@ -1,6 +1,6 @@
 {
   "name": "@openrin/plugin-media",
-  "version": "1.2.11",
+  "version": "1.2.12-dev",
   "description": "Media asset uploads, variants, and storage management",
   "license": "MIT",
   "repository": {
