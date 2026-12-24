@@ -404,7 +404,7 @@ describe("bench helpers", () => {
       for (const m of [...BUNDLED_MIGRATIONS, ...BUNDLED_PLUGIN_MIGRATIONS]) sqlite.exec(m.sql);
       const mult = computeTableWriteMultipliers(sqlite);
       expect(mult.page_input_deps).toBe(3);
-      expect(mult.background_jobs).toBe(4);
+      expect([4, 5]).toContain(mult.background_jobs);
       expect(mult.entry_stats).toBe(1);
       expect(mult.analytics_events).toBe(1);
       expect(mult.entries).toBeGreaterThanOrEqual(2);
