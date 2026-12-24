@@ -1,6 +1,6 @@
 import type { RinEnv } from "@openrin/server";
 import { resolveMirrorBucket, resolveTaskQueue } from "@openrin/server/bindings";
-import { isD1QuotaError } from "@openrin/server/errors";
+import { isD1ReadOnlyOrQuotaError } from "@openrin/server/errors";
 import { getJobById } from "@openrin/server/task-manager";
 import type { BackgroundTaskJobEnvelope } from "@openrin/server/task-queue";
 import { getWorkerAssetManifestHash, retryMessageWithDelay } from "../mirror/asset-fingerprint.ts";
@@ -96,7 +96,7 @@ async function finishTrackedJobs(
 }
 
 function failureAction(error: unknown, operation: string): "ack" | "retry" {
-  if (isD1QuotaError(error)) {
+  if (isD1ReadOnlyOrQuotaError(error)) {
     console.error(`[queue] Dropping mirror:sync ${operation} due to D1 quota limit:`, error);
     return "ack";
   }
@@ -182,7 +182,7 @@ async function dispatchGroup(env: RinEnv, group: PendingSync[], full: boolean): 
       ...options,
       ...(absorbed.length ? { absorbedJobs: absorbed } : {}),
     });
-    if (result.busy || result.skipped) {
+    if (result.busy) {
       const queue = resolveTaskQueue(env);
       if (!queue) throw new Error("TASK_QUEUE required to defer mirror publication");
       for (const { message, job } of group) {
@@ -198,6 +198,11 @@ async function dispatchGroup(env: RinEnv, group: PendingSync[], full: boolean): 
           { ...body, deferrals: count + 1 },
           { delaySeconds: Math.min(120, 5 * 2 ** count) },
         );
+      }
+    } else if (result.skipped) {
+      // Superseded no-op: ack cleanly without deferring/re-enqueueing.
+      if (absorbed.length) {
+        await finishTrackedJobs(env.DB, absorbed, "completed");
       }
     } else if (!result.queued)
       await finishTrackedJobs(env.DB, absorbed, result.failed ? "failed" : "completed");

@@ -10,7 +10,14 @@ const CF_API_BASE = "https://api.cloudflare.com/client/v4";
 const CF_API_TIMEOUT_MS = 15_000;
 const RIN_RULE_TAG = "[rin-mirror]";
 
-const CORE_WORKER_PREFIXES = ["/api/", "/blob/", "/admin/", "/assets/", "/fonts/"] as const;
+const CORE_WORKER_PREFIXES = [
+  "/api/",
+  "/blob/",
+  "/admin/",
+  "/assets/",
+  "/fonts/",
+  "/_rin_",
+] as const;
 const EXTRA_WORKER_ROUTE_RE = /^\/[a-zA-Z0-9/_-]+$/;
 
 export function normalizeExtraWorkerRoutes(routes?: readonly string[]): string[] {

@@ -4,12 +4,15 @@ import type {
 } from "@openrin/blog-core/contracts";
 import { BLOG_SETTING_KEYS } from "@openrin/blog-core/contracts";
 import type { RinEnv } from "@openrin/server";
-import { resolveMirrorBucket } from "@openrin/server/bindings";
 import { isMissingTableError, parseCompactionStateJson } from "../core/compactor-stats.ts";
 import { METRIC } from "../core/constants.ts";
 import { decodeRecentRingJson, prepareReadRecentRingStatement } from "../core/recent-ring.ts";
 import { normalizeRefererKey, sanitizeRefererUrl } from "../core/referer.ts";
-import { readUncompactedSpooledEvents, type SpooledAnalyticsEvent } from "../core/spool.ts";
+import {
+  readUncompactedSpooledEvents,
+  resolveAnalyticsSpoolBucket,
+  type SpooledAnalyticsEvent,
+} from "../core/spool.ts";
 import { extractSlugFromPath, resolvePageTitles } from "./query-chart.ts";
 
 interface RecentEventRow {
@@ -67,7 +70,7 @@ export async function queryRecentAnalyticsEvents(
     "ORDER BY id DESC LIMIT ?";
 
   const includeRing = !(params.beforeId !== undefined && params.beforeId > 0);
-  const mirrorBucket = params.env ? resolveMirrorBucket(params.env)?.bucket : undefined;
+  const mirrorBucket = resolveAnalyticsSpoolBucket(params.env);
   const needPendingDeletes = Boolean(includeRing && mirrorBucket);
   let rawRows: RecentEventRow[] = [];
   let totalBuffered = 0;

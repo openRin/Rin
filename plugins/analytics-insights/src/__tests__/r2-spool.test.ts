@@ -405,4 +405,101 @@ describe("analytics-insights R2 spool", () => {
       sqlite.close();
     }
   });
+
+  test("prefers private MEDIA_BUCKET over SITE_BUCKET for spool writes, reads, and compaction", async () => {
+    const { sqlite, db } = setupDb();
+    const media = createMemoryR2();
+    const mirror = createMemoryR2();
+    const env = {
+      DB: db,
+      MEDIA_BUCKET: media.bucket,
+      SITE_BUCKET: mirror.bucket,
+      SITE_ORIGIN: "https://blog.example",
+    } as unknown as RinEnv;
+    const nowSec = Math.floor(Date.UTC(2026, 11, 22, 14, 0, 0) / 1000);
+
+    try {
+      await recordAnalyticsEvent(
+        db,
+        {
+          metric: METRIC.VISIT,
+          pagePath: "/private-spool",
+          ip: "198.51.100.42",
+          region: "US",
+          nowSec: nowSec - 15,
+        },
+        env,
+      );
+      expect(media.puts).toHaveLength(1);
+      expect(mirror.puts).toHaveLength(0);
+
+      const ts = await queryAnalyticsTimeseries(db, {
+        startAt: nowSec - 3600,
+        endAt: nowSec + 300,
+        granularity: "5m",
+        groupBy: "page",
+        nowSec,
+        env,
+      });
+      expect(ts.visits.total).toBe(1);
+
+      const recent = await queryRecentAnalyticsEvents(db, {
+        limit: 10,
+        metric: "all",
+        siteOrigin: "https://blog.example",
+        env,
+      });
+      expect(recent.items.map((i) => i.path)).toEqual(["/private-spool"]);
+
+      await compactAnalyticsBuckets(db, { nowSec, env });
+      expect(
+        [...media.store.keys()].filter((k) => k.startsWith(ANALYTICS_SPOOL_PREFIX)),
+      ).toHaveLength(0);
+      expect(mirror.puts).toHaveLength(0);
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  test("drainSpooledAnalyticsEvents paginates across multiple cursor batches", async () => {
+    const objects = Array.from({ length: 250 }, (_, i) => ({
+      key: `${ANALYTICS_SPOOL_PREFIX}${String(1700000000 + i).padStart(10, "0")}_${String(i).padStart(4, "0")}.ndjson`,
+      body: `${JSON.stringify({
+        ts: 1700000000 + i,
+        metric: METRIC.VISIT,
+        path: `/p/${i}`,
+        region: "US",
+        ip: "198.51.100.1",
+        referer: "",
+      })}\n`,
+    }));
+    const byKey = new Map(objects.map((o) => [o.key, o.body]));
+    let listCalls = 0;
+    const bucket = {
+      async list(options?: R2ListOptions) {
+        listCalls += 1;
+        const start = options?.cursor ? Number(options.cursor) : 0;
+        const limit = options?.limit ?? 200;
+        const slice = objects.slice(start, start + limit).map((o) => ({ key: o.key, size: 10 }));
+        const next = start + slice.length;
+        return {
+          objects: slice,
+          truncated: next < objects.length,
+          cursor: next < objects.length ? String(next) : undefined,
+          delimitedPrefixes: [],
+        };
+      },
+      async get(key: string) {
+        const body = byKey.get(key);
+        return body === undefined ? null : { key, size: body.length, text: async () => body };
+      },
+      async put() {},
+      async delete() {},
+    } as unknown as R2Bucket;
+
+    const drained = await drainSpooledAnalyticsEvents(bucket, 1000, undefined, 5);
+    expect(listCalls).toBe(2);
+    expect(drained.keys).toHaveLength(250);
+    expect(drained.events).toHaveLength(250);
+  });
 });

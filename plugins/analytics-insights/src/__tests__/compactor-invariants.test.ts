@@ -396,7 +396,15 @@ describe("Track 1: compactor spec and invariants", () => {
 
   test("drains late analytics_buckets rows even when legacyMigrated was already true", async () => {
     const { sqlite, db } = setupDb();
-    await runCompact(db, NOW);
+    sqlite
+      .prepare(
+        "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, 0, ?)",
+      )
+      .run(
+        STATE_KEY,
+        JSON.stringify({ lastCompactedAt: null, lastPrunedRows: 0, legacyMigrated: true }),
+        new Date(NOW * 1000).toISOString(),
+      );
     expect((await stateOf(db)).legacyMigrated).toBe(true);
     execSql(sqlite, LEGACY_SQL, NOW - 120, 5);
     const late = await runCompact(db, NOW);
@@ -705,7 +713,9 @@ describe("Track 1: compactor spec and invariants", () => {
     expect(enqueueOpportunisticCompaction(env)).toBe(true);
     expect(enqueueOpportunisticCompaction(env)).toBe(false);
     await sendDone;
-    expect(sent).toEqual([{ type: "analytics-insights:compact", data: {} }]);
+    expect(sent).toEqual([
+      { type: "analytics-insights:compact", data: {}, _job: { id: "", silent: true } },
+    ]);
     resetOpportunisticCompactionGate();
     let rejectSettled!: () => void;
     const rejectedDone = new Promise<void>((r) => {

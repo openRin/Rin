@@ -94,6 +94,13 @@ export default defineServerPlugin({
             privateFallback: true,
           }),
         );
+        cacheCtx.onDispose(
+          cache.registerTableProvenance({
+            tablePrefix: "entries_fts_",
+            ignore: true,
+            privateFallback: true,
+          }),
+        );
       }
     });
 

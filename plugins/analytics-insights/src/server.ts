@@ -77,6 +77,7 @@ export const analyticsInsightsServerPlugin = defineServerPlugin({
             title: "Compact analytics rollups",
             permission: "site:manage",
             retryable: true,
+            silent: true,
           },
         ),
       );

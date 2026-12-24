@@ -5,7 +5,6 @@ import type {
 } from "@openrin/blog-core/contracts";
 import { BLOG_SETTING_KEYS } from "@openrin/blog-core/contracts";
 import type { RinEnv } from "@openrin/server";
-import { resolveMirrorBucket } from "@openrin/server/bindings";
 import { AppError } from "@openrin/server/errors";
 import { decodeRollupDimension } from "../core/codec.ts";
 import {
@@ -25,7 +24,7 @@ import {
   OTHER_KEY,
 } from "../core/constants.ts";
 import { normalizeRefererKey } from "../core/referer.ts";
-import { readUncompactedSpooledEvents } from "../core/spool.ts";
+import { readUncompactedSpooledEvents, resolveAnalyticsSpoolBucket } from "../core/spool.ts";
 import {
   buildMetricChart,
   type ChartBucketRow,
@@ -270,7 +269,7 @@ export async function queryAnalyticsTimeseries(
   }
 
   // Fold uncompacted R2 spool events into chart rows (ring buffer excluded to avoid double-counting rollups).
-  const mirrorBucket = params.env ? resolveMirrorBucket(params.env)?.bucket : undefined;
+  const mirrorBucket = resolveAnalyticsSpoolBucket(params.env);
   if (mirrorBucket) {
     try {
       const excludeKeys = pendingDeleteSpoolKeys.length

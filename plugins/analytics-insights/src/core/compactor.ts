@@ -1,4 +1,4 @@
-import type { AnalyticsCompactResponseDTO } from "@openrin/blog-core/contracts";
+import { type AnalyticsCompactResponseDTO, BLOG_SETTING_KEYS } from "@openrin/blog-core/contracts";
 import type { RinEnv } from "@openrin/server";
 import { resolveMirrorBucket, resolveTaskQueue } from "@openrin/server/bindings";
 import { enqueueTask } from "@openrin/server/task-queue";
@@ -8,9 +8,11 @@ import * as merge from "./compactor-merge.ts";
 import {
   isMissingTableError,
   parseCompactionStateJson,
+  parseCompactionStateJsonStrict,
   prepareWriteCompactionStateStatement,
   readBucketStorageStats,
   readCompactionState,
+  SAFE_COMPACTED_ID_SQL,
   writeCompactionState,
 } from "./compactor-stats.ts";
 import {
@@ -51,8 +53,10 @@ async function drainR2(
   migrated: boolean,
   alreadyIngested: ReadonlySet<string>,
 ) {
-  const bucket = env && resolveMirrorBucket(env)?.bucket;
-  if (!bucket) {
+  const spoolBucket = spool.resolveAnalyticsSpoolBucket(env);
+  const mirrorBucket = env ? resolveMirrorBucket(env)?.bucket : undefined;
+  const legacyBucket = mirrorBucket ?? spoolBucket;
+  if (!spoolBucket && !legacyBucket) {
     const kept = [...alreadyIngested];
     return {
       events: [],
@@ -63,24 +67,30 @@ async function drainR2(
   }
 
   const drainLimit = Math.min(
-    spool.MAX_SPOOL_DRAIN_OBJECTS,
+    spool.MAX_SPOOL_DRAIN_OBJECTS * spool.MAX_SPOOL_DRAIN_BATCHES,
     MAX_PENDING_DELETE_SPOOL_KEYS - alreadyIngested.size,
   );
   const drained =
-    drainLimit > 0
+    spoolBucket && drainLimit > 0
       ? await spool
-          .drainSpooledAnalyticsEvents(bucket, drainLimit, alreadyIngested)
+          .drainSpooledAnalyticsEvents(
+            spoolBucket,
+            drainLimit,
+            alreadyIngested,
+            spool.MAX_SPOOL_DRAIN_BATCHES,
+          )
           .catch(warnOnFailure("Failed draining R2 analytics spool"))
       : undefined;
-  const legacy = migrated
-    ? undefined
-    : await spool
-        .readLegacyR2RecentRing(bucket)
-        .catch(warnOnFailure("Failed reading legacy R2 recent ring buffer"));
+  const legacy =
+    migrated || !legacyBucket
+      ? undefined
+      : await spool
+          .readLegacyR2RecentRing(legacyBucket)
+          .catch(warnOnFailure("Failed reading legacy R2 recent ring buffer"));
 
-  const remove = async (keys: string | string[], description: string) => {
+  const remove = async (target: R2Bucket, keys: string | string[], description: string) => {
     try {
-      await bucket.delete(keys);
+      await target.delete(keys);
       return true;
     } catch (error) {
       console.warn(`[analytics-insights] Failed deleting ${description}:`, error);
@@ -96,16 +106,20 @@ async function drainR2(
     // Only acknowledge R2 objects after the D1 batch has committed.
     async finish() {
       const remainingPendingDeleteKeys: string[] = [];
-      for (let i = 0; i < pendingDeleteKeys.length; i += R2_DELETE_CHUNK_SIZE) {
-        const chunk = pendingDeleteKeys.slice(i, i + R2_DELETE_CHUNK_SIZE);
-        if (!(await remove(chunk, "drained R2 spool objects"))) {
-          remainingPendingDeleteKeys.push(...chunk);
+      if (spoolBucket) {
+        for (let i = 0; i < pendingDeleteKeys.length; i += R2_DELETE_CHUNK_SIZE) {
+          const chunk = pendingDeleteKeys.slice(i, i + R2_DELETE_CHUNK_SIZE);
+          if (!(await remove(spoolBucket, chunk, "drained R2 spool objects"))) {
+            remainingPendingDeleteKeys.push(...chunk);
+          }
         }
+      } else {
+        remainingPendingDeleteKeys.push(...pendingDeleteKeys);
       }
-      if (!legacy) return { migrated, remainingPendingDeleteKeys };
+      if (!legacy || !legacyBucket) return { migrated, remainingPendingDeleteKeys };
       const nextMigrated = !legacy.existed
         ? true
-        : await remove(spool.ANALYTICS_RECENT_KEY, "legacy R2 recent ring buffer");
+        : await remove(legacyBucket, spool.ANALYTICS_RECENT_KEY, "legacy R2 recent ring buffer");
       return { migrated: nextMigrated, remainingPendingDeleteKeys };
     },
   };
@@ -263,6 +277,71 @@ async function emptyCompactResult(db: D1Database): Promise<AnalyticsCompactRespo
   };
 }
 
+async function hasPendingCompactionWork(
+  db: D1Database,
+  nowSec: number,
+  env?: RinEnv,
+): Promise<boolean> {
+  const { cutoff5m, cutoff1h, cutoff1d } = computeRetentionCutoffs(nowSec);
+  const rawCutoff = nowSec - RETENTION_RAW_SEC;
+  const [stateRes, eventsRes, rollupsRes, overflowRes] = (await db.batch([
+    db
+      .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
+      .bind(BLOG_SETTING_KEYS.ANALYTICS_INSIGHTS_STATE),
+    db
+      .prepare(`SELECT 1 AS hit FROM analytics_events WHERE id > ${SAFE_COMPACTED_ID_SQL} LIMIT 1`)
+      .bind(BLOG_SETTING_KEYS.ANALYTICS_INSIGHTS_STATE),
+    db
+      .prepare(
+        "SELECT 1 AS hit FROM analytics_rollups WHERE (tier = ? AND bucket_ts < ?) OR (tier = ? AND bucket_ts < ?) OR (tier = ? AND bucket_ts < ?) LIMIT 1",
+      )
+      .bind(TIER.FINE_5M, cutoff5m, TIER.HOURLY_1H, cutoff1h, TIER.DAILY_1D, cutoff1d),
+    db
+      .prepare(
+        `SELECT 1 AS hit FROM analytics_events WHERE id <= ${SAFE_COMPACTED_ID_SQL} AND (ts < ? OR id <= COALESCE((SELECT id FROM analytics_events WHERE id <= ${SAFE_COMPACTED_ID_SQL} ORDER BY id DESC LIMIT 1 OFFSET ?), 0)) LIMIT 1`,
+      )
+      .bind(
+        BLOG_SETTING_KEYS.ANALYTICS_INSIGHTS_STATE,
+        rawCutoff,
+        BLOG_SETTING_KEYS.ANALYTICS_INSIGHTS_STATE,
+        MAX_RECENT_RAW_EVENTS,
+      ),
+  ])) as [
+    D1Result<{ value_json?: string }>,
+    D1Result<{ hit?: number }>,
+    D1Result<{ hit?: number }>,
+    D1Result<{ hit?: number }>,
+  ];
+
+  const state = parseCompactionStateJsonStrict(stateRes?.results?.[0]?.value_json);
+  if ((state.pendingDeleteSpoolKeys?.length ?? 0) > 0) return true;
+  if (eventsRes?.results?.length) return true;
+  if (rollupsRes?.results?.length) return true;
+  if (overflowRes?.results?.length) return true;
+
+  try {
+    const legacy = await db.prepare("SELECT 1 AS hit FROM analytics_buckets LIMIT 1").first();
+    if (legacy) return true;
+  } catch (error) {
+    if (!isMissingTableError(error)) throw error;
+  }
+
+  const spoolBucket = spool.resolveAnalyticsSpoolBucket(env);
+  const mirrorBucket = env ? resolveMirrorBucket(env)?.bucket : undefined;
+  const legacyBucket = mirrorBucket ?? spoolBucket;
+  if (legacyBucket && !state.recentRingMigrated) return true;
+  if (spoolBucket) {
+    try {
+      const listed = await spoolBucket.list({ prefix: spool.ANALYTICS_SPOOL_PREFIX, limit: 1 });
+      if ((listed.objects?.length ?? 0) > 0) return true;
+    } catch (error) {
+      warnOnFailure("Failed checking R2 analytics spool")(error);
+      return true;
+    }
+  }
+  return false;
+}
+
 export async function compactAnalyticsBuckets(
   db: D1Database,
   options?: { nowSec?: number; env?: RinEnv },
@@ -270,6 +349,8 @@ export async function compactAnalyticsBuckets(
   const nowSec = options?.nowSec ?? Math.floor(Date.now() / 1000);
   let lockToken: string | null = null;
   try {
+    const hasWork = await hasPendingCompactionWork(db, nowSec, options?.env);
+    if (!hasWork) return await emptyCompactResult(db);
     lockToken = await merge.acquireCompactLock(db);
     if (!lockToken) return await emptyCompactResult(db);
     return await runCompactionInner(db, nowSec, options?.env);
@@ -294,9 +375,11 @@ export function shouldCheckOpportunisticCompaction(nowMs = Date.now()): boolean 
 export function enqueueOpportunisticCompaction(env: RinEnv | undefined): boolean {
   if (!env || !shouldCheckOpportunisticCompaction() || !resolveTaskQueue(env)) return false;
   lastOpportunisticCheckMs = Date.now();
-  enqueueTask(env, { type: "analytics-insights:compact", data: {} }).catch(
-    warnOnFailure("Failed to enqueue opportunistic compaction"),
-  );
+  enqueueTask(env, {
+    type: "analytics-insights:compact",
+    data: {},
+    _job: { id: "", silent: true },
+  }).catch(warnOnFailure("Failed to enqueue opportunistic compaction"));
   return true;
 }
 

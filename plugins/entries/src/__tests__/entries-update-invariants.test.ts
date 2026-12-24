@@ -521,23 +521,53 @@ describe("entries-update route invariants (black-box)", () => {
         }),
       );
       expect(disable.status).toBe(200);
+      expect(disable.deferMirror).toBe("1");
       expect(h.entryRow(1)?.allow_raw_html).toBe(0);
       expect(h.queue?.messages.length).toBe(2);
       expect(h.translationRows(1)[0]?.render_version).toBe(0);
+      expect(h.translationRows(1)[0]?.rendered_html).toBe("");
+      expect(h.translationRows(1)[0]?.toc_json).toBe("[]");
+      expect(h.translationRows(1)[0]?.plain_text).toBe("");
+
+      // Disabling allowRawHtml alongside a body-only edit also clears cached output and defers mirror.
+      h.sqlite.exec(
+        `UPDATE entries SET allow_raw_html = 1 WHERE id = 1;
+         UPDATE entry_translations SET rendered_html = '<script>x</script>', toc_json = '[{"id":"a"}]', plain_text = 'old', render_version = ${RENDER_VERSION} WHERE entry_id = 1;`,
+      );
+      const disableWithBody = await h.put(
+        1,
+        basePayload({
+          allowRawHtml: false,
+          translations: [
+            {
+              locale: "en",
+              title: "Hello",
+              summary: "Sum",
+              contentMd: "Sanitized body text",
+            },
+          ],
+        }),
+      );
+      expect(disableWithBody.status).toBe(200);
+      expect(disableWithBody.deferMirror).toBe("1");
+      expect(h.translationRows(1)[0]?.rendered_html).toBe("");
+      expect(h.translationRows(1)[0]?.toc_json).toBe("[]");
+      expect(h.translationRows(1)[0]?.plain_text).toBe("");
 
       h.sqlite.exec(
         `UPDATE entry_translations SET render_version = ${RENDER_VERSION} WHERE entry_id = 1`,
       );
       const reEnable = await h.put(1, basePayload({ allowRawHtml: true }));
       expect(reEnable.status).toBe(200);
-      expect(h.queue?.messages.length).toBe(3);
+      expect(reEnable.deferMirror).toBe("1");
+      expect(h.queue?.messages.length).toBe(4);
 
       h.sqlite.exec(
-        `UPDATE entry_translations SET render_version = ${RENDER_VERSION} WHERE entry_id = 1`,
+        `UPDATE entry_translations SET render_version = ${RENDER_VERSION}, rendered_html = '<p>Body text</p>' WHERE entry_id = 1`,
       );
       const keepEnabledUnchanged = await h.put(1, basePayload({ allowRawHtml: true }));
       expect(keepEnabledUnchanged.status).toBe(200);
-      expect(h.queue?.messages.length).toBe(3);
+      expect(h.queue?.messages.length).toBe(4);
     } finally {
       h.close();
     }
