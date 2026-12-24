@@ -11,6 +11,7 @@ import {
   DEFAULT_POST_PERMALINK_FORMAT,
   type EntryStatus,
   type EntryType,
+  getAutoCoverFromContentFromSite,
   getPostPermalinkFormatFromSite,
   type PostPermalinkFormat,
 } from "@openrin/blog-core/contracts";
@@ -87,6 +88,7 @@ export function useEntryEditor() {
   }
   const updatedAt = ref<string | null>(null);
   const permalinkFormat = ref<PostPermalinkFormat>(DEFAULT_POST_PERMALINK_FORMAT);
+  const autoCoverFromContent = ref(false);
 
   const loading = ref(true);
   const saving = ref(false);
@@ -148,6 +150,7 @@ export function useEntryEditor() {
       const bootstrap = await coreApi.getSiteBootstrap();
       applyBootstrapLocales(bootstrap.site.i18n);
       permalinkFormat.value = getPostPermalinkFormatFromSite(bootstrap.site);
+      autoCoverFromContent.value = getAutoCoverFromContentFromSite(bootstrap.site);
 
       if (entryId.value) {
         const detail = await entriesApi.getAdminEntry(entryId.value);
@@ -252,12 +255,14 @@ export function useEntryEditor() {
         const updated = await entriesApi.updateEntry(entryId.value, payload);
         slug.value = updated.slug;
         if (updated.publishedAt !== undefined) publishedAt.value = updated.publishedAt;
+        if (updated.coverImage !== undefined) coverImage.value = updated.coverImage ?? "";
         applySavedPasswordState();
         toast.success(t("adminEditor.savedRendered"));
       } else {
         const created = await entriesApi.createEntry(payload);
         slug.value = created.slug;
         if (created.publishedAt !== undefined) publishedAt.value = created.publishedAt;
+        if (created.coverImage !== undefined) coverImage.value = created.coverImage ?? "";
         applySavedPasswordState();
         await router.replace(`/entries/${created.id}`);
         toast.success(t("adminEditor.createdNotice"));
@@ -304,6 +309,7 @@ export function useEntryEditor() {
     allowRawHtml,
     isAdminUser,
     coverImage,
+    autoCoverFromContent,
     publishedAt,
     tagsText,
     categoryId,

@@ -61,6 +61,19 @@ export function getPostPermalinkFormatFromSite(
   return normalizePostPermalinkFormat(cfg?.postPermalinkFormat);
 }
 
+export function normalizeAutoCoverFromContent(raw: unknown): boolean {
+  return raw === true;
+}
+
+export function getAutoCoverFromContentFromSite(
+  site: Pick<PublicSiteConfig, "publicSettings"> | undefined,
+): boolean {
+  const cfg = site?.publicSettings?.[BLOG_SETTING_KEYS.ENTRIES_CONFIG] as
+    | { autoCoverFromContent?: unknown }
+    | undefined;
+  return normalizeAutoCoverFromContent(cfg?.autoCoverFromContent);
+}
+
 function extractYearMonth(
   publishedAt?: string | null,
   updatedAt?: string | null,

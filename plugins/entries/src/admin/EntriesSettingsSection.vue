@@ -42,6 +42,7 @@ const hasMediaModule = computed(() => isModuleEnabled("media"));
 const entriesConfig = computed(() =>
   ensureSettingsSection(props.form, "entries", {
     postPermalinkFormat: DEFAULT_POST_PERMALINK_FORMAT,
+    autoCoverFromContent: false,
   }),
 );
 
@@ -155,6 +156,17 @@ function applyAdminAvatar(openUrl?: (url?: string) => Promise<void>) {
       v-model="props.form.showUntranslatedInList"
       :label="t('adminSettings.showUntranslated')"
     />
+
+    <RinColumn :gap="1">
+      <RinCheckbox
+        id="s-auto-cover-from-content"
+        v-model="entriesConfig.autoCoverFromContent"
+        :label="t('adminSettings.autoCoverFromContent')"
+      />
+      <p class="rin-text rin-entries-field-hint" data-size="xs" data-tone="muted">
+        {{ t("adminSettings.autoCoverFromContentDesc") }}
+      </p>
+    </RinColumn>
 
     <RinColumn :gap="1">
       <RinSelect

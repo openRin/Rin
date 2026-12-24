@@ -109,6 +109,7 @@ export const entriesAdmin = {
     tagRemove: "タグ「{{tag}}」を削除",
     tagsEmptyHint: "タグ名を入力して Enter で追加",
     coverImage: "カバー画像 URL",
+    autoCoverFromContentHint: "空欄の場合は本文内の最初の画像を自動的にカバーとして使用します。",
     publishedAt: "公開日時",
     clearPublishedAt: "クリア",
     publishedAtHint: "空欄の場合は公開時の現在時刻を使用します。",
@@ -201,6 +202,9 @@ export const entriesAdmin = {
     postPermalinkFormat: "記事のパーマリンク形式",
     postPermalinkFormatDesc:
       "記事詳細ページの URL 構造を選択します。変更後も旧形式の URL は自動的に新しいアドレスへ 301 リダイレクトされます。",
+    autoCoverFromContent: "カバー未設定時に本文の最初の画像を自動設定",
+    autoCoverFromContentDesc:
+      "カバー画像が未設定の記事を保存する際、本文内の最初の安全な画像をカバーとして自動設定します（アーカイブ取り込みには影響しません）。",
   },
   adminConfirm: {
     deleteEntryTitle: "コンテンツを削除",

@@ -1,5 +1,10 @@
 import { isMissingAllowRawHtmlColumnError, syncEntryEmbeds } from "@openrin/blog-core";
-import { UpsertEntrySchema } from "@openrin/blog-core/contracts";
+import {
+  BLOG_SETTING_KEYS,
+  DEFAULT_ENTRIES_CONFIG,
+  type StoredEntriesConfig,
+  UpsertEntrySchema,
+} from "@openrin/blog-core/contracts";
 import type { InferOutput, RinD1Database } from "@openrin/contracts";
 import type { Router } from "@openrin/contracts/router";
 import {
@@ -12,6 +17,7 @@ import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
 import { AppError, validateJson } from "@openrin/server/errors";
 import { requireTaskQueue } from "@openrin/server/task-queue";
+import { safeJsonParse } from "@openrin/server/utils";
 import { captureEntryWrites } from "../provenance.ts";
 import {
   DEFAULT_FEATURES_JSON,
@@ -21,6 +27,7 @@ import {
   resolveEntryRefLabel,
   runWithPinnedAtFallback,
 } from "./entries-shared.ts";
+import { extractFirstCoverImage } from "./entry-meta.ts";
 import { hashEntryPassword } from "./entry-password.ts";
 import {
   COMPILE_TRANSLATION_TASK,
@@ -101,6 +108,22 @@ export function registerEntryCreateRoute(
 
     requireTaskQueue(c.env);
 
+    const explicitCover = input.coverImage?.trim() || null;
+    const candidateCover = explicitCover ? null : extractFirstCoverImage(input.translations);
+    let resolvedCoverImage = explicitCover;
+    if (candidateCover) {
+      const cfgRow = await db
+        .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
+        .bind(BLOG_SETTING_KEYS.ENTRIES_CONFIG)
+        .first<{ value_json?: string }>();
+      const cfg = safeJsonParse<Partial<StoredEntriesConfig>>(
+        cfgRow?.value_json,
+        DEFAULT_ENTRIES_CONFIG,
+      );
+      if (cfg.autoCoverFromContent === true) resolvedCoverImage = candidateCover;
+    }
+    const writeBody = { ...input, coverImage: resolvedCoverImage };
+
     const buildEntryInsert = (includePinnedAt: boolean) => {
       const entryCols = [
         "slug",
@@ -122,7 +145,7 @@ export function registerEntryCreateRoute(
         input.type,
         input.status,
         user.id,
-        input.coverImage ?? null,
+        resolvedCoverImage,
         input.pinned ? 1 : 0,
         ...(includePinnedAt ? [input.pinned ? nowIso : null] : []),
         input.listed ? 1 : 0,
@@ -167,7 +190,7 @@ export function registerEntryCreateRoute(
         entryId: 0,
         entrySlug: pendingSlug,
         isNew: true,
-        body: input as unknown as Record<string, unknown>,
+        body: writeBody as unknown as Record<string, unknown>,
         ...(input.pluginMeta ? { pluginMeta: input.pluginMeta } : {}),
         nowIso,
         statements: writeStmts,
@@ -272,6 +295,7 @@ export function registerEntryCreateRoute(
         slug: finalSlug,
         type: createdType,
         publishedAt,
+        coverImage: resolvedCoverImage,
         ...(cacheEpoch !== undefined ? { cacheEpoch } : {}),
       },
       201,

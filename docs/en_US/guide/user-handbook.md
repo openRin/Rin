@@ -37,7 +37,7 @@ flowchart LR
 - **Quick Post Actions**: Signed-in admins automatically see inline **Edit** and **Pin / Unpin** controls in the meta bar on public post pages, with zero overhead for anonymous visitors.
 - **Multilingual Content**: Use the locale tabs in the editor toolbar to maintain localized titles, summaries, and bodies for the same post.
 - **Publish Time & Scheduling**: Specify, edit, or clear a custom publish time in **Post Settings**. Leaving it blank uses the current time when publishing; setting a future timestamp hides the post from public pages until that time passes.
-- **Image Cropper & Cover**: Use the built-in image picker in post settings to upload files, import by URL, and crop covers directly into the media library.
+- **Image Cropper & Cover**: Use the built-in image picker in post settings to upload files, import by URL, and crop covers directly into the media library. If you prefer automatic covers, enable **Auto-use first content image as cover** under **Site Settings → Display & Reading** (disabled by default).
 - **Post Password Protection**:
   - Set, change, or remove an access password and optional hint in **Post Settings**.
   - Protected posts omit body HTML, summaries, table of contents, and AI summaries from public HTML, feeds, and search results.

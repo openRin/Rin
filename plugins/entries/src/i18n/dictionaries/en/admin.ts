@@ -105,6 +105,8 @@ export const entriesAdmin = {
     tagRemove: 'Remove tag "{{tag}}"',
     tagsEmptyHint: "Type a tag name and press Enter to add",
     coverImage: "Cover Image URL",
+    autoCoverFromContentHint:
+      "Leave blank to automatically use the first image in the content as the cover.",
     publishedAt: "Publish Time",
     clearPublishedAt: "Clear",
     publishedAtHint: "Leave blank to use the current time when publishing.",
@@ -197,6 +199,9 @@ export const entriesAdmin = {
     postPermalinkFormat: "Post Permalink Format",
     postPermalinkFormatDesc:
       "Choose the URL structure for post detail pages. Previous preset URLs automatically 301-redirect to the active format.",
+    autoCoverFromContent: "Auto-use first content image as cover",
+    autoCoverFromContentDesc:
+      "When saving a post without a cover image, automatically fill it with the first safe image from the body. Archive imports remain unaffected.",
   },
   adminConfirm: {
     deleteEntryTitle: "Delete entry",

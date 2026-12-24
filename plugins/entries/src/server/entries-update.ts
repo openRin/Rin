@@ -1,5 +1,10 @@
 import { canManageEntry, syncEntryEmbeds } from "@openrin/blog-core";
-import { UpsertEntrySchema } from "@openrin/blog-core/contracts";
+import {
+  BLOG_SETTING_KEYS,
+  DEFAULT_ENTRIES_CONFIG,
+  type StoredEntriesConfig,
+  UpsertEntrySchema,
+} from "@openrin/blog-core/contracts";
 import type { EntryTranslationSnapshot } from "@openrin/blog-core/events";
 import type { InferOutput, RinD1Database } from "@openrin/contracts";
 import type { Router } from "@openrin/contracts/router";
@@ -14,7 +19,7 @@ import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
 import { AppError, validateJson } from "@openrin/server/errors";
 import { requireTaskQueue } from "@openrin/server/task-queue";
-import { parseIdParam } from "@openrin/server/utils";
+import { parseIdParam, safeJsonParse } from "@openrin/server/utils";
 import { captureEntryWrites } from "../provenance.ts";
 import { buildCompileTaskPayload } from "./entries-create.ts";
 import {
@@ -24,6 +29,7 @@ import {
   isUniqueSlugError,
   resolveEntryRefLabel,
 } from "./entries-shared.ts";
+import { extractFirstCoverImage } from "./entry-meta.ts";
 import { hashEntryPassword } from "./entry-password.ts";
 import { computeContentHash } from "./translation-compile-constants.ts";
 
@@ -33,7 +39,12 @@ type Translation = TableRow<"entry_translations">;
 type StoredTranslation = EntryTranslationSnapshot &
   Pick<Translation, "id" | "ai_summary" | "sort_order" | "rendered_html" | "render_version">;
 
-async function readEntry(db: D1Database, id: number, requestedSlug: string) {
+async function readEntry(
+  db: D1Database,
+  id: number,
+  requestedSlug: string,
+  checkAutoCover: boolean,
+) {
   const reads = [
     prepSql(db, sql`SELECT * FROM entries WHERE id = ${id}`),
     prepSql(
@@ -42,14 +53,33 @@ async function readEntry(db: D1Database, id: number, requestedSlug: string) {
       rendered_html, render_version FROM entry_translations WHERE entry_id = ${id}`,
     ),
   ];
+  const conflictIdx = !requestedSlug ? reads.length : -1;
   if (!requestedSlug) {
     reads.push(prepSql(db, sql`SELECT id FROM entries WHERE slug = ${String(id)} AND id != ${id}`));
   }
-  const [entry, translations, conflict] = await db.batch(reads);
-  const old = entry?.results[0] as Entry | undefined;
+  const configIdx = checkAutoCover ? reads.length : -1;
+  if (checkAutoCover) {
+    reads.push(
+      prepSql(
+        db,
+        sql`SELECT value_json FROM site_settings WHERE key = ${BLOG_SETTING_KEYS.ENTRIES_CONFIG} LIMIT 1`,
+      ),
+    );
+  }
+  const results = await db.batch(reads);
+  const old = results[0]?.results[0] as Entry | undefined;
   if (!old) throw new AppError("NOT_FOUND", 404, "entries.notFound");
+  const conflict = conflictIdx >= 0 ? results[conflictIdx] : undefined;
   const slug = requestedSlug || (conflict?.results.length ? `post-${id}` : String(id));
-  return { old, slug, rows: translations!.results as StoredTranslation[] };
+  const rawCfg =
+    configIdx >= 0
+      ? (results[configIdx]?.results[0] as { value_json?: string } | undefined)?.value_json
+      : undefined;
+  const autoCoverEnabled =
+    checkAutoCover &&
+    safeJsonParse<Partial<StoredEntriesConfig>>(rawCfg, DEFAULT_ENTRIES_CONFIG)
+      .autoCoverFromContent === true;
+  return { old, slug, rows: results[1]!.results as StoredTranslation[], autoCoverEnabled };
 }
 
 function changedFields<T extends object>(row: T, values: Partial<T>) {
@@ -179,7 +209,19 @@ export function registerEntryUpdateRoute(
     const db = c.get("db");
     const input = c.req.valid<Input>("json");
     const { translations, type, status, pluginMeta } = input;
-    const { old, slug, rows } = await readEntry(db, id, input.slug);
+    const explicitCover = input.coverImage?.trim() || null;
+    const candidateCover = explicitCover ? null : extractFirstCoverImage(translations);
+    const { old, slug, rows, autoCoverEnabled } = await readEntry(
+      db,
+      id,
+      input.slug,
+      Boolean(candidateCover),
+    );
+    const resolvedCoverImage =
+      !explicitCover && !old.cover_image && candidateCover && autoCoverEnabled
+        ? candidateCover
+        : explicitCover;
+    const writeBody = { ...input, coverImage: resolvedCoverImage };
     if (!canManageEntry(user, old.author_id)) {
       throw new AppError("FORBIDDEN", 403, "entries.notOwner");
     }
@@ -191,7 +233,7 @@ export function registerEntryUpdateRoute(
     }
 
     const nowIso = new Date().toISOString();
-    const { patch, publishedAt } = await entryPatch(old, input, slug, nowIso);
+    const { patch, publishedAt } = await entryPatch(old, writeBody, slug, nowIso);
     const rawChanged = patch.allow_raw_html !== undefined;
     const disablingRawHtml = rawChanged && patch.allow_raw_html === 0;
     const plan = planTranslations(db, id, rows, translations, rawChanged, disablingRawHtml, nowIso);
@@ -222,7 +264,7 @@ export function registerEntryUpdateRoute(
       await host.kernel.events.serial("entry:write-batch", {
         ...batch,
         isNew: false,
-        body: input,
+        body: writeBody,
         previousCategoryId: old.category_id,
       });
     }
@@ -289,6 +331,7 @@ export function registerEntryUpdateRoute(
       type,
       previousType: old.type,
       publishedAt,
+      coverImage: resolvedCoverImage,
       ...(cacheEpoch !== undefined ? { cacheEpoch } : {}),
     });
   });
