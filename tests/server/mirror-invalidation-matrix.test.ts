@@ -643,6 +643,8 @@ describe("end-to-end mirror invalidation matrix (HTTP API → provenance → R2 
 
   test("friend health check emits 0 refreshes when unchanged and /friends only when status flips", async () => {
     const { db, r2, env, sqlite, queue } = await setupHarness();
+    const eightHoursAgo = new Date(Date.now() - 8 * 60 * 60 * 1000).toISOString();
+    sqlite.prepare("UPDATE friends SET last_checked_at = ?").run(eightHoursAgo);
 
     // Unchanged: healthy -> healthy
     const unchangedTracker = createWriteProvenanceTracker();
