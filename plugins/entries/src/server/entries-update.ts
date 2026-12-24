@@ -66,28 +66,34 @@ async function entryPatch(old: Entry, input: Input, slug: string, now: string) {
     hash = input.password ? await hashEntryPassword(input.password) : null;
   }
   const hint = input.passwordHint === undefined ? old.password_hint : input.passwordHint;
-  const publishedAt = input.publishedAt ?? old.published_at;
+  const requestedPublishedAt =
+    input.publishedAt === undefined ? old.published_at : input.publishedAt;
+  const nextPublishedAt =
+    input.status === "published" ? (requestedPublishedAt ?? now) : requestedPublishedAt;
   // SELECT * distinguishes an unmigrated column from a nullable timestamp.
   const pinnedAt =
     old.pinned_at === undefined
       ? undefined
       : computeNextPinnedAt(input.pinned, old.pinned, old.pinned_at, now);
-  return changedFields(old, {
-    slug,
-    type: input.type,
-    status: input.status,
-    pinned: Number(input.pinned),
-    pinned_at: pinnedAt,
-    listed: Number(input.listed),
-    cover_image: input.coverImage,
-    published_at: input.status === "published" ? (publishedAt ?? now) : publishedAt,
-    password_hash: hash,
-    password_hint: hash ? hint || null : null,
-    allow_raw_html:
-      old.allow_raw_html === undefined
-        ? undefined
-        : Number(input.allowRawHtml ?? old.allow_raw_html),
-  });
+  return {
+    publishedAt: nextPublishedAt,
+    patch: changedFields(old, {
+      slug,
+      type: input.type,
+      status: input.status,
+      pinned: Number(input.pinned),
+      pinned_at: pinnedAt,
+      listed: Number(input.listed),
+      cover_image: input.coverImage,
+      published_at: nextPublishedAt,
+      password_hash: hash,
+      password_hint: hash ? hint || null : null,
+      allow_raw_html:
+        old.allow_raw_html === undefined
+          ? undefined
+          : Number(input.allowRawHtml ?? old.allow_raw_html),
+    }),
+  };
 }
 
 function planTranslations(
@@ -179,7 +185,7 @@ export function registerEntryUpdateRoute(
     }
 
     const nowIso = new Date().toISOString();
-    const patch = await entryPatch(old, input, slug, nowIso);
+    const { patch, publishedAt } = await entryPatch(old, input, slug, nowIso);
     const rawChanged = patch.allow_raw_html !== undefined;
     const plan = planTranslations(db, id, rows, translations, rawChanged, nowIso);
     if (plan.pending.length) requireTaskQueue(c.env);
@@ -274,6 +280,7 @@ export function registerEntryUpdateRoute(
       slug,
       type,
       previousType: old.type,
+      publishedAt,
       ...(cacheEpoch !== undefined ? { cacheEpoch } : {}),
     });
   });

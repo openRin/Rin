@@ -226,6 +226,7 @@ export function useEntryEditor() {
         listed: listed.value,
         ...(isAdminUser.value ? { allowRawHtml: allowRawHtml.value } : {}),
         coverImage: coverImage.value,
+        publishedAt: publishedAt.value,
         tagsText: tagsText.value,
         ...(isModuleEnabled("categories") ? { categoryId: categoryId.value } : {}),
         hasPassword: hasPassword.value,
@@ -250,11 +251,13 @@ export function useEntryEditor() {
       if (entryId.value) {
         const updated = await entriesApi.updateEntry(entryId.value, payload);
         slug.value = updated.slug;
+        if (updated.publishedAt !== undefined) publishedAt.value = updated.publishedAt;
         applySavedPasswordState();
         toast.success(t("adminEditor.savedRendered"));
       } else {
         const created = await entriesApi.createEntry(payload);
         slug.value = created.slug;
+        if (created.publishedAt !== undefined) publishedAt.value = created.publishedAt;
         applySavedPasswordState();
         await router.replace(`/entries/${created.id}`);
         toast.success(t("adminEditor.createdNotice"));
@@ -301,6 +304,7 @@ export function useEntryEditor() {
     allowRawHtml,
     isAdminUser,
     coverImage,
+    publishedAt,
     tagsText,
     categoryId,
     hasPassword,

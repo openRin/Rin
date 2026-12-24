@@ -86,8 +86,9 @@ export function registerEntryCreateRoute(
     const rawSlug = input.slug?.trim() ?? "";
     const pendingSlug = rawSlug || `__pending_${crypto.randomUUID()}`;
     const nowIso = new Date().toISOString();
+    const requestedPublishedAt = input.publishedAt ?? null;
     const publishedAt =
-      input.status === "published" ? (input.publishedAt ?? nowIso) : input.publishedAt;
+      input.status === "published" ? (requestedPublishedAt ?? nowIso) : requestedPublishedAt;
 
     const rawPassword =
       typeof input.password === "string" && input.password.length > 0 ? input.password : null;
@@ -270,6 +271,7 @@ export function registerEntryCreateRoute(
         id: createdId,
         slug: finalSlug,
         type: createdType,
+        publishedAt,
         ...(cacheEpoch !== undefined ? { cacheEpoch } : {}),
       },
       201,

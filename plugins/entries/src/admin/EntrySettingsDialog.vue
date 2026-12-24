@@ -26,6 +26,7 @@ import {
 import { Code2, Images, Lock } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import { entriesApi } from "./api.ts";
+import EntryPublishTimeField from "./EntryPublishTimeField.vue";
 import EntryTagPicker from "./EntryTagPicker.vue";
 
 const open = defineModel<boolean>("open", { default: false });
@@ -35,6 +36,7 @@ const tagsText = defineModel<string>("tagsText", { default: "" });
 const categoryId = defineModel<number | null>("categoryId", { default: null });
 const status = defineModel<EntryStatus>("status", { default: "draft" });
 const coverImage = defineModel<string>("coverImage", { default: "" });
+const publishedAt = defineModel<string | null>("publishedAt", { default: null });
 const pinned = defineModel<boolean>("pinned", { default: false });
 const listed = defineModel<boolean>("listed", { default: true });
 const allowRawHtml = defineModel<boolean>("allowRawHtml", { default: false });
@@ -168,6 +170,8 @@ function handleCategoryChange(val: string | number | null) {
           }}
         </p>
       </RinColumn>
+
+      <EntryPublishTimeField v-model="publishedAt" />
 
       <RinSelect
         v-if="type === 'post' && isModuleEnabled('categories')"

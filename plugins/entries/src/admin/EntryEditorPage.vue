@@ -30,6 +30,7 @@ const {
   allowRawHtml,
   isAdminUser,
   coverImage,
+  publishedAt,
   tagsText,
   categoryId,
   hasPassword,
@@ -207,6 +208,7 @@ useTopbarPublicLink(() =>
         v-model:category-id="categoryId"
         v-model:status="status"
         v-model:cover-image="coverImage"
+        v-model:published-at="publishedAt"
         v-model:pinned="pinned"
         v-model:listed="listed"
         v-model:allow-raw-html="allowRawHtml"
