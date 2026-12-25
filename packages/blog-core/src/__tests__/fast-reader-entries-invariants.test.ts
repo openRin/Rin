@@ -1494,3 +1494,200 @@ describe("(6) Pagination clamping, visibility, ordering, and re-exports", () => 
     expect(sliced.items.map((item) => item.slug)).toEqual(["page-slice-4", "page-slice-3"]);
   });
 });
+
+describe("(7) Contributor missing-table fault isolation", () => {
+  const boundaryFilter = (argCount: number) => ({
+    whereSql: Array.from({ length: argCount }, () => "e.id != ?").join(" AND "),
+    whereArgs: Array.from({ length: argCount }, () => -999),
+  });
+
+  test("canUseSubQuery=true isolates unmigrated plugin contributor while preserving items and healthy contributor data", async () => {
+    const sqlite = createSqliteDb();
+    addEntry(sqlite, { slug: "p1", translations: [{ locale: "en", title: "Post 1" }] });
+    addEntry(sqlite, { slug: "p2", translations: [{ locale: "en", title: "Post 2" }] });
+    const h = createHarness(sqlite);
+    const warnings: unknown[][] = [];
+    const origWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args);
+    };
+    try {
+      let failingParsed = false;
+      const res = await fetchPublishedEntriesBatchFast(h.d1, {
+        pagination: { limit: 10, offset: 0, locale: "en" },
+        contributors: [
+          {
+            buildStatements: (session) => [session.prepare("SELECT 'ok-rtt1' AS marker")],
+            parseResults: (results, offset, state) => {
+              expect(offset).toBe(0);
+              const marker = (results[offset]?.results?.[0] as Row | undefined)?.marker;
+              state.extras = { ...(state.extras ?? {}), healthy: marker };
+              return 1;
+            },
+          },
+          {
+            buildStatements: (session) => [
+              session.prepare("SELECT * FROM comment_client_meta WHERE entry_id = 1"),
+            ],
+            parseResults: () => {
+              failingParsed = true;
+              return 1;
+            },
+          },
+        ],
+      });
+
+      const mapped = res.mapEntries("en");
+      expect(mapped.total).toBe(2);
+      expect(slugsOf(mapped.items).sort()).toEqual(["p1", "p2"]);
+      expect(res.extras).toEqual({ healthy: "ok-rtt1" });
+      expect(failingParsed).toBe(false);
+      expect(warnings.length).toBeGreaterThanOrEqual(1);
+    } finally {
+      console.warn = origWarn;
+    }
+  });
+
+  test("canUseSubQuery=false isolates unmigrated plugin contributor while preserving HTML, items, and healthy contributor data", async () => {
+    const sqlite = createSqliteDb();
+    const id1 = addEntry(sqlite, {
+      slug: "d1",
+      translations: [{ locale: "zh-CN", html: "<p>HTML 1</p>" }],
+    });
+    const id2 = addEntry(sqlite, {
+      slug: "d2",
+      translations: [{ locale: "zh-CN", html: "<p>HTML 2</p>" }],
+    });
+    const h = createHarness(sqlite);
+    const warnings: unknown[][] = [];
+    const origWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args);
+    };
+    try {
+      let failingParsed = false;
+      const res = await fetchPublishedEntriesBatchFast(h.d1, {
+        includeHtml: true,
+        pagination: { limit: 10, offset: 0 },
+        contributors: [
+          {
+            buildFilter: () => boundaryFilter(60),
+            buildStatements: (session) => [
+              session.prepare("SELECT 'ok-rtt2-a' AS marker"),
+              session.prepare("SELECT 'ok-rtt2-b' AS marker"),
+            ],
+            parseResults: (results, offset, state) => {
+              expect(offset).toBe(0);
+              const markerA = (results[0]?.results?.[0] as Row | undefined)?.marker;
+              const markerB = (results[1]?.results?.[0] as Row | undefined)?.marker;
+              state.extras = { ...(state.extras ?? {}), healthy: [markerA, markerB] };
+              return 2;
+            },
+          },
+          {
+            buildStatements: (session) => [
+              session.prepare("SELECT * FROM entry_custom_fields WHERE entry_id = 1"),
+            ],
+            parseResults: () => {
+              failingParsed = true;
+              return 1;
+            },
+          },
+        ],
+      });
+
+      const mapped = res.mapEntries("zh-CN");
+      expect(mapped.total).toBe(2);
+      expect(slugsOf(mapped.items).sort()).toEqual(["d1", "d2"]);
+      expect(res.htmlByEntryLocale?.get(`${id1}:zh-CN`)).toBe("<p>HTML 1</p>");
+      expect(res.htmlByEntryLocale?.get(`${id2}:zh-CN`)).toBe("<p>HTML 2</p>");
+      expect(res.extras).toEqual({ healthy: ["ok-rtt2-a", "ok-rtt2-b"] });
+      expect(failingParsed).toBe(false);
+      expect(warnings.length).toBeGreaterThanOrEqual(1);
+    } finally {
+      console.warn = origWarn;
+    }
+  });
+
+  test("core entries table missing still returns missingTables:true even with contributors", async () => {
+    const sqlite = createSqliteDb();
+    sqlite.exec("DROP TABLE entries");
+    const h = createHarness(sqlite);
+    const res = await fetchPublishedEntriesBatchFast(h.d1, {
+      pagination: { limit: 10 },
+      contributors: [{ buildStatements: (session) => [session.prepare("SELECT 1 AS ok")] }],
+    });
+    expect(res.missingTables).toBe(true);
+    expect(res.mapEntries("zh-CN")).toEqual({ items: [], total: 0 });
+  });
+
+  test("non-missing-table error from a contributor still rejects in both canUseSubQuery paths", async () => {
+    const sqlite = createSqliteDb();
+    addEntry(sqlite, { slug: "p1", translations: [{ locale: "en" }] });
+    const h = createHarness(sqlite);
+    const origWarn = console.warn;
+    console.warn = () => {};
+    try {
+      const brokenStmt: D1PreparedStatement = {
+        bind() {
+          return brokenStmt;
+        },
+        async all() {
+          throw new Error("D1_ERROR: database is locked");
+        },
+        async first() {
+          throw new Error("D1_ERROR: database is locked");
+        },
+        async run() {
+          throw new Error("D1_ERROR: database is locked");
+        },
+      } as unknown as D1PreparedStatement;
+
+      await expect(
+        fetchPublishedEntriesBatchFast(h.d1, {
+          pagination: { limit: 10, offset: 0, locale: "en" },
+          contributors: [
+            {
+              buildStatements: (session) => [
+                session.prepare("SELECT * FROM comment_client_meta WHERE entry_id = 1"),
+              ],
+            },
+            { buildStatements: () => [brokenStmt] },
+          ],
+        }),
+      ).rejects.toThrow("D1_ERROR: database is locked");
+
+      await expect(
+        fetchPublishedEntriesBatchFast(h.d1, {
+          pagination: { limit: 10, offset: 0, locale: "en" },
+          contributors: [
+            {
+              buildFilter: () => boundaryFilter(60),
+              buildStatements: (session) => [
+                session.prepare("SELECT * FROM entry_custom_fields WHERE entry_id = 1"),
+              ],
+            },
+            { buildStatements: () => [brokenStmt] },
+          ],
+        }),
+      ).rejects.toThrow("D1_ERROR: database is locked");
+    } finally {
+      console.warn = origWarn;
+    }
+  });
+
+  test("core missing required column does not drop contributors or retry (1 batch call) and preserves outer missingTables fallback", async () => {
+    const sqlite = createSqliteDb();
+    addEntry(sqlite, { slug: "p1", translations: [{ locale: "en" }] });
+    const h = createHarness(sqlite);
+    h.setBatchError(new Error("D1_ERROR: no such column: e.slug"));
+
+    const res = await fetchPublishedEntriesBatchFast(h.d1, {
+      pagination: { limit: 10, offset: 0, locale: "en" },
+      contributors: [{ buildStatements: (session) => [session.prepare("SELECT 1 AS ok")] }],
+    });
+    expect(h.stats.batchCalls).toBe(1);
+    expect(res.missingTables).toBe(true);
+    expect(res.mapEntries("en")).toEqual({ items: [], total: 0 });
+  });
+});

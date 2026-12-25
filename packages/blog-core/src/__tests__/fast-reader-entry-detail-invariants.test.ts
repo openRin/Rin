@@ -2102,3 +2102,184 @@ describe("Track 2 — [provisional] Characterization Tests", () => {
     expect(seenMedia).not.toContain("/blob/raw-secret.png");
   });
 });
+
+describe("contributor missing-table fault isolation", () => {
+  test("unmigrated plugin contributor degrades cleanly while healthy contributor data and password protection are preserved", async () => {
+    const sqlite = createSqliteDb();
+    const entryId = addEntry(sqlite, {
+      slug: "isolated-secret",
+      passwordHash: "secret-hash-xyz",
+      passwordHint: "keep-hint",
+      coverImage: "/cover-iso.png",
+      translations: [{ locale: "zh-CN", title: "Protected", html: "<p>SECRET BODY</p>" }],
+    });
+    const h = createHarness(sqlite);
+    const warnings: unknown[][] = [];
+    const origWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args);
+    };
+    try {
+      let failingParsed = false;
+      const healthy: FastBatchContributor = {
+        buildStatements: (session) => [
+          session.prepare("SELECT 'healthy-val' AS label"),
+          session.prepare("SELECT 42 AS pv"),
+        ],
+        parseResults: (results, offset, state, _v, count) => {
+          expect(offset).toBe(0);
+          expect(count).toBe(2);
+          const pvRow = results[offset + 1]?.results?.[0] as { pv?: number } | undefined;
+          state.stats = { entryId, pv: pvRow?.pv ?? 0, uv: 9 };
+          state.extras = { ...(state.extras ?? {}), healthy: true };
+          return 2;
+        },
+        afterBatch: async (_session, _ctx, state) => {
+          state.extras = { ...(state.extras ?? {}), healthyAfter: true };
+        },
+      };
+      const unmigrated: FastBatchContributor = {
+        buildStatements: (session) => [
+          session.prepare("SELECT * FROM comment_client_meta WHERE entry_id = 1"),
+        ],
+        parseResults: () => {
+          failingParsed = true;
+          return 1;
+        },
+      };
+      const unmigratedAfter: FastBatchContributor = {
+        afterBatch: async (session) => {
+          await session.prepare("SELECT * FROM entry_custom_fields WHERE entry_id = 1").all();
+        },
+      };
+
+      const res = await fetchEntryPageFast(h.d1, "isolated-secret", makePreloadedSite(), {
+        contributors: [healthy, unmigrated, unmigratedAfter],
+      });
+      const built = mustBuilt(res);
+
+      expect(built.entry.id).toBe(entryId);
+      expect(built.entry.isProtected).toBe(true);
+      expect(built.entry.passwordHint).toBe("keep-hint");
+      expect(built.entry.renderedHtml).toBe("");
+      expect(built.stats).toEqual({ entryId, pv: 42, uv: 9 });
+      expect(res.extras).toEqual({ healthy: true, healthyAfter: true });
+      expect(failingParsed).toBe(false);
+      expect(warnings.length).toBeGreaterThanOrEqual(2);
+    } finally {
+      console.warn = origWarn;
+    }
+  });
+
+  test("unmigrated plugin contributor combined with missing allow_raw_html still preserves password protection", async () => {
+    const sqlite = createSqliteDb();
+    addEntry(sqlite, {
+      slug: "iso-no-raw",
+      passwordHash: "hash-keep",
+      passwordHint: "hint-keep",
+      allowRawHtml: 1,
+      translations: [{ locale: "zh-CN", html: "<p>HIDDEN</p>" }],
+    });
+    sqlite.exec("ALTER TABLE entries DROP COLUMN allow_raw_html");
+    const h = createHarness(sqlite);
+    const origWarn = console.warn;
+    console.warn = () => {};
+    try {
+      const res = await fetchEntryPageFast(h.d1, "iso-no-raw", makePreloadedSite(), {
+        contributors: [
+          {
+            buildStatements: (session) => [
+              session.prepare("SELECT * FROM entry_custom_fields WHERE entry_id = 1"),
+            ],
+          },
+          {
+            buildStatements: (session) => [session.prepare("SELECT 7 AS uv")],
+            parseResults: (results, offset, state) => {
+              const uv = (results[offset]?.results?.[0] as { uv?: number } | undefined)?.uv ?? 0;
+              state.stats = { entryId: state.entryId ?? 0, pv: 10, uv };
+              return 1;
+            },
+          },
+        ],
+      });
+      const built = mustBuilt(res);
+      expect(built.entry.isProtected).toBe(true);
+      expect(built.entry.passwordHint).toBe("hint-keep");
+      expect(built.entry.renderedHtml).toBe("");
+      expect(built.stats.uv).toBe(7);
+    } finally {
+      console.warn = origWarn;
+    }
+  });
+
+  test("core entries table missing still returns buildEntry()=>null even with contributors", async () => {
+    const sqlite = createSqliteDb();
+    sqlite.exec("DROP TABLE entries");
+    const h = createHarness(sqlite);
+    const res = await fetchEntryPageFast(h.d1, "missing", makePreloadedSite(), {
+      contributors: [
+        {
+          buildStatements: (session) => [session.prepare("SELECT 1 AS ok")],
+        },
+      ],
+    });
+    expect(res.buildEntry("zh-CN")).toBeNull();
+  });
+
+  test("non-missing-table error from a contributor during isolation or afterBatch still rejects", async () => {
+    const sqlite = createSqliteDb();
+    addEntry(sqlite, {
+      slug: "locked-contrib",
+      coverImage: "/cover-lock.png",
+      translations: [{ locale: "zh-CN" }],
+    });
+    const h = createHarness(sqlite);
+    const origWarn = console.warn;
+    console.warn = () => {};
+    try {
+      const brokenStmt: D1PreparedStatement = {
+        bind() {
+          return brokenStmt;
+        },
+        async all() {
+          throw new Error("D1_ERROR: database is locked");
+        },
+        async first() {
+          throw new Error("D1_ERROR: database is locked");
+        },
+        async run() {
+          throw new Error("D1_ERROR: database is locked");
+        },
+      } as unknown as D1PreparedStatement;
+
+      await expect(
+        fetchEntryPageFast(h.d1, "locked-contrib", makePreloadedSite(), {
+          contributors: [
+            {
+              buildStatements: (session) => [
+                session.prepare("SELECT * FROM comment_client_meta WHERE entry_id = 1"),
+              ],
+            },
+            {
+              buildStatements: () => [brokenStmt],
+            },
+          ],
+        }),
+      ).rejects.toThrow("D1_ERROR: database is locked");
+
+      await expect(
+        fetchEntryPageFast(h.d1, "locked-contrib", makePreloadedSite(), {
+          contributors: [
+            {
+              afterBatch: async () => {
+                throw new Error("D1_ERROR: database is locked");
+              },
+            },
+          ],
+        }),
+      ).rejects.toThrow("D1_ERROR: database is locked");
+    } finally {
+      console.warn = origWarn;
+    }
+  });
+});

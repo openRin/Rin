@@ -28,6 +28,15 @@ export {
 
 export const SITE_BATCH_STMT_COUNT = 1;
 
+const MISSING_TABLE_RE = /no such table/i;
+
+// Unlike @openrin/core's isMissingTableError (which also matches "no such column"),
+// this matches only missing tables so core column errors are never misclassified as plugin faults.
+export function isMissingTableOnlyError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return MISSING_TABLE_RE.test(msg);
+}
+
 function isCjkCode(code: number): boolean {
   return (
     (code >= 0x4e00 && code <= 0x9fff) ||
