@@ -1,6 +1,6 @@
 {
   "name": "@openrin/plugin-analytics",
-  "version": "1.2.12-dev",
+  "version": "1.2.12",
   "description": "Privacy-first PV counter and HyperLogLog UV estimation",
   "license": "MIT",
   "repository": {
@@ -35,16 +35,16 @@
     "vue-router": "^5.0.0"
   },
   "dependencies": {
-    "@openrin/contracts": "1.2.11",
-    "@openrin/core": "1.2.11",
-    "@openrin/i18n": "1.2.11",
-    "@openrin/plugin-kernel": "1.2.11",
-    "@openrin/server": "1.2.11",
-    "@openrin/theme-sdk": "1.2.11",
-    "@openrin/ui": "1.2.11",
+    "@openrin/contracts": "1.2.12",
+    "@openrin/core": "1.2.12",
+    "@openrin/i18n": "1.2.12",
+    "@openrin/plugin-kernel": "1.2.12",
+    "@openrin/server": "1.2.12",
+    "@openrin/theme-sdk": "1.2.12",
+    "@openrin/ui": "1.2.12",
     "lucide-vue-next": "^1.0.0",
-    "@openrin/admin-runtime": "1.2.11",
-    "@openrin/admin-ui": "1.2.11",
+    "@openrin/admin-runtime": "1.2.12",
+    "@openrin/admin-ui": "1.2.12",
     "@openrin/blog-core": "workspace:*"
   },
   "devDependencies": {

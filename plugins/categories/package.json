@@ -1,6 +1,6 @@
 {
   "name": "@openrin/plugin-categories",
-  "version": "1.2.12-dev",
+  "version": "1.2.12",
   "description": "Hierarchical article categories, category archive pages, and tree management",
   "license": "MIT",
   "repository": {
@@ -35,18 +35,18 @@
     "vue-router": "^5.0.0"
   },
   "dependencies": {
-    "@openrin/admin-runtime": "1.2.11",
-    "@openrin/admin-ui": "1.2.11",
+    "@openrin/admin-runtime": "1.2.12",
+    "@openrin/admin-ui": "1.2.12",
     "@openrin/blog-core": "workspace:*",
-    "@openrin/contracts": "1.2.11",
-    "@openrin/core": "1.2.11",
-    "@openrin/db": "1.2.11",
-    "@openrin/i18n": "1.2.11",
-    "@openrin/jsx": "1.2.11",
-    "@openrin/plugin-kernel": "1.2.11",
-    "@openrin/server": "1.2.11",
-    "@openrin/theme-sdk": "1.2.11",
-    "@openrin/ui": "1.2.11",
+    "@openrin/contracts": "1.2.12",
+    "@openrin/core": "1.2.12",
+    "@openrin/db": "1.2.12",
+    "@openrin/i18n": "1.2.12",
+    "@openrin/jsx": "1.2.12",
+    "@openrin/plugin-kernel": "1.2.12",
+    "@openrin/server": "1.2.12",
+    "@openrin/theme-sdk": "1.2.12",
+    "@openrin/ui": "1.2.12",
     "lucide-vue-next": "^1.0.0"
   },
   "devDependencies": {
