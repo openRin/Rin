@@ -72,6 +72,10 @@ const reservedPageConflict = computed(
   () => type.value === "page" && isReservedPageSlug(slug.value),
 );
 
+const willBeProtected = computed(
+  () => Boolean(password.value) || (props.hasPassword && !clearPassword.value),
+);
+
 const categoryTree = ref<CategoryDTO[]>([]);
 
 async function loadCategories() {
@@ -215,7 +219,7 @@ function handleCategoryChange(val: string | number | null) {
           </template>
         </RinImageUpload>
         <p
-          v-if="props.autoCoverFromContent && !coverImage.trim()"
+          v-if="props.autoCoverFromContent && !coverImage.trim() && !willBeProtected"
           class="rin-text entry-password-clear-note"
           data-size="xs"
           data-tone="muted"
