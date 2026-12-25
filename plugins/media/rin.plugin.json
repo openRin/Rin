@@ -37,8 +37,7 @@
       "settings:updated",
       "media:sync-references",
       "media:store-image",
-      "media:extract-keys",
-      "media:start-url-rewrite"
+      "media:extract-keys"
     ],
     "services": ["queue", "mcp"],
     "bindings": ["r2", "images"]

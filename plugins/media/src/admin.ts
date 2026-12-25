@@ -62,6 +62,9 @@ export const mediaAdminPlugin = defineAdminPlugin({
         id: "media-storage",
         component: StorageSettingsSection,
         order: 10,
+        titleKey: "adminSettings.s3Section",
+        group: "content",
+        keywords: ["media", "storage", "r2", "s3"],
       }),
     );
   },
