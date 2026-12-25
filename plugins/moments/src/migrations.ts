@@ -21,6 +21,12 @@ CREATE INDEX IF NOT EXISTS moments_created_at_idx ON moments (created_at);`,
     ownedTables: ["moments"],
     sql: `CREATE INDEX IF NOT EXISTS moments_author_id_idx ON moments (author_id);`,
   },
+  {
+    name: "0003_moment_render_version.sql",
+    ownedTables: ["moments"],
+    sql: `ALTER TABLE moments ADD COLUMN render_version INTEGER DEFAULT 0 NOT NULL;
+CREATE INDEX IF NOT EXISTS moments_render_version_idx ON moments (render_version, id);`,
+  },
 ];
 
 export default MOMENTS_MIGRATIONS;

@@ -17,6 +17,18 @@ export const momentsAdmin = {
     batchDeleted: "{{count}} 件のつぶやきを削除しました",
     visitPage: "つぶやきを表示",
     taskCompile: "つぶやきの Markdown をコンパイル",
+    taskRerenderStale: "古いモーメントを再描画",
+    staleRendersTitle: "{{count}} 件のモーメントが旧バージョンのエンジンで描画されています",
+    staleRendersDesc:
+      "ワンクリックで再描画すると、最新の HTML・CSS・Markdown 描画改善が適用されます。",
+    staleRendersAction: "古いモーメントを再描画",
+    staleRendersPreparing: "対象モーメントを読み込み中...",
+    staleRendersProgress: "再描画中 ({{done}}/{{total}})",
+    staleRendersHint: "サーバー側でバッチ再描画しています。このタブを閉じずにお待ちください。",
+    staleRendersDone: "{{count}} 件のモーメントを再描画しました",
+    staleRendersDoneWithErrors: "再描画完了：成功 {{completed}} 件、失敗 {{failed}} 件",
+    staleRendersFailed: "モーメントの再描画に失敗しました",
+    staleRendersQueued: "バックグラウンド再描画を開始しました。タスクパネルで進捗を確認できます。",
   },
   adminConfirm: {
     deleteMomentTitle: "つぶやきを削除",

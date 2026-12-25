@@ -243,6 +243,7 @@ export function useMomentsPage() {
     loading,
     loadingMore,
     hasLoaded,
+    load,
     batch,
     renderMomentHtml,
     handlePreviewImageError,

@@ -6,4 +6,8 @@ export const momentsServerErrors = {
   "moments.invalidId": "动态 ID 无效",
   "moments.notFound": "动态不存在",
   "moments.notOwner": "您不是该动态的作者，无权操作",
+  "moments.invalidRenderPayload": "动态重新渲染参数无效",
+  "moments.insufficientPermission": "缺少管理动态的权限",
+  "moments.renderVersionMigrationRequired":
+    "重新渲染旧动态前需先执行数据库迁移 0018_moment_render_version.sql",
 } as const;

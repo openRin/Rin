@@ -22,7 +22,7 @@ import {
   type TableRow,
 } from "@openrin/db";
 import { normalizeLocaleTag } from "@openrin/i18n/routing";
-import type { MarkdownPluginHooks } from "@openrin/markdown/edge";
+import { type MarkdownPluginHooks, RENDER_VERSION } from "@openrin/markdown/edge";
 import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
 import { requireAuth } from "@openrin/server/auth";
@@ -32,6 +32,7 @@ import { fetchMomentsPageFast } from "./fast-reader.ts";
 import {
   assertMomentManagePermission,
   compileMomentHtml,
+  isMissingMomentRenderVersionColumnError,
   sanitizeMediaUrls,
   sanitizeMomentTranslations,
 } from "./moments-helpers.ts";
@@ -145,23 +146,32 @@ export function createMomentsRoutes(
       const safeTranslations = await sanitizeMomentTranslations(input.translations, markdownHooks);
       const nowIso = new Date().toISOString();
 
-      const batchResults = await db.batch([
-        prepInsert(
-          db,
-          "moments",
-          {
-            author_id: user.id,
-            content_md: input.contentMd,
-            rendered_html: renderedHtml,
-            media_json: JSON.stringify(safeMedia),
-            translations_json: JSON.stringify(safeTranslations),
-            created_at: nowIso,
-            updated_at: nowIso,
-          },
-          { returning: true },
-        ),
-        prepareCacheEpochBumpStatement(db, nowIso),
-      ]);
+      const insertMomentBatch = (withRenderVersion: boolean) =>
+        db.batch([
+          prepInsert(
+            db,
+            "moments",
+            {
+              author_id: user.id,
+              content_md: input.contentMd,
+              rendered_html: renderedHtml,
+              media_json: JSON.stringify(safeMedia),
+              translations_json: JSON.stringify(safeTranslations),
+              ...(withRenderVersion ? { render_version: RENDER_VERSION } : {}),
+              created_at: nowIso,
+              updated_at: nowIso,
+            },
+            { returning: true },
+          ),
+          prepareCacheEpochBumpStatement(db, nowIso),
+        ]);
+      let batchResults: D1Result<unknown>[];
+      try {
+        batchResults = await insertMomentBatch(true);
+      } catch (err) {
+        if (!isMissingMomentRenderVersionColumnError(err)) throw err;
+        batchResults = await insertMomentBatch(false);
+      }
 
       const row = batchResults[0]?.results?.[0] as TableRow<"moments"> | undefined;
       if (!row) {
@@ -282,18 +292,33 @@ export function createMomentsRoutes(
 
       const db = c.get("db");
       const isAny = hasPermission(user.role, "moments:manage:any");
-      const existing = await db
-        .prepare(
-          "SELECT author_id, content_md, rendered_html, media_json, translations_json FROM moments WHERE id = ? LIMIT 1",
-        )
-        .bind(id)
-        .first<{
-          author_id: number;
-          content_md: string;
-          rendered_html: string;
-          media_json: string;
-          translations_json: string | null;
-        }>();
+      type ExistingMomentRow = {
+        author_id: number;
+        content_md: string;
+        rendered_html: string;
+        media_json: string;
+        translations_json: string | null;
+        render_version?: number;
+      };
+      let hasRenderVersionCol = true;
+      let existing: ExistingMomentRow | null;
+      try {
+        existing = await db
+          .prepare(
+            "SELECT author_id, content_md, rendered_html, media_json, translations_json, render_version FROM moments WHERE id = ? LIMIT 1",
+          )
+          .bind(id)
+          .first<ExistingMomentRow>();
+      } catch (err) {
+        if (!isMissingMomentRenderVersionColumnError(err)) throw err;
+        hasRenderVersionCol = false;
+        existing = await db
+          .prepare(
+            "SELECT author_id, content_md, rendered_html, media_json, translations_json FROM moments WHERE id = ? LIMIT 1",
+          )
+          .bind(id)
+          .first<ExistingMomentRow>();
+      }
       if (!existing) {
         throw new AppError("NOT_FOUND", 404, "moments.notFound");
       }
@@ -303,8 +328,9 @@ export function createMomentsRoutes(
 
       const input = c.req.valid<InferOutput<typeof UpsertMomentSchema>>("json");
       const markdownHooks = getMarkdownHooks?.();
+      const isStale = hasRenderVersionCol && Number(existing.render_version ?? 0) < RENDER_VERSION;
       const renderedHtml =
-        input.contentMd === existing.content_md && input.renderedHtml === undefined
+        !isStale && input.contentMd === existing.content_md && input.renderedHtml === undefined
           ? existing.rendered_html
           : await compileMomentHtml(input.contentMd, input.renderedHtml, markdownHooks);
       const safeMedia = sanitizeMediaUrls(input.media);
@@ -313,10 +339,12 @@ export function createMomentsRoutes(
         input.translations,
         existing.translations_json,
       );
-      const nextTranslationsJson = translationsUnchanged
-        ? (existing.translations_json ?? "{}")
-        : JSON.stringify(await sanitizeMomentTranslations(input.translations, markdownHooks));
+      const nextTranslationsJson =
+        !isStale && translationsUnchanged
+          ? (existing.translations_json ?? "{}")
+          : JSON.stringify(await sanitizeMomentTranslations(input.translations, markdownHooks));
       if (
+        !isStale &&
         input.contentMd === existing.content_md &&
         renderedHtml === existing.rendered_html &&
         nextMediaJson === existing.media_json &&
@@ -335,6 +363,7 @@ export function createMomentsRoutes(
             rendered_html: renderedHtml,
             media_json: nextMediaJson,
             translations_json: nextTranslationsJson,
+            ...(hasRenderVersionCol ? { render_version: RENDER_VERSION } : {}),
             updated_at: nowIso,
           },
           { id },

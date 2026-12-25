@@ -16,6 +16,7 @@ import {
 } from "@openrin/ui";
 import { Pencil, Plus, Trash2 } from "lucide-vue-next";
 import { ref, watch } from "vue";
+import MomentsStaleRendersBanner from "./MomentsStaleRendersBanner.vue";
 import { useMomentsPage } from "./use-moments-page.ts";
 
 const {
@@ -28,6 +29,7 @@ const {
   loading,
   loadingMore,
   hasLoaded,
+  load,
   batch,
   renderMomentHtml,
   handlePreviewImageError,
@@ -63,6 +65,8 @@ watch(items, () => runProseEnhancements(), { flush: "post", immediate: true });
         <span>{{ t("adminMoments.newTitle") }}</span>
       </RinButton>
     </RinRow>
+
+    <MomentsStaleRendersBanner @rerendered="void load(true)" />
 
     <div ref="listRef" style="display: contents">
       <AdminListState

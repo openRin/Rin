@@ -83,6 +83,7 @@ declare module "@openrin/db" {
       rendered_html: string;
       media_json: string;
       translations_json: string;
+      render_version?: number;
       created_at: string;
       updated_at: string;
     };
