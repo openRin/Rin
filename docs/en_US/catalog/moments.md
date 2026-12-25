@@ -29,9 +29,9 @@
 
 - Entrypoints: `server: ./src/server.ts`, `ssr: ./src/ssr.tsx`, `admin: ./src/admin.ts`, `migrations: ./src/migrations.ts` (no `islands`)
 - `ownedTables`: `["moments"]`
-- Queue task: `moments:compile` (recompiles primary content and all translations for `{ momentId }`)
+- Queue tasks: `moments:compile` (recompiles primary content and all translations for `{ momentId }`), `moments:rerender-stale` (recompiles outdated `render_version` moments and translations in batches)
 - Cache scope: `cacheScopeMiddleware("moments")`; mutations return `cacheEpoch`
-- Events: `sitemap:urls` (`/moments`), `media:sync-references` (`refKind: "moment"`)
+- Events: `sitemap:urls` (`/moments`), `media:sync-references` (`refKind: "moment"`), `admin:cache-notices` (surfaces outdated-moment re-render notices)
 
 ### HTTP API
 
@@ -43,6 +43,8 @@
 | `POST` | `/api/v1/moments/batch` | `moments:manage:own` / `any` | Bulk delete moments |
 | `PATCH` | `/api/v1/moments/:id` | Author or `moments:manage:any` | Update content, media, and translations |
 | `DELETE` | `/api/v1/moments/:id` | Author or `moments:manage:any` | Delete moment and clean `media_references` |
+| `GET` | `/api/v1/admin/moments/stale-renders` | `moments:manage:own` / `any` | List or count moments rendered below the current `RENDER_VERSION` |
+| `POST` | `/api/v1/admin/moments/stale-renders/rerender` | `moments:manage:own` / `any` | Re-render outdated moments in batches (supports `?background=1` via Queue) |
 
 ### MCP Tools
 
@@ -53,10 +55,10 @@
 | `update_moment` | Yes | `moments:manage:own` / `any` | Update moment content |
 | `delete_moment` | Yes | `moments:manage:own` / `any` | Delete by ID |
 
-### Database Table (`0001_init_moments.sql`)
+### Database Table (`0001_init_moments.sql` – `0003_moment_render_version.sql` / `0018_moment_render_version.sql`)
 
-- `moments`: `id`, `author_id` (cascade delete), `content_md`, `rendered_html`, `media_json`, `translations_json`, `created_at`, `updated_at`.
-- Index: `moments_created_at_idx (created_at)`.
+- `moments`: `id`, `author_id` (cascade delete), `content_md`, `rendered_html`, `media_json`, `translations_json`, `render_version` (default `0`, tracks Markdown render engine version), `created_at`, `updated_at`.
+- Indexes: `moments_created_at_idx (created_at)`, `moments_author_id_idx (author_id)`, `moments_render_version_idx (render_version, id)`.
 
 ### SSR & Admin Routes
 

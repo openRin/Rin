@@ -11,6 +11,12 @@ import {
   registerMomentsMediaHooks,
   registerMomentsMediaRewriteHooks,
 } from "./server/media-hooks.ts";
+import { isMissingMomentRenderVersionColumnError } from "./server/moments-helpers.ts";
+import {
+  collectMomentsCacheNotices,
+  handleRerenderStaleMomentsTask,
+  RERENDER_STALE_MOMENTS_TASK,
+} from "./server/stale-renders-worker.ts";
 
 registerBlogPermissions();
 registerMomentsServerErrors();
@@ -42,6 +48,13 @@ export const momentsServerPlugin = defineServerPlugin({
         ),
       ),
     );
+    ctx.onDispose(
+      router.lazy("/v1/admin/moments", () =>
+        import("./server/moments-stale-renders.ts").then((m) =>
+          m.createMomentsAdminRoutes(() => markdownService?.getHooks()),
+        ),
+      ),
+    );
 
     ctx.on("sitemap:urls", (urls) => [
       ...urls,
@@ -66,7 +79,9 @@ export const momentsServerPlugin = defineServerPlugin({
               .first<{ id: number; content_md: string; translations_json: string }>();
             if (!row) return;
 
-            const { renderMarkdownEdgeFallback } = await import("@openrin/markdown/edge");
+            const { RENDER_VERSION, renderMarkdownEdgeFallback } = await import(
+              "@openrin/markdown/edge"
+            );
             const compileOpts = { ...markdownService?.getHooks(), allowStyleBlocks: true };
             const compiled = await renderMarkdownEdgeFallback(row.content_md, compileOpts);
             let nextTranslationsJson = row.translations_json || "{}";
@@ -96,14 +111,32 @@ export const momentsServerPlugin = defineServerPlugin({
             }
 
             const nowIso = new Date().toISOString();
-            await db.batch([
-              db
-                .prepare(
-                  "UPDATE moments SET rendered_html = ?, translations_json = ?, updated_at = ? WHERE id = ?",
-                )
-                .bind(compiled.renderedHtml, nextTranslationsJson, nowIso, momentId),
-              prepareCacheEpochBumpStatement(db, nowIso),
-            ]);
+            try {
+              await db.batch([
+                db
+                  .prepare(
+                    "UPDATE moments SET rendered_html = ?, translations_json = ?, render_version = ?, updated_at = ? WHERE id = ?",
+                  )
+                  .bind(
+                    compiled.renderedHtml,
+                    nextTranslationsJson,
+                    RENDER_VERSION,
+                    nowIso,
+                    momentId,
+                  ),
+                prepareCacheEpochBumpStatement(db, nowIso),
+              ]);
+            } catch (err) {
+              if (!isMissingMomentRenderVersionColumnError(err)) throw err;
+              await db.batch([
+                db
+                  .prepare(
+                    "UPDATE moments SET rendered_html = ?, translations_json = ?, updated_at = ? WHERE id = ?",
+                  )
+                  .bind(compiled.renderedHtml, nextTranslationsJson, nowIso, momentId),
+                prepareCacheEpochBumpStatement(db, nowIso),
+              ]);
+            }
           },
           {
             pluginId: "moments",
@@ -114,6 +147,24 @@ export const momentsServerPlugin = defineServerPlugin({
           },
         ),
       );
+      qPluginCtx.onDispose(
+        queue.register(
+          RERENDER_STALE_MOMENTS_TASK,
+          async (data, qCtx) => {
+            await handleRerenderStaleMomentsTask(data, qCtx, markdownService?.getHooks());
+          },
+          {
+            pluginId: "moments",
+            title: "adminMoments.taskRerenderStale",
+            permission: "moments:manage:any",
+            retryable: false,
+          },
+        ),
+      );
+    });
+
+    ctx.on("admin:cache-notices", async (payload) => {
+      await collectMomentsCacheNotices(payload);
     });
 
     registerMcpToolList(ctx, MOMENTS_MCP_TOOLS);

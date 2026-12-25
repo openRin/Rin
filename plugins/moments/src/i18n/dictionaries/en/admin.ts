@@ -17,6 +17,18 @@ export const momentsAdmin = {
     batchDeleted: "Deleted {{count}} moment(s)",
     visitPage: "View Moments",
     taskCompile: "Compile moment Markdown",
+    taskRerenderStale: "Re-render outdated moments",
+    staleRendersTitle: "{{count}} moment(s) rendered with an older engine",
+    staleRendersDesc:
+      "Re-render outdated moments in one click to apply the latest HTML, CSS, and Markdown rendering improvements.",
+    staleRendersAction: "Re-render outdated moments",
+    staleRendersPreparing: "Loading outdated moments...",
+    staleRendersProgress: "Re-rendering moments ({{done}}/{{total}})",
+    staleRendersHint: "Re-rendering in batches on the server — keep this tab open.",
+    staleRendersDone: "Re-rendered {{count}} moment(s)",
+    staleRendersDoneWithErrors: "Re-render finished: {{completed}} updated, {{failed}} failed",
+    staleRendersFailed: "Failed to re-render outdated moments",
+    staleRendersQueued: "Background re-render started — track progress in the task panel.",
   },
   adminConfirm: {
     deleteMomentTitle: "Delete moment",

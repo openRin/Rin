@@ -57,6 +57,19 @@ export async function sanitizeMomentTranslations(
   return clean;
 }
 
+export function isMissingMomentRenderVersionColumnError(err: unknown): boolean {
+  return (
+    err instanceof Error &&
+    /(?:no such column:\s*(?:m\.)?render_version|no column named render_version)/i.test(err.message)
+  );
+}
+
+export function assertCanManageMoments(role: UserDTO["role"]): void {
+  if (!hasPermission(role, "moments:manage:any") && !hasPermission(role, "moments:manage:own")) {
+    throw new AppError("FORBIDDEN", 403, "moments.insufficientPermission");
+  }
+}
+
 export function assertMomentManagePermission(
   role: UserDTO["role"],
   isOwner: boolean,

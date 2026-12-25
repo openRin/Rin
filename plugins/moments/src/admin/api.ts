@@ -76,4 +76,38 @@ export const momentsApi = {
     }));
     return res;
   },
+
+  listStaleRenders(opts?: { summaryOnly?: boolean; limit?: number; offset?: number }): Promise<{
+    items: Array<{ id: number; authorId: number; renderVersion: number; updatedAt: string }>;
+    currentRenderVersion: number;
+    outdatedCount: number;
+    minCachedVersion: number | null;
+    migrationRequired?: boolean;
+  }> {
+    const params = new URLSearchParams();
+    if (opts?.summaryOnly) params.set("summaryOnly", "1");
+    if (opts?.limit !== undefined) params.set("limit", String(opts.limit));
+    if (opts?.offset !== undefined) params.set("offset", String(opts.offset));
+    const qs = params.toString();
+    return apiRequest(`/api/v1/admin/moments/stale-renders${qs ? `?${qs}` : ""}`);
+  },
+
+  rerenderStaleMoments(
+    payload: { batchSize?: number; targetVersion?: number } = {},
+    opts?: { background?: boolean },
+  ): Promise<{
+    queued?: boolean;
+    jobId?: string;
+    total?: number;
+    processed: number;
+    failed: number;
+    remaining: number;
+    currentRenderVersion: number;
+    cacheEpoch?: number;
+  }> {
+    const path = opts?.background
+      ? "/api/v1/admin/moments/stale-renders/rerender?background=1"
+      : "/api/v1/admin/moments/stale-renders/rerender";
+    return mutateJson("POST", path, payload, ["/api/v1/moments"]);
+  },
 };
