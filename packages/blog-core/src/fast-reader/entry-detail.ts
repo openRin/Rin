@@ -101,13 +101,15 @@ export async function fetchEntryPageFast(
       const built =
         plugin.buildStatements?.(session, { type: type ?? "post", subQuery, bindArgs }) ?? [];
       extraStatements.push(...built);
-      return { plugin, offset, count: built.length };
+      return { plugin, offset, count: built.length, stmts: built };
     });
 
     let passwordMode: keyof typeof PASSWORD_COLUMNS = "full";
     let rawHtmlColumn = ", e.allow_raw_html";
+    let includeContributors = extraStatements.length > 0;
     let results: D1Result<unknown>[];
-    // Each retry removes one unavailable column. Only a missing hash disables protection.
+    // Each retry removes one unavailable column or isolates failing plugin statements.
+    // Only a missing hash disables protection.
     for (;;) {
       const mainSql = `SELECT e.id, e.slug, e.type, e.status, e.pinned, e.listed${rawHtmlColumn},
         e.cover_image${PASSWORD_COLUMNS[passwordMode]}, e.published_at, e.updated_at,
@@ -115,7 +117,11 @@ export async function fetchEntryPageFast(
         FROM entries e LEFT JOIN users u ON e.author_id = u.id ${lookup}`;
       const main = session.prepare(mainSql).bind(...mainArgs);
       try {
-        results = await session.batch([...siteStatements, main, ...extraStatements]);
+        results = await session.batch(
+          includeContributors
+            ? [...siteStatements, main, ...extraStatements]
+            : [...siteStatements, main],
+        );
         break;
       } catch (error) {
         if (rawHtmlColumn && rows.isMissingAllowRawHtmlColumnError(error)) {
@@ -124,9 +130,30 @@ export async function fetchEntryPageFast(
           passwordMode = "hash";
         } else if (passwordMode !== "none" && rows.isMissingPasswordColumnError(error)) {
           passwordMode = "none";
+        } else if (includeContributors && shared.isMissingTableOnlyError(error)) {
+          includeContributors = false;
         } else throw error;
       }
     }
+
+    const isolatedGroupResults =
+      extraStatements.length > 0 && !includeContributors
+        ? await Promise.all(
+            groups.map(async ({ stmts }) => {
+              if (!stmts.length) return null;
+              try {
+                return stmts.length === 1 ? [await stmts[0]!.all()] : await session.batch(stmts);
+              } catch (err) {
+                if (!shared.isMissingTableOnlyError(err)) throw err;
+                console.warn(
+                  "[fast-reader] skipping contributor statements due to missing table:",
+                  err instanceof Error ? err.message : String(err),
+                );
+                return null;
+              }
+            }),
+          )
+        : null;
 
     const row = results[siteStatements.length]?.results?.[0] as rows.RawEntryListRow | undefined;
     const translations = rows.sortEmbeddedTranslations(
@@ -148,15 +175,32 @@ export async function fetchEntryPageFast(
     if (row?.id) state.entryId = row.id;
     if (mediaUrls.length) {
       await Promise.all(
-        contributors.map((plugin) => plugin.afterBatch?.(session, { mediaUrls }, state)),
+        contributors.map(async (plugin) => {
+          try {
+            await plugin.afterBatch?.(session, { mediaUrls }, state);
+          } catch (err) {
+            if (!shared.isMissingTableOnlyError(err)) throw err;
+            console.warn(
+              "[fast-reader] skipping contributor afterBatch due to missing table:",
+              err instanceof Error ? err.message : String(err),
+            );
+          }
+        }),
       );
     }
     const variantsByUrl: MediaVariantsLookup = state.variantsByUrl ?? new Map();
     const { blurhashByUrl } = state;
     const site = preloadedSite ?? shared.parseSiteBatch(results, variantsByUrl);
     const blurhashEnabled = site.blurhashEnabled !== false;
-    for (const { plugin, offset, count } of groups) {
-      if (count) plugin.parseResults?.(results, offset, state, variantsByUrl, count);
+    for (let i = 0; i < groups.length; i++) {
+      const { plugin, offset, count } = groups[i]!;
+      if (!count) continue;
+      if (isolatedGroupResults) {
+        const groupResults = isolatedGroupResults[i];
+        if (groupResults) plugin.parseResults?.(groupResults, 0, state, variantsByUrl, count);
+      } else {
+        plugin.parseResults?.(results, offset, state, variantsByUrl, count);
+      }
     }
 
     return {

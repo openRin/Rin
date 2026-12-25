@@ -69,13 +69,19 @@ export async function fetchPublishedEntriesBatchFast(
   const session = shared.getReadSession(d1);
   const state: rows.FastBatchState = { extras: {} };
 
+  interface ContributorGroup {
+    contributor: FastBatchContributor;
+    stmts: D1PreparedStatement[];
+    count: number;
+  }
+
   function appendContributors(statements: D1PreparedStatement[], page: ContributorContext) {
-    const groups = contributors.map((contributor) => {
+    const groups: ContributorGroup[] = contributors.map((contributor) => {
       const built = contributor.buildStatements?.(session, { ...page }) ?? [];
       statements.push(...built);
-      return { contributor, count: built.length };
+      return { contributor, stmts: built, count: built.length };
     });
-    return (results: D1Result<unknown>[], start: number) => {
+    const parse = (results: D1Result<unknown>[], start: number) => {
       let cursor = start;
       for (const { contributor, count } of groups) {
         if (!count) continue;
@@ -84,6 +90,31 @@ export async function fetchPublishedEntriesBatchFast(
         cursor += used > 0 ? used : count;
       }
     };
+    return { groups, parse };
+  }
+
+  async function runGroupsIsolated(groups: readonly ContributorGroup[]) {
+    const groupResults = await Promise.all(
+      groups.map(async ({ stmts }) => {
+        if (!stmts.length) return null;
+        try {
+          return stmts.length === 1 ? [await stmts[0]!.all()] : await session.batch(stmts);
+        } catch (err) {
+          if (!shared.isMissingTableOnlyError(err)) throw err;
+          console.warn(
+            "[fast-reader] skipping contributor statements due to missing table:",
+            err instanceof Error ? err.message : String(err),
+          );
+          return null;
+        }
+      }),
+    );
+    for (let i = 0; i < groups.length; i++) {
+      const { contributor, count } = groups[i]!;
+      const res = groupResults[i];
+      if (!count || !res) continue;
+      contributor.parseResults?.(res, 0, state, state.variantsByUrl, count);
+    }
   }
 
   try {
@@ -131,13 +162,18 @@ export async function fetchPublishedEntriesBatchFast(
     if (!preloadedSite) shared.appendSiteBatch(session, siteStatements);
     let passwordMode: keyof typeof PASSWORD_COLUMNS = "full";
     let pinnedAt = true;
+    let includePageContributors = canUseSubQuery && contributors.length > 0;
     let results: D1Result<unknown>[];
-    let parsePage: ReturnType<typeof appendContributors> | undefined;
-    // Each retry removes one schema capability, so at most three retries are possible.
+    let pageContributors: ReturnType<typeof appendContributors> | undefined;
+    let isolatedPageContributors:
+      | { subQuery: string; value: ReturnType<typeof appendContributors> }
+      | undefined;
+    let finalPageSubQuery = "";
+    // Each retry removes one schema capability or isolates failing plugin statements.
     for (;;) {
       const order = `e.pinned DESC, ${pinnedAt ? "e.pinned_at DESC, " : ""}e.published_at DESC, e.id DESC`;
       const page = `WHERE ${where} ORDER BY ${order} LIMIT ? OFFSET ?`;
-      const pageSubQuery = `${prefix}SELECT e.id FROM entries e ${page}`;
+      finalPageSubQuery = `${prefix}SELECT e.id FROM entries e ${page}`;
       const mainSql = `${prefix}SELECT e.id, e.slug, e.type, e.status, e.pinned, e.listed, e.cover_image${PASSWORD_COLUMNS[passwordMode]},
         e.published_at, e.updated_at, e.author_id, u.username, u.display_name, u.avatar_url,
         (SELECT json_group_array(json_object('entry_id', t.entry_id, 'locale', t.locale, 'title', t.title,
@@ -152,9 +188,9 @@ export async function fetchPublishedEntriesBatchFast(
         session.prepare(countSql).bind(...cfgArgs, ...whereArgs),
         ...plans.flatMap((plan) => plan.rtt1Statements ?? []),
       ];
-      if (canUseSubQuery) {
-        parsePage = appendContributors(statements, { ...ctx, pageSubQuery, pageBindArgs });
-      }
+      pageContributors = includePageContributors
+        ? appendContributors(statements, { ...ctx, pageSubQuery: finalPageSubQuery, pageBindArgs })
+        : undefined;
       try {
         results = await session.batch(statements);
         break;
@@ -165,6 +201,13 @@ export async function fetchPublishedEntriesBatchFast(
           passwordMode = "hash";
         } else if (pinnedAt && rows.isMissingPinnedAtColumnError(error)) {
           pinnedAt = false;
+        } else if (
+          includePageContributors &&
+          pageContributors?.groups.some((group) => group.count > 0) &&
+          shared.isMissingTableOnlyError(error)
+        ) {
+          isolatedPageContributors = { subQuery: finalPageSubQuery, value: pageContributors };
+          includePageContributors = false;
         } else throw error;
       }
     }
@@ -180,34 +223,62 @@ export async function fetchPublishedEntriesBatchFast(
       const size = plan.rtt1Statements?.length;
       if (size) cursor += plan.parseRtt1?.(results, cursor, state) ?? size;
     }
-    parsePage?.(results, cursor);
+    if (pageContributors) {
+      pageContributors.parse(results, cursor);
+    } else if (canUseSubQuery && contributors.length > 0 && isolatedPageContributors) {
+      const fallbackContributors =
+        isolatedPageContributors.subQuery === finalPageSubQuery
+          ? isolatedPageContributors.value
+          : appendContributors([], { ...ctx, pageSubQuery: finalPageSubQuery, pageBindArgs });
+      await runGroupsIsolated(fallbackContributors.groups);
+    }
 
     const entryIds = entryRows.map((row) => row.id);
     const mediaUrls = [
       ...(preloadedSite ? [] : [rawSite.siteAvatar, rawSite.siteFavicon]),
       ...entryRows.flatMap((row) => [row.cover_image, row.avatar_url]),
     ].filter((url): url is string => Boolean(url));
-    const hydrate: D1PreparedStatement[] = [];
+    const htmlStmts: D1PreparedStatement[] = [];
     if (includeHtml && !htmlLocale) {
       for (const chunk of chunkArray(entryIds, 80)) {
         const ids = chunk.map(() => "?").join(", ");
         const sql = `SELECT entry_id, locale, rendered_html FROM entry_translations WHERE entry_id IN (${ids}) AND (locale = ? OR sort_order = 0)`;
-        hydrate.push(session.prepare(sql).bind(...chunk, rawSite.i18n.defaultLocale));
+        htmlStmts.push(session.prepare(sql).bind(...chunk, rawSite.i18n.defaultLocale));
       }
     }
-    const htmlChunks = hydrate.length;
-    const parseDeferred = canUseSubQuery
+    const htmlChunks = htmlStmts.length;
+    const hydrate = [...htmlStmts];
+    const deferredContributors = canUseSubQuery
       ? undefined
       : appendContributors(hydrate, { ...ctx, entryIds, mediaUrls });
     const fallback = new Map<string, string>();
-    if (hydrate.length) {
-      const extra = hydrate.length === 1 ? [await hydrate[0]!.all()] : await session.batch(hydrate);
-      for (const result of extra.slice(0, htmlChunks)) {
+    const collectHtml = (htmlResults: D1Result<unknown>[]) => {
+      for (const result of htmlResults) {
         for (const tr of (result?.results ?? []) as rows.RawEntryLightTrRow[]) {
           if (tr.rendered_html) fallback.set(`${tr.entry_id}:${tr.locale}`, tr.rendered_html);
         }
       }
-      parseDeferred?.(extra, htmlChunks);
+    };
+    if (hydrate.length) {
+      try {
+        const extra =
+          hydrate.length === 1 ? [await hydrate[0]!.all()] : await session.batch(hydrate);
+        collectHtml(extra.slice(0, htmlChunks));
+        deferredContributors?.parse(extra, htmlChunks);
+      } catch (err) {
+        if (
+          !deferredContributors?.groups.some((group) => group.count > 0) ||
+          !shared.isMissingTableOnlyError(err)
+        ) {
+          throw err;
+        }
+        if (htmlChunks > 0) {
+          const htmlResults =
+            htmlChunks === 1 ? [await htmlStmts[0]!.all()] : await session.batch(htmlStmts);
+          collectHtml(htmlResults);
+        }
+        await runGroupsIsolated(deferredContributors.groups);
+      }
     }
     if (mediaUrls.length) {
       await Promise.all(
