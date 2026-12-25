@@ -64,6 +64,9 @@ export const entriesAdminPlugin = defineAdminPlugin({
         id: "entries-ai",
         component: AiSettingsSection,
         order: 20,
+        titleKey: "adminSettings.aiSection",
+        group: "content",
+        keywords: ["ai", "summary", "llm", "workers ai"],
       }),
     );
     ctx.inject(["media"], (mediaCtx) => {

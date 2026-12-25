@@ -308,17 +308,6 @@ export const mediaServerPlugin = defineServerPlugin({
         return cleanupUnreferencedMediaAssets(payload.db, payload.env, payload.assetIds);
       }) as never,
     );
-    ctx.on(
-      "media:start-url-rewrite" as never,
-      (async (payload: {
-        db: D1Database;
-        env: RinEnv;
-        opts: { targetHost: string; oldHosts?: readonly string[]; siteOrigin?: string };
-      }) => {
-        const { startMediaUrlRewriteJob } = await import("./lib/media-url-rewrite-job.ts");
-        return startMediaUrlRewriteJob(payload.db, payload.env, payload.opts);
-      }) as never,
-    );
 
     registerMcpToolList(ctx, MEDIA_MCP_TOOLS);
   },
