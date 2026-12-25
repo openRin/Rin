@@ -1,6 +1,6 @@
 {
   "name": "@openrin/preset-blog",
-  "version": "1.2.12",
+  "version": "1.2.13-dev",
   "description": "All-in-one Rin blog preset bundling @openrin/cli, platform plugins, blog plugins, Classic theme, and Worker/deploy hooks.",
   "license": "MIT",
   "repository": {
