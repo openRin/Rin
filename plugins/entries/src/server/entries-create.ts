@@ -109,7 +109,8 @@ export function registerEntryCreateRoute(
     requireTaskQueue(c.env);
 
     const explicitCover = input.coverImage?.trim() || null;
-    const candidateCover = explicitCover ? null : extractFirstCoverImage(input.translations);
+    const candidateCover =
+      explicitCover || passwordHash !== null ? null : extractFirstCoverImage(input.translations);
     let resolvedCoverImage = explicitCover;
     if (candidateCover) {
       const cfgRow = await db

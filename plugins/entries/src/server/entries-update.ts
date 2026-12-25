@@ -211,15 +211,19 @@ export function registerEntryUpdateRoute(
     const input = c.req.valid<Input>("json");
     const { translations, type, status, pluginMeta } = input;
     const explicitCover = input.coverImage?.trim() || null;
-    const candidateCover = explicitCover ? null : extractFirstCoverImage(translations);
+    const settingPassword = typeof input.password === "string" && input.password.length > 0;
+    const candidateCover =
+      explicitCover || settingPassword ? null : extractFirstCoverImage(translations);
     const { old, slug, rows, autoCoverEnabled } = await readEntry(
       db,
       id,
       input.slug,
       Boolean(candidateCover),
     );
+    const willBeProtected =
+      input.password !== undefined ? Boolean(input.password) : Boolean(old.password_hash);
     const resolvedCoverImage =
-      !explicitCover && !old.cover_image && candidateCover && autoCoverEnabled
+      !explicitCover && !old.cover_image && !willBeProtected && candidateCover && autoCoverEnabled
         ? candidateCover
         : explicitCover;
     const writeBody = { ...input, coverImage: resolvedCoverImage };

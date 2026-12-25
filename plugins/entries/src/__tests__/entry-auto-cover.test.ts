@@ -312,4 +312,102 @@ describe("POST/PUT auto cover invariants", () => {
       h.close();
     }
   });
+
+  test("never auto-extracts cover from password-protected entries on POST or PUT", async () => {
+    const h = createHarness({
+      autoCover: true,
+      seedSql: `
+        INSERT INTO entries (id, slug, type, status, author_id, cover_image, pinned, pinned_at, listed, allow_raw_html, password_hash, published_at, created_at, updated_at)
+        VALUES
+          (1, 'already-locked', 'post', 'published', 1, NULL, 0, NULL, 1, 0, 'scrypt$salt$hash', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'),
+          (2, 'to-be-locked', 'post', 'published', 1, NULL, 0, NULL, 1, 0, NULL, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
+        INSERT INTO entry_translations (entry_id, locale, title, summary, content_md, rendered_html, render_version, render_mode, plain_text, sort_order, updated_at)
+        VALUES
+          (1, 'en', 'Already Locked', '', '![secret](https://cdn.example/secret.webp)', '<p>secret</p>', ${RENDER_VERSION}, 'worker', 'secret', 0, '2026-01-01T00:00:00.000Z'),
+          (2, 'en', 'To Be Locked', '', 'Text', '<p>Text</p>', ${RENDER_VERSION}, 'worker', 'Text', 0, '2026-01-01T00:00:00.000Z');
+      `,
+    });
+    try {
+      // 1. POST with password skips auto-cover and skips site_settings lookup
+      h.resetPrepareCalls();
+      const postLocked = await h.send(
+        "POST",
+        "/",
+        makePayload({ slug: "post-locked", password: "secret", coverImage: null }),
+      );
+      expect(postLocked.status).toBe(201);
+      expect(postLocked.json.coverImage).toBeNull();
+      expect(h.entryRow(Number(postLocked.json.id))?.cover_image).toBeNull();
+      expect(h.writeBatchBodies.at(-1)?.coverImage).toBeNull();
+      const postLockedPrepares = h.prepareCalls();
+
+      h.resetPrepareCalls();
+      const postExplicit = await h.send(
+        "POST",
+        "/",
+        makePayload({
+          slug: "post-locked-explicit",
+          password: "secret",
+          coverImage: "https://cdn.example/public-cover.webp",
+        }),
+      );
+      expect(postExplicit.status).toBe(201);
+      expect(postExplicit.json.coverImage).toBe("https://cdn.example/public-cover.webp");
+      expect(h.entryRow(Number(postExplicit.json.id))?.cover_image).toBe(
+        "https://cdn.example/public-cover.webp",
+      );
+      expect(postLockedPrepares).toBe(h.prepareCalls());
+
+      // 2. PUT on already-protected entry (password omitted) never leaks body image
+      const putAlreadyLocked = await h.send(
+        "PUT",
+        "/1",
+        makePayload({
+          slug: "already-locked",
+          coverImage: null,
+          translations: [
+            {
+              locale: "en",
+              title: "Already Locked",
+              summary: "",
+              contentMd: "![secret](https://cdn.example/secret.webp)",
+            },
+          ],
+        }),
+      );
+      expect(putAlreadyLocked.status).toBe(200);
+      expect(putAlreadyLocked.json.coverImage).toBeNull();
+      expect(h.entryRow(1)?.cover_image).toBeNull();
+
+      // 3. PUT adding a password skips auto-cover
+      const putAddingPassword = await h.send(
+        "PUT",
+        "/2",
+        makePayload({
+          slug: "to-be-locked",
+          password: "secret",
+          coverImage: null,
+        }),
+      );
+      expect(putAddingPassword.status).toBe(200);
+      expect(putAddingPassword.json.coverImage).toBeNull();
+      expect(h.entryRow(2)?.cover_image).toBeNull();
+
+      // 4. PUT clearing password allows auto-cover when cover_image is null
+      const putUnlock = await h.send(
+        "PUT",
+        "/1",
+        makePayload({
+          slug: "already-locked",
+          password: "",
+          coverImage: null,
+        }),
+      );
+      expect(putUnlock.status).toBe(200);
+      expect(putUnlock.json.coverImage).toBe("https://cdn.example/hero.webp");
+      expect(h.entryRow(1)?.cover_image).toBe("https://cdn.example/hero.webp");
+    } finally {
+      h.close();
+    }
+  });
 });
