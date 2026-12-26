@@ -45,6 +45,47 @@ export interface ImportedTranslationRecord {
   sortOrder?: number;
 }
 
+function isMissingFtsError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return /(?:no such table:\s*(?:main\.)?entries_fts|no such module:\s*fts5)/i.test(msg);
+}
+
+export function buildImportedEntryFtsStatements(params: {
+  d1: D1Database;
+  entryId: number;
+  status: EntryStatus;
+  translations: ImportedTranslationRecord[];
+}): D1PreparedStatement[] {
+  const { d1, entryId, status, translations } = params;
+  if (status !== "published") return [];
+  return prepareSyncEntryFtsStatements(
+    d1,
+    entryId,
+    status,
+    translations.map((tr) => ({
+      locale: tr.locale,
+      title: tr.title,
+      summary: tr.summary,
+      plainText: tr.plainText,
+    })),
+    { skipDelete: true },
+  );
+}
+
+export async function runGuardedFtsStatements(
+  db: RinDatabase,
+  stmts: D1PreparedStatement[],
+): Promise<void> {
+  if (stmts.length === 0) return;
+  try {
+    await batchStatements(db, stmts, 50);
+  } catch (err) {
+    if (!isMissingFtsError(err)) {
+      throw err;
+    }
+  }
+}
+
 export function buildImportedEntryChildStatements(params: {
   db: RinDatabase;
   d1: D1Database;
@@ -54,7 +95,7 @@ export function buildImportedEntryChildStatements(params: {
   tags: string[];
   nowIso: string;
 }): D1PreparedStatement[] {
-  const { db, d1, entryId, status, translations, tags, nowIso } = params;
+  const { db, entryId, translations, tags, nowIso } = params;
   const stmts: D1PreparedStatement[] = [];
   for (const tr of translations) {
     stmts.push(
@@ -76,21 +117,7 @@ export function buildImportedEntryChildStatements(params: {
       }),
     );
   }
-  stmts.push(
-    ...prepareSyncTagsStatements(db, entryId, tags, { replace: false, nowIso }),
-    ...prepareSyncEntryFtsStatements(
-      d1,
-      entryId,
-      status,
-      translations.map((tr) => ({
-        locale: tr.locale,
-        title: tr.title,
-        summary: tr.summary,
-        plainText: tr.plainText,
-      })),
-      { skipDelete: true },
-    ),
-  );
+  stmts.push(...prepareSyncTagsStatements(db, entryId, tags, { replace: false, nowIso }));
   return stmts;
 }
 
@@ -188,11 +215,22 @@ export async function batchInsertPreparedEntries(params: {
     );
 
     const childStmts: D1PreparedStatement[] = [];
+    const ftsStmts: D1PreparedStatement[] = [];
     for (let j = 0; j < chunkItems.length; j += 1) {
       const item = chunkItems[j]!;
       const inserted = entryResults[j]?.results?.[0] as TableRow<"entries"> | undefined;
       if (!inserted) continue;
       const plainText = extractPlainText(item.rawHtml || item.contentMd);
+      const translations: ImportedTranslationRecord[] = [
+        {
+          locale: item.locale,
+          title: item.title,
+          summary: item.summary || plainText.slice(0, 160),
+          contentMd: item.contentMd,
+          renderedHtml: item.rawHtml ?? "",
+          plainText,
+        },
+      ];
       childStmts.push(
         ...buildImportedEntryChildStatements({
           db,
@@ -201,18 +239,19 @@ export async function batchInsertPreparedEntries(params: {
           status: item.status,
           tags: item.tags,
           nowIso,
-          translations: [
-            {
-              locale: item.locale,
-              title: item.title,
-              summary: item.summary || plainText.slice(0, 160),
-              contentMd: item.contentMd,
-              renderedHtml: item.rawHtml ?? "",
-              plainText,
-            },
-          ],
+          translations,
         }),
       );
+      if (item.status === "published") {
+        ftsStmts.push(
+          ...buildImportedEntryFtsStatements({
+            d1,
+            entryId: inserted.id,
+            status: item.status,
+            translations,
+          }),
+        );
+      }
       compileTasks.push({
         type: "entries:compile-translation",
         data: {
@@ -233,6 +272,9 @@ export async function batchInsertPreparedEntries(params: {
     }
     if (childStmts.length > 0) {
       await batchStatements(db, childStmts, 50);
+    }
+    if (ftsStmts.length > 0) {
+      await runGuardedFtsStatements(db, ftsStmts);
     }
   }
 

@@ -15,7 +15,11 @@ import {
   prepareMoments,
 } from "./importer-archive-import.ts";
 import { createImageImporter, uploadArchiveImages } from "./importer-archive-media.ts";
-import { buildImportedEntryChildStatements } from "./importer-entries-batch.ts";
+import {
+  buildImportedEntryChildStatements,
+  buildImportedEntryFtsStatements,
+  runGuardedFtsStatements,
+} from "./importer-entries-batch.ts";
 import { toIsoDate } from "./importer-parsers.ts";
 
 export { exportRinArchiveStream, exportRinArchiveZip } from "./importer-archive-export.ts";
@@ -243,6 +247,7 @@ export async function importRinArchive(options: ImportOptions): Promise<ImportRe
   }
 
   const children: D1PreparedStatement[] = [];
+  const ftsStmts: D1PreparedStatement[] = [];
   for (const [index, entry] of pending.entries()) {
     const entryId = inserted[index]?.id;
     if (entryId === undefined) continue;
@@ -256,7 +261,10 @@ export async function importRinArchive(options: ImportOptions): Promise<ImportRe
     }
     entryBySlug.set(slug, entryId);
     stats.importedEntries++;
-    if (status === "published") publicChange = true;
+    if (status === "published") {
+      publicChange = true;
+      ftsStmts.push(...buildImportedEntryFtsStatements({ d1, entryId, status, translations }));
+    }
     children.push(
       ...buildImportedEntryChildStatements({ db, d1, entryId, status, tags, translations, nowIso }),
     );
@@ -278,6 +286,7 @@ export async function importRinArchive(options: ImportOptions): Promise<ImportRe
   }
   if (publicChange) final.push(prepareCacheEpochBumpStatement(db, nowIso));
   await batchStatements(db, final, 50);
+  await runGuardedFtsStatements(db, ftsStmts);
   await enqueueTaskBatch(env, tasks);
   if (publicChange) options.onPublicChange?.();
   return stats;
