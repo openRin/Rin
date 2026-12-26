@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import { Router } from "@openrin/contracts/router";
 import { createTranslator } from "@openrin/i18n";
 import { renderHtmlDocument } from "@openrin/jsx";
 import type { SsrPageDefinition } from "@openrin/plugin-kernel/ssr";
+import type { ServerEnv } from "@openrin/server";
+import { handleAppError } from "@openrin/server/errors";
+import { createMomentsRoutes } from "../server/moments.ts";
 import { MOMENTS_PAGE_SIZE, momentsSsrPlugin } from "../ssr.tsx";
 
 function captureMomentsPage(): {
@@ -168,5 +172,34 @@ describe("moments SSR pagination", () => {
     expect(
       page.needsEnhancer?.(makeData('<div data-rin-live="1">Live widget</div>'), site as never),
     ).toBe(true);
+  });
+
+  test("GET /v1/moments/:id returns 404 when moments table is missing", async () => {
+    const missingDb = {
+      prepare() {
+        return {
+          bind() {
+            return this;
+          },
+          async first() {
+            throw new Error("D1_ERROR: no such table: moments");
+          },
+        };
+      },
+    };
+    const app = new Router<ServerEnv>();
+    app.onError(handleAppError);
+    app.use("*", async (c, next) => {
+      c.set("rawDb" as never, missingDb as never);
+      await next();
+    });
+    app.route("/v1/moments", createMomentsRoutes());
+    const execCtx = { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext;
+    const res = await app.fetch(
+      new Request("https://blog.example/v1/moments/1"),
+      {} as never,
+      execCtx,
+    );
+    expect(res.status).toBe(404);
   });
 });

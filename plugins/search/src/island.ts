@@ -92,6 +92,8 @@ export async function mountSearchIsland(
       paginationSlot.replaceChildren();
       return;
     }
+    const getScrollBehavior = (): ScrollBehavior =>
+      window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ? "auto" : "smooth";
     const prevBtn = el(
       "button",
       {
@@ -102,7 +104,7 @@ export async function mountSearchIsland(
         onClick: () => {
           if (page > 1) {
             void runSearch(trimmed, page - 1);
-            root.scrollIntoView({ behavior: "smooth", block: "start" });
+            root.scrollIntoView({ behavior: getScrollBehavior(), block: "start" });
           }
         },
       },
@@ -118,7 +120,7 @@ export async function mountSearchIsland(
         onClick: () => {
           if (page < totalPages) {
             void runSearch(trimmed, page + 1);
-            root.scrollIntoView({ behavior: "smooth", block: "start" });
+            root.scrollIntoView({ behavior: getScrollBehavior(), block: "start" });
           }
         },
       },

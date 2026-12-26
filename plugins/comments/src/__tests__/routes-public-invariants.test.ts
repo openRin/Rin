@@ -1056,4 +1056,12 @@ describe("POST / moderation, sanitization, notifications, and after-create zero-
     expect(untouchedBody.comment.meta).toBeUndefined();
     expect(untouchedBody.comment.pluginMeta).toBeUndefined();
   });
+
+  test("GET /v1/comments returns empty items when comments table is missing", async () => {
+    const h = createHarness();
+    h.sqlite.exec("DROP TABLE comments;");
+    const res = await h.getComments("?entryId=1");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ items: [] });
+  });
 });

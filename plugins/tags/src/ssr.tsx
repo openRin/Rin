@@ -4,11 +4,13 @@ import type { EntrySummaryDTO, EntryType, TagDTO } from "@openrin/blog-core/cont
 import {
   type FastD1Client,
   fetchPublishedEntriesBatchFast,
+  isMissingTableError,
   PUBLIC_ENTRY_LISTED_SQL,
   parseSiteBatch,
   SITE_SQL,
 } from "@openrin/blog-core/fast-reader";
 import type { SupportedLocale } from "@openrin/contracts/lite";
+import { DEFAULT_PUBLIC_SITE_CONFIG } from "@openrin/core";
 import { defineSsrPlugin } from "@openrin/plugin-kernel/ssr";
 import { getActiveReadTraceDeps, registerTableProvenance } from "@openrin/server/input-provenance";
 import type { RinTheme, ThemeSiteViewModel } from "@openrin/theme-sdk";
@@ -146,18 +148,46 @@ export default defineSsrPlugin({
         async load({ db, preloadedSite }) {
           const tagsSql = `SELECT tg.id, tg.slug, tg.name, COUNT(et.entry_id) AS count FROM tags tg INNER JOIN entry_tags et ON et.tag_id = tg.id INNER JOIN entries e ON e.id = et.entry_id WHERE e.type = 'post' AND ${PUBLIC_ENTRY_LISTED_SQL} GROUP BY tg.id, tg.slug, tg.name ORDER BY count DESC, tg.name ASC`;
           if (preloadedSite) {
-            const tagsRes = await db.prepare(tagsSql).all<TagDTO>();
+            try {
+              const tagsRes = await db.prepare(tagsSql).all<TagDTO>();
+              return {
+                data: { tags: tagsRes.results ?? [] },
+                site: preloadedSite,
+              };
+            } catch (err) {
+              if (!isMissingTableError(err)) throw err;
+              return {
+                data: { tags: [] },
+                site: preloadedSite,
+              };
+            }
+          }
+          try {
+            const [siteRes, tagsRes] = await db.batch([db.prepare(SITE_SQL), db.prepare(tagsSql)]);
+            const site = parseSiteBatch([siteRes] as unknown as D1Result<unknown>[]);
             return {
-              data: { tags: tagsRes.results ?? [] },
-              site: preloadedSite,
+              data: { tags: (tagsRes?.results ?? []) as unknown as TagDTO[] },
+              site: site as unknown as Record<string, unknown>,
+            };
+          } catch (err) {
+            if (!isMissingTableError(err)) throw err;
+            let site: Record<string, unknown> = DEFAULT_PUBLIC_SITE_CONFIG as unknown as Record<
+              string,
+              unknown
+            >;
+            try {
+              const siteRes = await db.prepare(SITE_SQL).all<unknown>();
+              site = parseSiteBatch([
+                siteRes,
+              ] as unknown as D1Result<unknown>[]) as unknown as Record<string, unknown>;
+            } catch (siteErr) {
+              if (!isMissingTableError(siteErr)) throw siteErr;
+            }
+            return {
+              data: { tags: [] },
+              site,
             };
           }
-          const [siteRes, tagsRes] = await db.batch([db.prepare(SITE_SQL), db.prepare(tagsSql)]);
-          const site = parseSiteBatch([siteRes] as unknown as D1Result<unknown>[]);
-          return {
-            data: { tags: (tagsRes?.results ?? []) as unknown as TagDTO[] },
-            site: site as unknown as Record<string, unknown>,
-          };
         },
         render({ data, theme, site, render, slots }) {
           const t = theme as unknown as RinTheme;
