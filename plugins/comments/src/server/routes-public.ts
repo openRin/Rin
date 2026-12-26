@@ -2,7 +2,7 @@ import * as blog from "@openrin/blog-core";
 import * as contracts from "@openrin/blog-core/contracts";
 import type { InferOutput, RinD1Database } from "@openrin/contracts";
 import { Router } from "@openrin/contracts/router";
-import { DEFAULT_I18N_SETTINGS, SETTING_KEYS } from "@openrin/core";
+import { DEFAULT_I18N_SETTINGS, isMissingTableError, SETTING_KEYS } from "@openrin/core";
 import { prepSql, sql } from "@openrin/db";
 import type { PluginRuntimeContext, TurnstileService } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
@@ -74,15 +74,24 @@ export function createPublicCommentsRoutes(
       FROM comments c INNER JOIN entries e ON e.id = c.entry_id LEFT JOIN users u ON c.user_id = u.id
       WHERE c.entry_id = ? AND c.status = 'approved' AND ${blog.PUBLIC_ENTRY_VIEWABLE_SQL}
       ORDER BY c.created_at ASC, c.id ASC`;
-    const [comments, config] = await db.batch([
-      db.prepare(listSql).bind(entryId),
-      prepSql(db, sql`SELECT value_json FROM site_settings WHERE key = ${COMMENTS_CONFIG} LIMIT 1`),
-    ]);
-    const cfg = parseCommentsConfigJson(rows<{ value_json: string }>(config)[0]?.value_json);
-    const items = rows<PublicCommentRow>(comments).map((row) => mapPublicCommentRow(row, cfg));
-    await hydrateCommentDtos(c.get("pluginHost"), db, { scope: "public", entryId, items });
-    c.header("Cache-Control", "public, max-age=15, s-maxage=60, stale-while-revalidate=300");
-    return c.json({ items });
+    try {
+      const [comments, config] = await db.batch([
+        db.prepare(listSql).bind(entryId),
+        prepSql(
+          db,
+          sql`SELECT value_json FROM site_settings WHERE key = ${COMMENTS_CONFIG} LIMIT 1`,
+        ),
+      ]);
+      const cfg = parseCommentsConfigJson(rows<{ value_json: string }>(config)[0]?.value_json);
+      const items = rows<PublicCommentRow>(comments).map((row) => mapPublicCommentRow(row, cfg));
+      await hydrateCommentDtos(c.get("pluginHost"), db, { scope: "public", entryId, items });
+      c.header("Cache-Control", "public, max-age=15, s-maxage=60, stale-while-revalidate=300");
+      return c.json({ items });
+    } catch (err) {
+      if (!isMissingTableError(err)) throw err;
+      c.header("Cache-Control", "public, max-age=15, s-maxage=60, stale-while-revalidate=300");
+      return c.json({ items: [] });
+    }
   });
 
   app.post(

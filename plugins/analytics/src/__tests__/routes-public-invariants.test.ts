@@ -1455,4 +1455,20 @@ describe("createPublicAnalyticsApp invariants", () => {
     expect(body.error.code).toBe("INTERNAL_ERROR");
     expect(body.error.message).toBeTruthy();
   });
+
+  test("GET /stats/:entryId returns zeroed stats when entry_stats table is missing", async () => {
+    const h = createHarness({
+      pluginHost: warmPluginHost({ analytics: true }),
+      fullApp: true,
+    });
+    h.db.faults.push({
+      op: "first",
+      sqlIncludes: "entry_stats",
+      error: new Error("D1_ERROR: no such table: entry_stats"),
+    });
+    const res = await h.request("/stats/42");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
+    expect(await json<StatsBody>(res)).toEqual({ entryId: 42, pv: 0, uv: 0 });
+  });
 });

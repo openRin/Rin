@@ -3,7 +3,7 @@ import type { EntryStatsDTO } from "@openrin/blog-core/contracts";
 import { buildEntryPath, RecordVisitSchema } from "@openrin/blog-core/contracts";
 import type { InferOutput } from "@openrin/contracts";
 import { Router, type RouterContext } from "@openrin/contracts/router";
-import { parseLockedEnvIds } from "@openrin/core";
+import { isMissingTableError, parseLockedEnvIds } from "@openrin/core";
 import type { RinEnv, ServerEnv } from "@openrin/server";
 import { sha256Hex } from "@openrin/server/crypto";
 import { skipD1Bookmark } from "@openrin/server/d1-session";
@@ -172,9 +172,15 @@ export function createPublicAnalyticsRoutes(getVisitSink?: AnalyticsVisitSinkPro
 
   app.get("/stats/:entryId", async (c) => {
     const entryId = parseIdParam(c, "entryId", "analytics.invalidEntryId", { min: 1 });
-    const { row } = await readAnalytics(c, entryId);
-    c.header("Cache-Control", "no-store");
-    return c.json(stats(row!));
+    try {
+      const { row } = await readAnalytics(c, entryId);
+      c.header("Cache-Control", "no-store");
+      return c.json(stats(row!));
+    } catch (err) {
+      if (!isMissingTableError(err)) throw err;
+      c.header("Cache-Control", "no-store");
+      return c.json({ entryId, pv: 0, uv: 0 } satisfies EntryStatsDTO);
+    }
   });
 
   app.post(

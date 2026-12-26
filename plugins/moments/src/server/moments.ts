@@ -9,6 +9,7 @@ import type { InferOutput, SupportedLocale } from "@openrin/contracts";
 import { Router } from "@openrin/contracts/router";
 import {
   hasPermission,
+  isMissingTableError,
   parseCacheEpochFromBatchResult,
   prepareCacheEpochBumpStatement,
   safeJson,
@@ -90,24 +91,41 @@ export function createMomentsRoutes(
 
   app.get("/:id", async (c) => {
     const id = parseIdParam(c, "id", "moments.invalidId");
-    const row = await c
-      .get("rawDb")
-      .prepare(
-        "SELECT m.id, m.author_id, m.content_md, m.rendered_html, m.media_json, m.translations_json, m.created_at, m.updated_at, u.display_name, u.avatar_url FROM moments m INNER JOIN users u ON m.author_id = u.id WHERE m.id = ?",
-      )
-      .bind(id)
-      .first<{
-        id: number;
-        author_id: number;
-        content_md: string;
-        rendered_html: string;
-        media_json: string;
-        translations_json: string | null;
-        created_at: string;
-        updated_at: string;
-        display_name: string;
-        avatar_url: string | null;
-      }>();
+    let row: {
+      id: number;
+      author_id: number;
+      content_md: string;
+      rendered_html: string;
+      media_json: string;
+      translations_json: string | null;
+      created_at: string;
+      updated_at: string;
+      display_name: string;
+      avatar_url: string | null;
+    } | null = null;
+    try {
+      row = await c
+        .get("rawDb")
+        .prepare(
+          "SELECT m.id, m.author_id, m.content_md, m.rendered_html, m.media_json, m.translations_json, m.created_at, m.updated_at, u.display_name, u.avatar_url FROM moments m INNER JOIN users u ON m.author_id = u.id WHERE m.id = ?",
+        )
+        .bind(id)
+        .first<{
+          id: number;
+          author_id: number;
+          content_md: string;
+          rendered_html: string;
+          media_json: string;
+          translations_json: string | null;
+          created_at: string;
+          updated_at: string;
+          display_name: string;
+          avatar_url: string | null;
+        }>();
+    } catch (err) {
+      if (!isMissingTableError(err)) throw err;
+      throw new AppError("NOT_FOUND", 404, "moments.notFound");
+    }
     if (!row) {
       throw new AppError("NOT_FOUND", 404, "moments.notFound");
     }

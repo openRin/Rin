@@ -1,11 +1,16 @@
 import { describe, expect, test } from "bun:test";
+import { Router } from "@openrin/contracts/router";
+import { DEFAULT_PUBLIC_SITE_CONFIG } from "@openrin/core";
 import { createTranslator } from "@openrin/i18n";
 import { renderHtmlDocument } from "@openrin/jsx";
 import type { SsrPageDefinition } from "@openrin/plugin-kernel/ssr";
+import type { ServerEnv } from "@openrin/server";
+import { handleAppError } from "@openrin/server/errors";
+import { createTagsRoutes } from "../server/routes.ts";
 import tagsSsrPlugin from "../ssr.tsx";
 
-function captureTagDetailPage(): {
-  page: SsrPageDefinition;
+function capturePages(): {
+  pages: Map<string, SsrPageDefinition>;
   navItem: { label: string; path: string; activePatterns?: RegExp[] };
 } {
   const pages = new Map<string, SsrPageDefinition>();
@@ -31,7 +36,15 @@ function captureTagDetailPage(): {
     } as never,
     {} as never,
   );
-  return { page: pages.get("tag-detail")!, navItem: capturedNav! };
+  return { pages, navItem: capturedNav! };
+}
+
+function captureTagDetailPage(): {
+  page: SsrPageDefinition;
+  navItem: { label: string; path: string; activePatterns?: RegExp[] };
+} {
+  const { pages, navItem } = capturePages();
+  return { page: pages.get("tag-detail")!, navItem };
 }
 
 function createFakeDb(tag: { id: number; slug: string; name: string }, total: number) {
@@ -217,5 +230,100 @@ describe("tags SSR pagination", () => {
     expect(html).toContain('href="/tags/tech"');
     expect(html).toContain('href="/tags/tech/page/3"');
     expect(html).toContain("Page 2 of 3");
+  });
+
+  test("tags-index load and GET /v1/tags return empty tags cleanly when tags table is missing", async () => {
+    const { pages } = capturePages();
+    const tagsIndex = pages.get("tags-index")!;
+    const missingErr = new Error("D1_ERROR: no such table: tags");
+    const preloadedSite = { siteTitle: "Preloaded Blog" };
+
+    const missingTagsOnlyDb = {
+      prepare(sql: string) {
+        return {
+          bind() {
+            return this;
+          },
+          async all() {
+            if (sql.includes("FROM tags")) throw missingErr;
+            return {
+              results: [
+                {
+                  key: "site.name",
+                  value_json: JSON.stringify("Recovered Blog"),
+                },
+              ],
+            };
+          },
+        };
+      },
+      async batch() {
+        throw missingErr;
+      },
+    };
+
+    const withPreloaded = await tagsIndex.load(
+      {
+        db: missingTagsOnlyDb,
+        url: new URL("https://rin.example/tags"),
+        preloadedSite,
+        locale: "en",
+      } as never,
+      {},
+    );
+    expect(withPreloaded).toEqual({ data: { tags: [] }, site: preloadedSite });
+
+    const withoutPreloaded = await tagsIndex.load(
+      {
+        db: missingTagsOnlyDb,
+        url: new URL("https://rin.example/tags"),
+        locale: "en",
+      } as never,
+      {},
+    );
+    expect(withoutPreloaded?.data).toEqual({ tags: [] });
+    expect((withoutPreloaded?.site as { siteName?: string })?.siteName).toBe("Recovered Blog");
+
+    const allMissingDb = {
+      prepare() {
+        return {
+          bind() {
+            return this;
+          },
+          async all() {
+            throw missingErr;
+          },
+        };
+      },
+      async batch() {
+        throw missingErr;
+      },
+    };
+    const fallbackSite = await tagsIndex.load(
+      {
+        db: allMissingDb,
+        url: new URL("https://rin.example/tags"),
+        locale: "en",
+      } as never,
+      {},
+    );
+    expect(fallbackSite).toEqual({
+      data: { tags: [] },
+      site: DEFAULT_PUBLIC_SITE_CONFIG as unknown as Record<string, unknown>,
+    });
+
+    const app = new Router<ServerEnv>();
+    app.onError(handleAppError);
+    app.use("*", async (c, next) => {
+      c.set("rawDb" as never, allMissingDb as never);
+      await next();
+    });
+    app.route("/v1/tags", createTagsRoutes());
+    const execCtx = { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext;
+    for (const url of ["https://rin.example/v1/tags", "https://rin.example/v1/tags?locale=en"]) {
+      const res = await app.fetch(new Request(url), {} as never, execCtx);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ items: [] });
+    }
   });
 });
