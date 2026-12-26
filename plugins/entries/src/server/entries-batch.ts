@@ -7,6 +7,7 @@ import type { I18nSettings, InferOutput, SupportedLocale } from "@openrin/contra
 import { Router } from "@openrin/contracts/router";
 import { DEFAULT_I18N_SETTINGS, hasPermission, isAdmin, SETTING_KEYS } from "@openrin/core";
 import { batchStatements, chunkArray, findOne } from "@openrin/db";
+import type { MarkdownPluginHooks } from "@openrin/markdown/edge";
 import type { ServerEnv } from "@openrin/server";
 import { resolveTaskQueue, resolveWorkersAi } from "@openrin/server/bindings";
 import { AppError, resolveRequestLocaleFromContext, validateJson } from "@openrin/server/errors";
@@ -38,7 +39,9 @@ function emptyTranslatePayload(mode: "queue" | "browser" | "async", targetLocale
   return { ok: true, mode, jobId: "", queuedTasks: 0, entryCount: 0, targetLocales };
 }
 
-export function createTranslateBatchRouter(): Router<ServerEnv> {
+export function createTranslateBatchRouter(
+  getMarkdownHooks?: () => MarkdownPluginHooks | undefined,
+): Router<ServerEnv> {
   const app = new Router<ServerEnv>();
   app.get("/status", async (c) => {
     assertCanManageEntries(c.get("user")!.role);
@@ -282,6 +285,7 @@ export function createTranslateBatchRouter(): Router<ServerEnv> {
         env: c.env,
         jobId: input.jobId,
         actorRole: user.role,
+        markdownHooks: getMarkdownHooks?.(),
       });
       const isPublished = entryRow.status === "published";
       const isListed = isPublished && Boolean(entryRow.listed);

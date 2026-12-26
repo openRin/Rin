@@ -329,6 +329,80 @@ describe("entries data integrity and incremental skip regressions", () => {
     expect(ftsRows).toEqual(trRows.map((r) => ({ rowid: r.id, locale: r.locale })));
   });
 
+  test("translateEntryToLocale succeeds without entries_fts, forwards markdownHooks, and skips FTS on drafts", async () => {
+    const { sqlite, spy, now } = await setupIntegrityEnv();
+    const preparedSql: string[] = [];
+    const origPrepare = spy.d1.prepare.bind(spy.d1);
+    const trackingD1: D1Database = {
+      prepare: (sqlText: string) => {
+        preparedSql.push(sqlText);
+        return origPrepare(sqlText);
+      },
+      batch: (stmts) => spy.d1.batch(stmts),
+      exec: (sqlText) => spy.d1.exec(sqlText),
+      dump: () => spy.d1.dump(),
+      withSession: (constraintOrBookmark) => spy.d1.withSession(constraintOrBookmark),
+    };
+    sqlite.exec("DROP TABLE IF EXISTS entries_fts;");
+    sqlite
+      .prepare(
+        "INSERT INTO entries (id, slug, type, status, author_id, pinned, listed, published_at, created_at, updated_at) VALUES (1, 'no-fts-pub', 'post', 'published', 1, 0, 1, ?, ?, ?)",
+      )
+      .run(now, now, now);
+    sqlite
+      .prepare(
+        "INSERT INTO entry_translations (entry_id, locale, title, summary, content_md, rendered_html, plain_text, sort_order, updated_at) VALUES (1, 'en', 'Hello', 'Sum', '# Hello TOKEN', '<h1>Hello TOKEN</h1>', 'Hello TOKEN', 0, ?)",
+      )
+      .run(now);
+    sqlite
+      .prepare(
+        "INSERT INTO entries (id, slug, type, status, author_id, pinned, listed, published_at, created_at, updated_at) VALUES (2, 'no-fts-draft', 'post', 'draft', 1, 0, 1, NULL, ?, ?)",
+      )
+      .run(now, now);
+    sqlite
+      .prepare(
+        "INSERT INTO entry_translations (entry_id, locale, title, summary, content_md, rendered_html, plain_text, sort_order, updated_at) VALUES (2, 'en', 'Draft', 'Sum', '# Draft Body', '<h1>Draft Body</h1>', 'Draft Body', 0, ?)",
+      )
+      .run(now);
+
+    const aiEnv = {
+      AI: {
+        async run() {
+          return {
+            response: JSON.stringify({
+              title: "你好",
+              summary: "摘要",
+              contentMd: "# 你好 TOKEN",
+            }),
+          };
+        },
+      },
+    } as unknown as RinEnv;
+
+    const pubRes = await translateEntryToLocale(trackingD1, 1, "zh-CN", {
+      env: aiEnv,
+      markdownHooks: {
+        afterRender: [(html) => html.replace("TOKEN", "HOOKED_TRANSLATION")],
+      },
+    });
+    expect(pubRes).toEqual({ ok: true, skipped: false, published: true });
+    const pubTr = sqlite
+      .prepare(
+        "SELECT rendered_html FROM entry_translations WHERE entry_id = 1 AND locale = 'zh-CN'",
+      )
+      .get() as { rendered_html: string };
+    expect(pubTr.rendered_html).toContain("HOOKED_TRANSLATION");
+
+    preparedSql.length = 0;
+    const draftRes = await translateEntryToLocale(trackingD1, 2, "zh-CN", { env: aiEnv });
+    expect(draftRes).toEqual({ ok: true, skipped: false, published: false });
+    expect(preparedSql.some((q) => /entries_fts/i.test(q))).toBe(false);
+    const draftTr = sqlite
+      .prepare("SELECT title FROM entry_translations WHERE entry_id = 2 AND locale = 'zh-CN'")
+      .get() as { title: string } | null;
+    expect(draftTr?.title).toBe("你好");
+  });
+
   test("AI translation respects cancellation before AI call, mid-flight, and never flips cancelled job to completed", async () => {
     const { sqlite, spy, now } = await setupIntegrityEnv();
     sqlite

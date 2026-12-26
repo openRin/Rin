@@ -39,7 +39,7 @@ export function createEntryRoutes(
     import("./entries-batch.ts").then((m) => m.createStaleRendersRouter(getMarkdownHooks)),
   );
   app.lazy("/translate-batch", () =>
-    import("./entries-batch.ts").then((m) => m.createTranslateBatchRouter()),
+    import("./entries-batch.ts").then((m) => m.createTranslateBatchRouter(getMarkdownHooks)),
   );
   app.lazy("/batch", () => import("./entries-bulk.ts").then((m) => m.createEntryBulkRouter()));
 

@@ -13,7 +13,7 @@ import {
 } from "@openrin/core";
 import type { TableRow } from "@openrin/db";
 import { prepInsert, prepUpdate } from "@openrin/db";
-import { renderMarkdownEdgeFallback } from "@openrin/markdown/edge";
+import { type MarkdownPluginHooks, renderMarkdownEdgeFallback } from "@openrin/markdown/edge";
 import type { RinEnv } from "@openrin/server";
 import { DEFAULT_AI_CONFIG, type StoredAiConfig } from "@openrin/server/settings-store";
 import { safeJsonParse } from "@openrin/server/utils";
@@ -40,6 +40,12 @@ export interface TranslateEntryOptions {
   jobId?: string;
   skipFailureRecord?: boolean;
   actorRole?: UserDTO["role"];
+  markdownHooks?: MarkdownPluginHooks;
+}
+
+function isMissingFtsError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return /(?:no such table:\s*(?:main\.)?entries_fts|no such module:\s*fts5)/i.test(msg);
 }
 
 export async function translateEntryToLocale(
@@ -153,7 +159,10 @@ export async function translateEntryToLocale(
   const nextContentMd = translated.contentMd?.trim() ? translated.contentMd : source.content_md;
   const compiled = allowRawHtml
     ? compileRawHtmlEntry(nextContentMd)
-    : await renderMarkdownEdgeFallback(nextContentMd, { allowStyleBlocks: true });
+    : await renderMarkdownEdgeFallback(nextContentMd, {
+        ...options?.markdownHooks,
+        allowStyleBlocks: true,
+      });
   if (options?.jobId && !(await isBatchTranslateJobRunning(db, options.jobId))) {
     return { ok: false, skipped: true, reason: "cancelled" };
   }
@@ -204,12 +213,8 @@ export async function translateEntryToLocale(
     );
   }
 
-  writeStmts.push(prepareDeleteEntryFtsStatement(db, entryId));
   if (entry.status === "published") {
-    writeStmts.push(
-      prepareSyncEntryFtsFromDbStatement(db, entryId),
-      prepareCacheEpochBumpStatement(db, nowIso),
-    );
+    writeStmts.push(prepareCacheEpochBumpStatement(db, nowIso));
   }
   if (options?.jobId) {
     writeStmts.push(
@@ -218,6 +223,18 @@ export async function translateEntryToLocale(
   }
 
   await db.batch(writeStmts);
+  if (entry.status === "published") {
+    try {
+      await db.batch([
+        prepareDeleteEntryFtsStatement(db, entryId),
+        prepareSyncEntryFtsFromDbStatement(db, entryId),
+      ]);
+    } catch (err) {
+      if (!isMissingFtsError(err)) {
+        throw err;
+      }
+    }
+  }
   await syncEntryEmbeds(db, entryId, [
     ...translations.filter((tr) => tr.id !== existingTarget?.id).map((tr) => tr.content_md),
     nextContentMd,

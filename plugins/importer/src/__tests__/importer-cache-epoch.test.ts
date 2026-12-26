@@ -134,4 +134,72 @@ describe("importer RBAC, cache_epoch gating, and zip-native zero-copy bounds", (
       /exceeds limit/i,
     );
   });
+
+  test("markdown import succeeds when entries_fts is absent and skips FTS statements for drafts", async () => {
+    const execCtx = { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext;
+    const { sqlite, env, readEpoch } = setupImporterFixture("admin");
+    sqlite.exec("DROP TABLE IF EXISTS entries_fts;");
+
+    const preparedSql: string[] = [];
+    const baseDb = (env as unknown as { DB: D1Database }).DB;
+    const origPrepare = baseDb.prepare.bind(baseDb);
+    const spyDb = {
+      ...baseDb,
+      prepare: (sqlText: string) => {
+        preparedSql.push(sqlText);
+        return origPrepare(sqlText);
+      },
+    } as unknown as D1Database;
+
+    const spyApp = new Router<ServerEnv>();
+    spyApp.onError(handleAppError);
+    spyApp.use("*", async (c, next) => {
+      c.set("db" as never, spyDb as never);
+      c.set("rawDb" as never, spyDb as never);
+      c.set("user" as never, { id: 1, role: "admin", status: "active" } as never);
+      await next();
+    });
+    spyApp.route("/v1/admin/import", createImporterRoutes());
+
+    const draftRes = await spyApp.fetch(
+      new Request("https://rin.example/v1/admin/import/markdown", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          items: [
+            {
+              filename: "draft-no-fts.md",
+              content: "---\ntitle: Draft No FTS\nstatus: draft\n---\n\nDraft body",
+            },
+          ],
+        }),
+      }),
+      env,
+      execCtx,
+    );
+    expect(draftRes.status).toBe(200);
+    expect(preparedSql.some((q) => /entries_fts/i.test(q))).toBe(false);
+    expect(readEpoch()).toBe(1);
+
+    const pubRes = await spyApp.fetch(
+      new Request("https://rin.example/v1/admin/import/markdown", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          items: [
+            {
+              filename: "pub-no-fts.md",
+              content: "---\ntitle: Published No FTS\nstatus: published\n---\n\nPublished body",
+            },
+          ],
+        }),
+      }),
+      env,
+      execCtx,
+    );
+    expect(pubRes.status).toBe(200);
+    expect(readEpoch()).toBe(2);
+    const countRow = sqlite.prepare("SELECT COUNT(*) AS cnt FROM entries").get() as { cnt: number };
+    expect(countRow.cnt).toBe(2);
+  });
 });

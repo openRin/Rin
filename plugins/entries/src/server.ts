@@ -187,6 +187,7 @@ export const entriesServerPlugin = defineServerPlugin({
                   env: qCtx.env as unknown as RinEnv,
                   jobId,
                   skipFailureRecord: !qCtx.isFinalAttempt,
+                  markdownHooks: markdownService?.getHooks(),
                 },
               );
               if (!res.ok && !res.skipped && !qCtx.isFinalAttempt) {
