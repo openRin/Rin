@@ -1,6 +1,6 @@
 {
   "name": "@openrin/plugin-search",
-  "version": "1.2.14",
+  "version": "1.2.15-dev",
   "description": "Multi-lingual D1 FTS5 full-text search across entries",
   "license": "MIT",
   "repository": {
