@@ -12,6 +12,7 @@ export interface CheckFriendsHealthOptions {
   selfHost?: string;
   fetchImpl?: typeof fetch;
   limit?: number;
+  force?: boolean;
 }
 
 function isSameHost(siteUrl: string, selfHost: string | undefined): boolean {
@@ -100,20 +101,27 @@ export async function checkAllFriendsHealth(
   options?: CheckFriendsHealthOptions,
 ): Promise<Array<{ id: number; healthStatus: string }>> {
   const limit = Math.max(1, Math.min(200, Math.floor(options?.limit ?? 20)));
+  const force = options?.force === true;
   const nowMs = Date.now();
   const sixHoursAgoIso = new Date(nowMs - PROBE_DUE_INTERVAL_MS).toISOString();
   const twentyFourHoursAgoMs = nowMs - REFRESH_CHECKED_AT_INTERVAL_MS;
-  const res = await db
-    .prepare(
-      "SELECT id, site_url, health_status, last_checked_at FROM friends WHERE status = 'approved' AND (last_checked_at IS NULL OR last_checked_at < ?) ORDER BY last_checked_at ASC LIMIT ?",
-    )
-    .bind(sixHoursAgoIso, limit)
-    .all<{
-      id: number;
-      site_url: string;
-      health_status: string;
-      last_checked_at: string | null;
-    }>();
+  const query = force
+    ? db
+        .prepare(
+          "SELECT id, site_url, health_status, last_checked_at FROM friends WHERE status = 'approved' ORDER BY last_checked_at ASC LIMIT ?",
+        )
+        .bind(limit)
+    : db
+        .prepare(
+          "SELECT id, site_url, health_status, last_checked_at FROM friends WHERE status = 'approved' AND (last_checked_at IS NULL OR last_checked_at < ?) ORDER BY last_checked_at ASC LIMIT ?",
+        )
+        .bind(sixHoursAgoIso, limit);
+  const res = await query.all<{
+    id: number;
+    site_url: string;
+    health_status: string;
+    last_checked_at: string | null;
+  }>();
   const rows = res.results ?? [];
   if (rows.length === 0) {
     return [];
@@ -153,7 +161,7 @@ export async function checkAllFriendsHealth(
       else changedUnreachableIds.push(item.id);
     } else {
       const checkedMs = rows[i]?.last_checked_at ? Date.parse(rows[i]!.last_checked_at!) : NaN;
-      if (!Number.isFinite(checkedMs) || checkedMs < twentyFourHoursAgoMs) {
+      if (force || !Number.isFinite(checkedMs) || checkedMs < twentyFourHoursAgoMs) {
         staleUnchangedIds.push(item.id);
       }
     }

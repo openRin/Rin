@@ -590,7 +590,7 @@ describe("createAdminFriendsRoutes invariants: delegation routes", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ checked: 2, results });
     expect(healthSpy).toHaveBeenCalledTimes(1);
-    expect(healthSpy.mock.calls[0]).toEqual([f.db, { selfHost: "links.rin.test" }]);
+    expect(healthSpy.mock.calls[0]).toEqual([f.db, { selfHost: "links.rin.test", force: true }]);
   });
 
   test("POST /reorder validates ReorderFriendSchema (400) and delegates to reorderFriend", async () => {

@@ -6,6 +6,10 @@ export const friendsAdmin = {
     addHeading: "Add Friend",
     checkHealth: "Check Health",
     checking: "Checking...",
+    checkHealthNone: "No approved friend links to check",
+    checkHealthAllHealthy: "Checked {{count}} friend link(s), all online",
+    checkHealthSummary:
+      "Checked {{count}} friend link(s): {{healthy}} online, {{unreachable}} error",
     name: "Name",
     siteUrl: "Site URL",
     avatarUrl: "Avatar URL",

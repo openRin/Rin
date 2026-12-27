@@ -210,10 +210,28 @@ export function useFriendsPage() {
   }
 
   async function checkAllHealth() {
+    if (checking.value) return;
     checking.value = true;
     try {
-      await friendsApi.checkFriendsHealth();
+      const res = await friendsApi.checkFriendsHealth();
       await load(true);
+      if (res.checked === 0) {
+        toast.info(t("adminFriends.checkHealthNone"));
+        return;
+      }
+      const unreachable = res.results.filter((item) => item.healthStatus !== "healthy").length;
+      const healthy = res.checked - unreachable;
+      if (unreachable === 0) {
+        toast.success(t("adminFriends.checkHealthAllHealthy", { count: res.checked }));
+      } else {
+        toast.info(
+          t("adminFriends.checkHealthSummary", {
+            count: res.checked,
+            healthy,
+            unreachable,
+          }),
+        );
+      }
     } catch (err) {
       toastApiError(err, t("common.error"));
     } finally {

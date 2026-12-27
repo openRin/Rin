@@ -109,8 +109,14 @@ useTopbarPublicLink(() => ({
               : t("adminFriends.compressAvatars")
           }}</span>
         </RinButton>
-        <RinButton variant="secondary" size="sm" :disabled="checking" @click="checkAllHealth">
-          <Activity :size="14" />
+        <RinButton
+          variant="secondary"
+          size="sm"
+          :loading="checking"
+          :disabled="checking || items.length === 0"
+          @click="checkAllHealth"
+        >
+          <Activity v-if="!checking" :size="14" />
           <span>{{ checking ? t("adminFriends.checking") : t("adminFriends.checkHealth") }}</span>
         </RinButton>
         <RinButton size="sm" @click="openCreateDialog">

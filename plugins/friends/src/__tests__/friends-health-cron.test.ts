@@ -171,4 +171,49 @@ describe("friends:health cron handler (#536)", () => {
     expect(rows[1]?.last_checked_at).toBe(midChecked);
     expect(rows[2]?.last_checked_at).not.toBe(staleChecked);
   });
+
+  test("force mode probes recently checked rows and refreshes last_checked_at without bumping epoch when unchanged", async () => {
+    const sqlite = new Database(":memory:");
+    sqlite.exec(
+      readFileSync(resolve(import.meta.dir, "../../../../migrations/0000_init.sql"), "utf8"),
+    );
+    const nowMs = Date.now();
+    const now = new Date(nowMs).toISOString();
+    const recentChecked = new Date(nowMs - 5 * 60 * 1000).toISOString();
+
+    sqlite
+      .prepare(
+        "INSERT INTO friends (id, name, description, avatar_url, site_url, status, sort_order, health_status, last_checked_at, created_at, updated_at) VALUES " +
+          "(1, 'Recent', '', '', 'https://recent.example.com/', 'approved', 0, 'healthy', ?, ?, ?)",
+      )
+      .run(recentChecked, now, now);
+    sqlite
+      .prepare(
+        "INSERT INTO site_settings (key, value_json, is_public) VALUES ('cache.epoch', '7', 1)",
+      )
+      .run();
+    const d1 = createSqliteD1Mock(sqlite);
+
+    const probedHosts: string[] = [];
+    const results = await healthMod.checkAllFriendsHealth(d1 as never, {
+      force: true,
+      fetchImpl: (async (input) => {
+        probedHosts.push(new URL(String(input)).hostname);
+        return new Response(null, { status: 200 });
+      }) as typeof fetch,
+    });
+
+    expect(probedHosts).toEqual(["recent.example.com"]);
+    expect(results).toEqual([{ id: 1, healthStatus: "healthy" }]);
+
+    const row = sqlite.prepare("SELECT last_checked_at FROM friends WHERE id = 1").get() as {
+      last_checked_at: string;
+    };
+    expect(row.last_checked_at).not.toBe(recentChecked);
+
+    const epochRow = sqlite
+      .prepare("SELECT value_json FROM site_settings WHERE key = 'cache.epoch'")
+      .get() as { value_json: string };
+    expect(epochRow.value_json).toBe("7");
+  });
 });

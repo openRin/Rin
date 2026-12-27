@@ -109,7 +109,10 @@ export const friendsApi = {
     return res;
   },
 
-  checkFriendsHealth(): Promise<{ checked: number }> {
+  checkFriendsHealth(): Promise<{
+    checked: number;
+    results: Array<{ id: number; healthStatus: string }>;
+  }> {
     return mutateJson("POST", `${FRIENDS_CACHE_KEY}/check-health`, undefined, [FRIENDS_CACHE_KEY]);
   },
 

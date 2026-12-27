@@ -138,7 +138,7 @@ export function createAdminFriendsRoutes(emit?: PluginRuntimeContext["emit"]) {
 
   app.post("/check-health", async (c) => {
     const selfHost = new URL(c.req.url).hostname;
-    const results = await checkAllFriendsHealth(c.get("db"), { selfHost });
+    const results = await checkAllFriendsHealth(c.get("db"), { selfHost, force: true });
     return c.json({ checked: results.length, results });
   });
 
