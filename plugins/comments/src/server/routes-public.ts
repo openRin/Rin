@@ -17,7 +17,6 @@ import {
   COMMENT_IMAGE_RATE_WINDOW_SEC,
   type CommentImageMetaRow,
   checkCommentImagesStorageQuota,
-  checkLocalCommentImageRateLimit,
   groupCommentImageRows,
   insertCommentImages,
   isValidCommentImageId,
@@ -196,16 +195,6 @@ export function createPublicCommentsRoutes(
       const rawImages = input.images ?? [];
       if (!isAdmin && rawImages.length > 0) {
         const rateKey = user ? `user:${user.id}` : `ip:${request.ip}`;
-        const localLimit = checkLocalCommentImageRateLimit(
-          rateKey,
-          COMMENT_IMAGE_RATE_LIMIT,
-          COMMENT_IMAGE_RATE_WINDOW_SEC,
-        );
-        if (!localLimit.allowed) {
-          c.header("Retry-After", String(localLimit.retryAfterSec));
-          const params = { seconds: localLimit.retryAfterSec };
-          throw new AppError("RATE_LIMITED", 429, "comments.imageRateLimited", { params });
-        }
         const { allowed, retryAfterSec: seconds } = await checkRateLimit(c.env, {
           scope: "comments:image-create",
           key: rateKey,

@@ -7,7 +7,7 @@
 - **静态直出 + 轻量交互岛**：SSR 首屏直接输出已审核评论树；点击回复/评论时才弹出桌面端 **Popover** 或移动端 **Drawer**。
 - **贴心阅读交互**：默认**最新倒序**并支持正/倒序切换（记住偏好）、锚点 `#comment-<id>` 平滑定位高亮、访客昵称/邮箱本地记忆、草稿自动保存以及待审核评论本地预览。
 - **反垃圾与审核**：内置先审后发开关、发言冷却时间、20 次/60 秒限流与 Turnstile 人机验证。
-- **可选图片附件（默认关闭）**：开启后支持粘贴、拖拽或选择图片，浏览器本地压缩后以 Base64 独立存入 D1 `comment_images` 表（与 R2 媒体库隔离），内置含图必审、每小时上传频控、Magic Byte 校验与 50 MB 总容量上限。
+- **可选图片附件（默认关闭）**：开启后支持粘贴、拖拽或选择图片，浏览器本地压缩后以 Base64 独立存入 D1 `comment_images` 表（与 R2 媒体库隔离，静态缓存 HTML 不内联图片 Base64），内置含图必审、Cloudflare `RATE_LIMITER` 边缘限流（未绑定时后台会提示 `wrangler.jsonc` 配置片段）、Magic Byte 校验与 50 MB 总容量上限。
 - **完整通知矩阵**：自动区分管理端通知与读者直发邮件，支持 Gravatar 与自定义 CDN 镜像地址。
 
 
@@ -62,7 +62,7 @@
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/v1/comments?entryId=<id>` | 公开 | 获取已审核（`approved`）评论列表（含轻量图片元数据，不含 Base64） |
 | `GET` | `/api/v1/comments/images/:id` | 公开 | 懒加载已审核评论的公开图片（返回 `max-age=300, s-maxage=3600` 缓存及 `nosniff` / `sandbox` 安全头；未审核返回 404） |
-| `POST` | `/api/v1/comments` | 公开 / 登录（20 次/60s 限流；含图额外 5 次/小时） | 提交评论/回复（支持原子附加 `images`，触发 `comment:before-create`、Turnstile、冷却、Magic Byte 校验与 50 MB 容量检查） |
+| `POST` | `/api/v1/comments` | 公开 / 登录（Cloudflare `RATE_LIMITER`） | 提交评论/回复（支持原子附加 `images`，触发 `comment:before-create`、Turnstile、冷却、Magic Byte 校验与 50 MB 容量检查） |
 | `GET` | `/api/v1/admin/comments/images/:id` | `comments:moderate` | 后台预览任意状态评论的图片（`private, no-store`） |
 | `GET` | `/api/v1/admin/comments/entries` | `comments:moderate` | 按文章聚合评论与待审数量 |
 | `GET` | `/api/v1/admin/comments` | `comments:moderate` | 列出评论（支持 `status`、`entryId` 与分页，默认 20 / 最大 100） |

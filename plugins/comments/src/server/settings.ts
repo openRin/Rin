@@ -1,4 +1,5 @@
 import { BLOG_SETTING_KEYS, type StoredCommentsConfig } from "@openrin/blog-core/contracts";
+import { resolveRateLimiter } from "@openrin/server/bindings";
 import { createJsonSettingsSection } from "@openrin/server/host-settings-sections";
 import { DEFAULT_GRAVATAR_BASE_URL, normalizeGravatarBaseUrl } from "./gravatar.ts";
 
@@ -82,8 +83,13 @@ export const commentsSettingsSection = createJsonSettingsSection<StoredCommentsC
   id: "comments",
   key: BLOG_SETTING_KEYS.COMMENTS_CONFIG,
   defaults: DEFAULT_COMMENTS_CONFIG,
-  toAdmin(stored) {
-    return { ...normalizeCommentsConfig(stored) };
+  toAdmin(stored, env) {
+    const limiter = resolveRateLimiter(env);
+    return {
+      ...normalizeCommentsConfig(stored),
+      rateLimiterBound: Boolean(limiter),
+      rateLimiterBindingName: limiter?.bindingName ?? null,
+    };
   },
   fromInput(input) {
     return normalizeCommentsConfig(input);

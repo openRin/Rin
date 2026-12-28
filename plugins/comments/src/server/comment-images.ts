@@ -31,8 +31,6 @@ export const PUBLIC_COMMENT_IMAGE_CACHE_CONTROL =
 const DATA_URL_RE =
   /^data:([iI][mM][aA][gG][eE]\/(?:[pP][nN][gG]|[jJ][pP][eE]?[gG]|[gG][iI][fF]|[wW][eE][bB][pP]));[bB][aA][sS][eE]64,((?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{4}|[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=))$/;
 const IMAGE_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const MAX_LOCAL_RATE_LIMIT_KEYS = 2048;
-const localImageRateWindows = new Map<string, number[]>();
 
 export interface ParsedCommentImage {
   id: string;
@@ -51,40 +49,6 @@ export interface CommentImageMetaRow {
   size_bytes: number;
   width: number;
   height: number;
-}
-
-export function checkLocalCommentImageRateLimit(
-  key: string,
-  limit = COMMENT_IMAGE_RATE_LIMIT,
-  windowSec = COMMENT_IMAGE_RATE_WINDOW_SEC,
-  nowMs = Date.now(),
-): { allowed: boolean; retryAfterSec: number } {
-  const windowMs = windowSec * 1000;
-  const cutoff = nowMs - windowMs;
-  if (localImageRateWindows.size >= MAX_LOCAL_RATE_LIMIT_KEYS) {
-    for (const [k, stamps] of localImageRateWindows) {
-      const alive = stamps.filter((ts) => ts > cutoff);
-      if (alive.length === 0) localImageRateWindows.delete(k);
-      else localImageRateWindows.set(k, alive);
-    }
-    while (localImageRateWindows.size >= MAX_LOCAL_RATE_LIMIT_KEYS) {
-      const oldest = localImageRateWindows.keys().next().value;
-      if (oldest === undefined) break;
-      localImageRateWindows.delete(oldest);
-    }
-  }
-  const active = (localImageRateWindows.get(key) ?? []).filter((ts) => ts > cutoff);
-  localImageRateWindows.delete(key);
-  if (active.length >= limit) {
-    localImageRateWindows.set(key, active);
-    return {
-      allowed: false,
-      retryAfterSec: Math.max(1, Math.ceil((active[0]! + windowMs - nowMs) / 1000)),
-    };
-  }
-  active.push(nowMs);
-  localImageRateWindows.set(key, active);
-  return { allowed: true, retryAfterSec: 0 };
 }
 
 export async function readBoundedJsonBody(req: Request, maxBytes: number): Promise<unknown> {
