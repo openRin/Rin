@@ -44,7 +44,7 @@
 | `POST` | `/api/v1/friends/apply` | 公开（15 次/60s） | 提交申请（JSON 或 `multipart/form-data`，`avatarFile` ≤ 2MB，校验 Turnstile） |
 | `GET` / `POST` | `/api/v1/admin/friends` | `friends:manage` | 分页查询（支持 `status`）与直接新增 |
 | `POST` | `/api/v1/admin/friends/reorder` | `friends:manage` | Fractional Index 拖拽排序（无 `rank_key` 时回退 `sort_order`） |
-| `POST` | `/api/v1/admin/friends/check-health` | `friends:manage` | 手动触发一次批量健康检查 |
+| `POST` | `/api/v1/admin/friends/check-health` | `friends:manage` | 手动触发连通性检查（支持 `afterId` / `limit` 游标分批检测全部已通过友链） |
 | `POST` | `/api/v1/admin/friends/batch` | `friends:manage` | 批量 `approve` / `reject` / `delete` |
 | `POST` | `/api/v1/admin/friends/localize-avatars` | `friends:manage` | 4 并发 SSRF 防护抓取并转存外链头像 |
 | `POST` | `/api/v1/admin/friends/recompress-avatars` | `friends:manage` | 批量重压缩头像（支持 `force`；Queue 模式返回 `202`） |

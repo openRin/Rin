@@ -44,7 +44,7 @@
 | `POST` | `/api/v1/friends/apply` | Public (15 / 60s) | Submit application (JSON or `multipart/form-data`, `avatarFile` ≤ 2MB, Turnstile) |
 | `GET` / `POST` | `/api/v1/admin/friends` | `friends:manage` | Paginated listing (supports `status`) and create |
 | `POST` | `/api/v1/admin/friends/reorder` | `friends:manage` | Fractional Index reorder (falls back to `sort_order` if `rank_key` missing) |
-| `POST` | `/api/v1/admin/friends/check-health` | `friends:manage` | Trigger manual reachability probe |
+| `POST` | `/api/v1/admin/friends/check-health` | `friends:manage` | Trigger manual reachability probe (supports `afterId` / `limit` cursor batching across all approved links) |
 | `POST` | `/api/v1/admin/friends/batch` | `friends:manage` | Bulk `approve` / `reject` / `delete` |
 | `POST` | `/api/v1/admin/friends/localize-avatars` | `friends:manage` | 4-concurrent SSRF-safe external avatar localization |
 | `POST` | `/api/v1/admin/friends/recompress-avatars` | `friends:manage` | Batch avatar recompression (`force`; returns `202` in Queue mode) |

@@ -216,4 +216,102 @@ describe("friends:health cron handler (#536)", () => {
       .get() as { value_json: string };
     expect(epochRow.value_json).toBe("7");
   });
+
+  test("force mode prioritizes unreachable/unknown links ahead of healthy links and recovers unreachable -> healthy", async () => {
+    const sqlite = new Database(":memory:");
+    sqlite.exec(
+      readFileSync(resolve(import.meta.dir, "../../../../migrations/0000_init.sql"), "utf8"),
+    );
+    const now = new Date().toISOString();
+    const older = "2026-12-01T00:00:00.000Z";
+    const newer = "2026-12-27T00:00:00.000Z";
+    sqlite
+      .prepare(
+        "INSERT INTO friends (id, name, description, avatar_url, site_url, status, sort_order, health_status, last_checked_at, created_at, updated_at) VALUES " +
+          "(1, 'HealthyOld', '', '', 'https://h1.example.com/', 'approved', 0, 'healthy', ?, ?, ?), " +
+          "(2, 'HealthyOld2', '', '', 'https://h2.example.com/', 'approved', 1, 'healthy', ?, ?, ?), " +
+          "(3, 'UnreachableNew', '', '', 'https://u1.example.com/', 'approved', 2, 'unreachable', ?, ?, ?)",
+      )
+      .run(older, now, now, older, now, now, newer, now, now);
+    sqlite
+      .prepare(
+        "INSERT INTO site_settings (key, value_json, is_public) VALUES ('cache.epoch', '7', 1)",
+      )
+      .run();
+    const d1 = createSqliteD1Mock(sqlite);
+
+    const results = await healthMod.checkAllFriendsHealth(d1 as never, {
+      force: true,
+      limit: 1,
+      fetchImpl: (async () => new Response(null, { status: 200 })) as unknown as typeof fetch,
+    });
+    expect(results).toEqual([{ id: 3, healthStatus: "healthy" }]);
+
+    const row = sqlite.prepare("SELECT health_status FROM friends WHERE id = 3").get() as {
+      health_status: string;
+    };
+    expect(row.health_status).toBe("healthy");
+
+    const epochRow = sqlite
+      .prepare("SELECT value_json FROM site_settings WHERE key = 'cache.epoch'")
+      .get() as { value_json: string };
+    expect(epochRow.value_json).toBe("8");
+  });
+
+  test("checkFriendsHealthBatch paginates across all approved links and bumps cache.epoch only when status flips", async () => {
+    const sqlite = new Database(":memory:");
+    sqlite.exec(
+      readFileSync(resolve(import.meta.dir, "../../../../migrations/0000_init.sql"), "utf8"),
+    );
+    const now = new Date().toISOString();
+    sqlite
+      .prepare(
+        "INSERT INTO friends (id, name, description, avatar_url, site_url, status, sort_order, health_status, last_checked_at, created_at, updated_at) VALUES " +
+          "(1, 'F1', '', '', 'https://f1.example.com/', 'approved', 0, 'healthy', ?, ?, ?), " +
+          "(2, 'F2', '', '', 'https://f2.example.com/', 'approved', 1, 'healthy', ?, ?, ?), " +
+          "(3, 'F3', '', '', 'https://f3.example.com/', 'approved', 2, 'unreachable', ?, ?, ?)",
+      )
+      .run(now, now, now, now, now, now, now, now, now);
+    sqlite
+      .prepare(
+        "INSERT INTO site_settings (key, value_json, is_public) VALUES ('cache.epoch', '7', 1)",
+      )
+      .run();
+    const d1 = createSqliteD1Mock(sqlite);
+
+    const fetchOk = (async () => new Response(null, { status: 200 })) as unknown as typeof fetch;
+    const batch1 = await healthMod.checkFriendsHealthBatch(d1 as never, {
+      afterId: 0,
+      limit: 2,
+      fetchImpl: fetchOk,
+    });
+    expect(batch1).toEqual({
+      checked: 2,
+      results: [
+        { id: 1, healthStatus: "healthy" },
+        { id: 2, healthStatus: "healthy" },
+      ],
+      hasMore: true,
+      nextAfterId: 2,
+      cacheEpoch: 0,
+    });
+
+    const batch2 = await healthMod.checkFriendsHealthBatch(d1 as never, {
+      afterId: batch1.nextAfterId!,
+      limit: 2,
+      fetchImpl: fetchOk,
+    });
+    expect(batch2).toEqual({
+      checked: 1,
+      results: [{ id: 3, healthStatus: "healthy" }],
+      hasMore: false,
+      nextAfterId: null,
+      cacheEpoch: 8,
+    });
+
+    const row3 = sqlite.prepare("SELECT health_status FROM friends WHERE id = 3").get() as {
+      health_status: string;
+    };
+    expect(row3.health_status).toBe("healthy");
+  });
 });

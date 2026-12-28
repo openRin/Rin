@@ -593,6 +593,41 @@ describe("createAdminFriendsRoutes invariants: delegation routes", () => {
     expect(healthSpy.mock.calls[0]).toEqual([f.db, { selfHost: "links.rin.test", force: true }]);
   });
 
+  test("POST /check-health supports afterId cursor batching and rejects invalid payloads", async () => {
+    const batchResult = {
+      checked: 1,
+      results: [{ id: 3, healthStatus: "healthy" }],
+      hasMore: false,
+      nextAfterId: null,
+      cacheEpoch: 4,
+    };
+    const batchSpy = trackSpy(
+      spyOn(friendsHealthMod, "checkFriendsHealthBatch").mockResolvedValue(batchResult),
+    );
+    const f = setupFixture();
+    const res = await f.req(
+      "/check-health",
+      jsonInit("POST", { afterId: 2, limit: 20 }),
+      "https://links.rin.test",
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(batchResult);
+    expect(batchSpy).toHaveBeenCalledTimes(1);
+    expect(batchSpy.mock.calls[0]).toEqual([
+      f.db,
+      { selfHost: "links.rin.test", afterId: 2, limit: 20 },
+    ]);
+
+    const bad = await f.req("/check-health", jsonInit("POST", { afterId: -1 }));
+    expect(bad.status).toBe(400);
+    const badJson = await f.req("/check-health", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{bad",
+    });
+    expect(badJson.status).toBe(400);
+  });
+
   test("POST /reorder validates ReorderFriendSchema (400) and delegates to reorderFriend", async () => {
     const reorderResult = { ok: true, id: 3, rankKey: "a1", rebalanced: false, cacheEpoch: 9 };
     const reorderSpy = trackSpy(

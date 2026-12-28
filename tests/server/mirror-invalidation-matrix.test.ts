@@ -681,6 +681,39 @@ describe("end-to-end mirror invalidation matrix (HTTP API → provenance → R2 
       structuralTables: [...flippedTracker.structuralTables],
     });
     expect(toMirrorDecision(queue.messages)).toEqual({ mode: "deps", paths: ["/friends"] });
+
+    // Recovery: unreachable -> healthy refreshes /friends
+    sqlite.exec("DELETE FROM background_jobs;");
+    queue.messages.length = 0;
+    const recoveredTracker = createWriteProvenanceTracker();
+    await checkAllFriendsHealth(wrapD1ForWriteTrace(db, recoveredTracker), {
+      force: true,
+      fetchImpl: async () => new Response(null, { status: 200 }),
+    });
+    expect([...recoveredTracker.structuralTables]).toEqual([]);
+    const recoveryLookup = await lookupAffectedPages(
+      db,
+      [...recoveredTracker.mutatedTags],
+      200,
+      r2.bucket,
+    );
+    expect(recoveryLookup.paths).toEqual(["/friends"]);
+    await handleMirrorAfterApiMutation({
+      request: new Request(`${ORIGIN}/api/v1/admin/friends/check-health`, { method: "POST" }),
+      response: new Response(JSON.stringify({ ok: true }), {
+        headers: { "Content-Type": "application/json" },
+      }),
+      env,
+      pathname: "/api/v1/admin/friends/check-health",
+      method: "POST",
+      origin: ORIGIN,
+      parsedBody: null,
+      mutatedTags: [...recoveredTracker.mutatedTags],
+      affectedPaths: recoveryLookup.paths,
+      overflow: recoveryLookup.overflow,
+      structuralTables: [...recoveredTracker.structuralTables],
+    });
+    expect(toMirrorDecision(queue.messages)).toEqual({ mode: "deps", paths: ["/friends"] });
   });
 
   test("backend-only plugin settings cause 0 refreshes on both indexed and unindexed R2", async () => {

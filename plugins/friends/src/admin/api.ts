@@ -1,4 +1,10 @@
-import { cachedGet, mutateJson, patchCache, peekCache } from "@openrin/admin-runtime";
+import {
+  cachedGet,
+  invalidateCache,
+  mutateJson,
+  patchCache,
+  peekCache,
+} from "@openrin/admin-runtime";
 import type {
   AdminFriendInput,
   BatchFriendsInput,
@@ -109,11 +115,32 @@ export const friendsApi = {
     return res;
   },
 
-  checkFriendsHealth(): Promise<{
+  async checkFriendsHealth(): Promise<{
     checked: number;
     results: Array<{ id: number; healthStatus: string }>;
   }> {
-    return mutateJson("POST", `${FRIENDS_CACHE_KEY}/check-health`, undefined, [FRIENDS_CACHE_KEY]);
+    const allResults: Array<{ id: number; healthStatus: string }> = [];
+    let afterId = 0;
+    try {
+      for (let batch = 0; batch < 100; batch += 1) {
+        const res = await mutateJson<{
+          checked: number;
+          results: Array<{ id: number; healthStatus: string }>;
+          hasMore?: boolean;
+          nextAfterId?: number | null;
+        }>("POST", `${FRIENDS_CACHE_KEY}/check-health`, { afterId }, []);
+        allResults.push(...res.results);
+        if (!res.hasMore || typeof res.nextAfterId !== "number" || res.nextAfterId <= afterId) {
+          break;
+        }
+        afterId = res.nextAfterId;
+      }
+    } finally {
+      if (allResults.length > 0) {
+        invalidateCache(FRIENDS_CACHE_KEY);
+      }
+    }
+    return { checked: allResults.length, results: allResults };
   },
 
   patchFriendsOrderCache(items: FriendDTO[]): void {

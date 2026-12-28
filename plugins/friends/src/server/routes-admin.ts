@@ -1,6 +1,6 @@
 import { captureWrites } from "@openrin/blog-core";
 import * as contracts from "@openrin/blog-core/contracts";
-import type { InferOutput, Schema } from "@openrin/contracts";
+import { type InferOutput, type Schema, v } from "@openrin/contracts";
 import { Router, type RouterContext } from "@openrin/contracts/router";
 import * as core from "@openrin/core";
 import * as d1 from "@openrin/db";
@@ -8,13 +8,13 @@ import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
 import { requirePermission } from "@openrin/server/auth";
 import { resolveTaskQueue } from "@openrin/server/bindings";
-import { AppError, validateJson } from "@openrin/server/errors";
+import { AppError, validateJson, validationErrorResponse } from "@openrin/server/errors";
 import { enqueueTaskBatch } from "@openrin/server/task-queue";
 import { parseIdParam, parseOptionalPagination } from "@openrin/server/utils";
 import { RecompressFriendAvatarsSchema } from "../lib/avatar-compress-contracts.ts";
 import * as media from "./friends-avatar-ops.ts";
 import * as avatars from "./friends-avatars.ts";
-import { checkAllFriendsHealth } from "./friends-health.ts";
+import { checkAllFriendsHealth, checkFriendsHealthBatch } from "./friends-health.ts";
 import { recompressFriendAvatarsByIds } from "./friends-recompress.ts";
 import * as order from "./friends-reorder.ts";
 import { toFriendDto, validateAvatarUrl, validateHttpUrl } from "./routes-public.ts";
@@ -136,8 +136,39 @@ export function createAdminFriendsRoutes(emit?: PluginRuntimeContext["emit"]) {
     return c.json({ friend: toFriendDto(row), cacheEpoch }, 201);
   });
 
+  const checkHealthBatchSchema = v.object({
+    afterId: v.optional(v.pipe(v.number(), v.integer(), v.minValue(0))),
+    limit: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(200))),
+  });
   app.post("/check-health", async (c) => {
     const selfHost = new URL(c.req.url).hostname;
+    const rawBody = await c.req.text();
+    if (rawBody.trim().length > 0) {
+      let jsonBody: unknown;
+      try {
+        jsonBody = JSON.parse(rawBody);
+      } catch {
+        throw new AppError("VALIDATION_ERROR", 400, "friends.invalidPayload");
+      }
+      const parsed = v.safeParse(checkHealthBatchSchema, jsonBody);
+      if (!parsed.success) {
+        return validationErrorResponse(c, "friends.invalidPayload", parsed.issues);
+      }
+      if (parsed.output.afterId !== undefined) {
+        const batch = await checkFriendsHealthBatch(c.get("db"), {
+          selfHost,
+          afterId: parsed.output.afterId,
+          ...(parsed.output.limit !== undefined ? { limit: parsed.output.limit } : {}),
+        });
+        return c.json(batch);
+      }
+      const results = await checkAllFriendsHealth(c.get("db"), {
+        selfHost,
+        force: true,
+        ...(parsed.output.limit !== undefined ? { limit: parsed.output.limit } : {}),
+      });
+      return c.json({ checked: results.length, results });
+    }
     const results = await checkAllFriendsHealth(c.get("db"), { selfHost, force: true });
     return c.json({ checked: results.length, results });
   });

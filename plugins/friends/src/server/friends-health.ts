@@ -1,4 +1,4 @@
-import { prepareCacheEpochBumpStatement } from "@openrin/core";
+import { parseCacheEpochFromBatchResult, prepareCacheEpochBumpStatement } from "@openrin/core";
 import { batchStatements, chunkArray } from "@openrin/db";
 import { isBlockedRemoteHost } from "@openrin/server/utils";
 
@@ -13,6 +13,26 @@ export interface CheckFriendsHealthOptions {
   fetchImpl?: typeof fetch;
   limit?: number;
   force?: boolean;
+}
+
+export interface FriendHealthCheckItem {
+  id: number;
+  healthStatus: string;
+}
+
+export interface CheckFriendsHealthBatchResult {
+  checked: number;
+  results: FriendHealthCheckItem[];
+  hasMore: boolean;
+  nextAfterId: number | null;
+  cacheEpoch: number;
+}
+
+interface FriendHealthRow {
+  id: number;
+  site_url: string;
+  health_status: string;
+  last_checked_at: string | null;
 }
 
 function isSameHost(siteUrl: string, selfHost: string | undefined): boolean {
@@ -96,40 +116,24 @@ async function probeFriendUrl(
   return "unreachable";
 }
 
-export async function checkAllFriendsHealth(
+async function probeAndPersistFriendRows(
   db: D1Database,
-  options?: CheckFriendsHealthOptions,
-): Promise<Array<{ id: number; healthStatus: string }>> {
-  const limit = Math.max(1, Math.min(200, Math.floor(options?.limit ?? 20)));
-  const force = options?.force === true;
-  const nowMs = Date.now();
-  const sixHoursAgoIso = new Date(nowMs - PROBE_DUE_INTERVAL_MS).toISOString();
-  const twentyFourHoursAgoMs = nowMs - REFRESH_CHECKED_AT_INTERVAL_MS;
-  const query = force
-    ? db
-        .prepare(
-          "SELECT id, site_url, health_status, last_checked_at FROM friends WHERE status = 'approved' ORDER BY last_checked_at ASC LIMIT ?",
-        )
-        .bind(limit)
-    : db
-        .prepare(
-          "SELECT id, site_url, health_status, last_checked_at FROM friends WHERE status = 'approved' AND (last_checked_at IS NULL OR last_checked_at < ?) ORDER BY last_checked_at ASC LIMIT ?",
-        )
-        .bind(sixHoursAgoIso, limit);
-  const res = await query.all<{
-    id: number;
-    site_url: string;
-    health_status: string;
-    last_checked_at: string | null;
-  }>();
-  const rows = res.results ?? [];
+  rows: readonly FriendHealthRow[],
+  options: {
+    selfHost?: string;
+    fetchImpl?: typeof fetch;
+    force: boolean;
+    nowMs: number;
+  },
+): Promise<{ results: FriendHealthCheckItem[]; cacheEpoch: number }> {
   if (rows.length === 0) {
-    return [];
+    return { results: [], cacheEpoch: 0 };
   }
 
-  const fetchImpl = options?.fetchImpl ?? fetch;
-  const selfHost = options?.selfHost;
-  const results: Array<{ id: number; healthStatus: string }> = new Array(rows.length);
+  const { selfHost, force, nowMs } = options;
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const twentyFourHoursAgoMs = nowMs - REFRESH_CHECKED_AT_INTERVAL_MS;
+  const results: FriendHealthCheckItem[] = new Array(rows.length);
   const changed = new Array<boolean>(rows.length).fill(false);
   let cursor = 0;
   const workerCount = Math.min(PROBE_CONCURRENCY, rows.length);
@@ -190,12 +194,77 @@ export async function checkAllFriendsHealth(
         .bind(nowIso, ...chunk),
     );
   }
-  if (statusChangedCount > 0) {
+  const shouldBumpEpoch = statusChangedCount > 0;
+  if (shouldBumpEpoch) {
     writeStmts.push(prepareCacheEpochBumpStatement(db, nowIso));
   }
 
+  let cacheEpoch = 0;
   if (writeStmts.length > 0) {
-    await batchStatements(db, writeStmts);
+    const batchRes = await batchStatements(db, writeStmts);
+    if (shouldBumpEpoch) {
+      cacheEpoch = parseCacheEpochFromBatchResult(batchRes.at(-1));
+    }
   }
+  return { results, cacheEpoch };
+}
+
+export async function checkAllFriendsHealth(
+  db: D1Database,
+  options?: CheckFriendsHealthOptions,
+): Promise<FriendHealthCheckItem[]> {
+  const limit = Math.max(1, Math.min(200, Math.floor(options?.limit ?? 20)));
+  const force = options?.force === true;
+  const nowMs = Date.now();
+  const sixHoursAgoIso = new Date(nowMs - PROBE_DUE_INTERVAL_MS).toISOString();
+  const query = force
+    ? db
+        .prepare(
+          "SELECT id, site_url, health_status, last_checked_at FROM friends WHERE status = 'approved' ORDER BY CASE health_status WHEN 'unreachable' THEN 0 WHEN 'unknown' THEN 1 ELSE 2 END ASC, last_checked_at ASC, id ASC LIMIT ?",
+        )
+        .bind(limit)
+    : db
+        .prepare(
+          "SELECT id, site_url, health_status, last_checked_at FROM friends WHERE status = 'approved' AND (last_checked_at IS NULL OR last_checked_at < ?) ORDER BY last_checked_at ASC LIMIT ?",
+        )
+        .bind(sixHoursAgoIso, limit);
+  const res = await query.all<FriendHealthRow>();
+  const { results } = await probeAndPersistFriendRows(db, res.results ?? [], {
+    selfHost: options?.selfHost,
+    fetchImpl: options?.fetchImpl,
+    force,
+    nowMs,
+  });
   return results;
+}
+
+export async function checkFriendsHealthBatch(
+  db: D1Database,
+  options?: Omit<CheckFriendsHealthOptions, "force"> & { afterId?: number },
+): Promise<CheckFriendsHealthBatchResult> {
+  const limit = Math.max(1, Math.min(200, Math.floor(options?.limit ?? 20)));
+  const afterId = Math.max(0, Math.floor(options?.afterId ?? 0));
+  const nowMs = Date.now();
+  const res = await db
+    .prepare(
+      "SELECT id, site_url, health_status, last_checked_at FROM friends WHERE status = 'approved' AND id > ? ORDER BY id ASC LIMIT ?",
+    )
+    .bind(afterId, limit + 1)
+    .all<FriendHealthRow>();
+  const rawRows = res.results ?? [];
+  const hasMore = rawRows.length > limit;
+  const rows = hasMore ? rawRows.slice(0, limit) : rawRows;
+  const { results, cacheEpoch } = await probeAndPersistFriendRows(db, rows, {
+    selfHost: options?.selfHost,
+    fetchImpl: options?.fetchImpl,
+    force: true,
+    nowMs,
+  });
+  return {
+    checked: results.length,
+    results,
+    hasMore,
+    nextAfterId: hasMore && rows.length > 0 ? rows[rows.length - 1]!.id : null,
+    cacheEpoch,
+  };
 }
