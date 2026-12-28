@@ -35,6 +35,8 @@ export const commentsAdmin = {
     contentLabel: "コメント内容",
     contentPlaceholder: "コメント内容を入力...",
     updated: "コメントを更新しました",
+    previewImage: "添付画像 {{index}} をプレビュー",
+    imagePreviewTitle: "コメント画像",
   },
   adminSettings: {
     commentsRequireApproval: "新しいコメントに承認を必須とする",
@@ -53,6 +55,17 @@ export const commentsAdmin = {
     commentsGravatarBaseUrl: "Gravatar ミラーベース URL",
     commentsGravatarBaseUrlDesc:
       "https:// のみ対応。デフォルトは https://www.gravatar.com/avatar/。https://cravatar.cn/avatar/ や https://weavatar.com/avatar/ などのミラーも指定できます。",
+    commentsImagesEnabled: "ゲストによるコメントへの画像添付を許可",
+    commentsImagesEnabledDesc:
+      "デフォルトは無効です。画像はブラウザ側で圧縮され、R2 メディアライブラリとは隔離された D1 に Base64 保存されます（合計 50 MB 上限・時間当たりレート制限付き）。",
+    commentsImagesRequireApproval: "画像付きコメントに承認を必須とする",
+    commentsImagesRequireApprovalDesc:
+      "有効にすると、管理者以外の画像付きコメントは承認待ちになり、承認されるまで公開画像 URL は 404 を返します。",
+    commentsImageMaxCount: "コメントあたりの最大画像数",
+    commentsImageMaxCountDesc: "設定範囲: 1〜4 枚（デフォルト 2 枚）。",
+    commentsImageMaxSizeKb: "圧縮後の画像サイズ上限（KB）",
+    commentsImageMaxSizeKbDesc:
+      "ブラウザ圧縮後およびサーバー側で検証されます。範囲: 32〜512 KB（デフォルト 200 KB）。",
   },
   adminConfirm: {
     deleteCommentTitle: "コメントを削除",

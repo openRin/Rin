@@ -13,6 +13,9 @@ interface Props {
   locale: SupportedLocale;
   timezone?: string;
   turnstileSiteKey?: string;
+  imagesEnabled?: boolean;
+  imageMaxCount?: number;
+  imageMaxSizeKb?: number;
   t: TranslateFn;
   renderIsland: (options: {
     name: string;
@@ -28,6 +31,9 @@ export function StaticComments({
   locale,
   timezone,
   turnstileSiteKey,
+  imagesEnabled,
+  imageMaxCount,
+  imageMaxSizeKb,
   t,
   renderIsland,
 }: Props) {
@@ -124,7 +130,18 @@ export function StaticComments({
       {renderIsland({
         name: "Comments",
         hydrate: "idle",
-        props: { entryId, locale, turnstileSiteKey: turnstileSiteKey ?? "" },
+        props: {
+          entryId,
+          locale,
+          turnstileSiteKey: turnstileSiteKey ?? "",
+          ...(imagesEnabled
+            ? {
+                imagesEnabled: true,
+                ...(typeof imageMaxCount === "number" ? { imageMaxCount } : {}),
+                ...(typeof imageMaxSizeKb === "number" ? { imageMaxSizeKb } : {}),
+              }
+            : {}),
+        },
       })}
     </div>
   );

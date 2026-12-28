@@ -37,6 +37,9 @@ describe("admin comments entryType", () => {
           bind() {
             return this;
           },
+          async all() {
+            return { results: [] };
+          },
           _sql: sql,
         };
       },

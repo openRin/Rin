@@ -3,6 +3,7 @@ import { resolveCommentMetaItems } from "@openrin/blog-core";
 import {
   BLOG_SETTING_KEYS,
   type CommentDTO,
+  type CommentImageDTO,
   type CommentStatus,
 } from "@openrin/blog-core/contracts";
 import { resolveEffectiveTimeZone } from "@openrin/contracts/lite";
@@ -15,10 +16,24 @@ import {
 } from "@openrin/server/input-provenance";
 import type { ThemeSiteViewModel } from "@openrin/theme-sdk";
 import { registerCommentsPublicI18n } from "./i18n/public.ts";
-import { COMMENTS_SETTING_PROVENANCE_RULES, COMMENTS_TABLE_PROVENANCE } from "./provenance.ts";
+import {
+  COMMENT_IMAGES_TABLE_PROVENANCE,
+  COMMENTS_SETTING_PROVENANCE_RULES,
+  COMMENTS_TABLE_PROVENANCE,
+} from "./provenance.ts";
+import { type CommentImageMetaRow, groupCommentImageRows } from "./server/comment-images.ts";
 import { normalizeGravatarBaseUrl, resolveCommentAvatar } from "./server/gravatar.ts";
 import { parseCommentsConfigJson } from "./server/settings.ts";
 import { StaticComments } from "./ssr/StaticComments.tsx";
+
+const COMMENT_IMAGES_EXTRAS_KEY = "commentImagesById";
+const COMMENT_IMAGE_CFG_EXTRAS_KEY = "commentsImageConfig";
+
+interface CommentImageIslandConfig {
+  imagesEnabled: boolean;
+  imageMaxCount?: number;
+  imageMaxSizeKb?: number;
+}
 
 registerCommentsPublicI18n();
 
@@ -28,6 +43,7 @@ export const commentsSsrPlugin = defineSsrPlugin({
   apply(ctx) {
     const ssr = ctx.require("ssr") as SsrRegistryService;
     ctx.onDispose(registerTableProvenance(COMMENTS_TABLE_PROVENANCE));
+    ctx.onDispose(registerTableProvenance(COMMENT_IMAGES_TABLE_PROVENANCE));
     for (const rule of COMMENTS_SETTING_PROVENANCE_RULES) {
       ctx.onDispose(registerSettingProvenance(rule));
     }
@@ -86,6 +102,18 @@ export const commentsSsrPlugin = defineSsrPlugin({
                       : normalizeGravatarBaseUrl(commentsCfg.gravatarBaseUrl),
                 }
               : commentsCfg;
+            if (!state.extras || typeof state.extras !== "object") {
+              state.extras = {};
+            }
+            const extras = state.extras as Record<string, unknown>;
+            const imagesEnabled = commentsCfg.imagesEnabled === true;
+            extras[COMMENT_IMAGE_CFG_EXTRAS_KEY] = imagesEnabled
+              ? {
+                  imagesEnabled: true,
+                  imageMaxCount: commentsCfg.imageMaxCount,
+                  imageMaxSizeKb: commentsCfg.imageMaxSizeKb,
+                }
+              : { imagesEnabled: false };
             state.comments = rows.map(
               (r): CommentDTO => ({
                 id: r.id,
@@ -106,6 +134,49 @@ export const commentsSsrPlugin = defineSsrPlugin({
     );
 
     ctx.onDispose(
+      ssr.extendPageBatch("entry", ({ db, params }) => {
+        const subQuery = params.subQuery as string | undefined;
+        const bindArgs = params.bindArgs as unknown[] | undefined;
+        if (!subQuery || !bindArgs) return null;
+        return {
+          statements: [
+            db
+              .prepare(
+                `SELECT ci.id, ci.comment_id, ci.sort_order, ci.mime_type, ci.size_bytes, ci.width, ci.height FROM comment_images ci INNER JOIN comments c ON c.id = ci.comment_id WHERE c.entry_id = ${subQuery} AND c.status = 'approved' ORDER BY ci.comment_id ASC, ci.sort_order ASC, ci.id ASC`,
+              )
+              .bind(...bindArgs),
+          ],
+          parse(results, state) {
+            const readDeps = getActiveReadTraceDeps(db);
+            const resolvedEntryId =
+              typeof (state as { entryId?: unknown }).entryId === "number"
+                ? (state as { entryId: number }).entryId
+                : undefined;
+            if (readDeps && typeof resolvedEntryId === "number" && resolvedEntryId > 0) {
+              readDeps.delete("table:comment_images");
+              readDeps.delete("table:comments");
+              readDeps.add(`comments:entry:${resolvedEntryId}`);
+            }
+            const imgRows = (results[0]?.results ?? []) as unknown as CommentImageMetaRow[];
+            if (imgRows.length === 0) return;
+            if (!state.extras || typeof state.extras !== "object") {
+              state.extras = {};
+            }
+            const grouped = groupCommentImageRows(imgRows, "public");
+            const byId: Record<number, CommentImageDTO[]> = Object.create(null) as Record<
+              number,
+              CommentImageDTO[]
+            >;
+            for (const [commentId, list] of grouped) {
+              if (Number.isInteger(commentId) && commentId >= 1) byId[commentId] = list;
+            }
+            (state.extras as Record<string, unknown>)[COMMENT_IMAGES_EXTRAS_KEY] = byId;
+          },
+        };
+      }),
+    );
+
+    ctx.onDispose(
       ssr.addSlot("entry:after-content", ({ mode, site, model, renderIsland }) => {
         if (mode !== "entry") return null;
         const s = site as unknown as ThemeSiteViewModel & {
@@ -117,9 +188,26 @@ export const commentsSsrPlugin = defineSsrPlugin({
           comments: CommentDTO[];
           extras?: Record<string, unknown>;
         };
+        const rawImagesById = m.extras?.[COMMENT_IMAGES_EXTRAS_KEY];
+        const imagesById =
+          rawImagesById && typeof rawImagesById === "object" && !Array.isArray(rawImagesById)
+            ? (rawImagesById as Record<number, CommentImageDTO[]>)
+            : undefined;
+        const imageCfg = m.extras?.[COMMENT_IMAGE_CFG_EXTRAS_KEY] as
+          | CommentImageIslandConfig
+          | undefined;
         const resolvedComments = (m.comments ?? []).map((comment) => {
           const meta = resolveCommentMetaItems(comment, m.extras);
-          return meta.length > 0 ? { ...comment, meta } : comment;
+          const images =
+            imagesById && Object.hasOwn(imagesById, comment.id)
+              ? imagesById[comment.id]
+              : comment.images;
+          if (!meta.length && !images?.length) return comment;
+          return {
+            ...comment,
+            ...(meta.length > 0 ? { meta } : {}),
+            ...(images?.length ? { images } : {}),
+          };
         });
         const timezone = resolveEffectiveTimeZone(s.timezone, s.defaultLocale ?? s.locale);
         return StaticComments({
@@ -128,6 +216,9 @@ export const commentsSsrPlugin = defineSsrPlugin({
           locale: s.locale,
           timezone,
           turnstileSiteKey: s.turnstileSiteKey,
+          imagesEnabled: imageCfg?.imagesEnabled === true,
+          imageMaxCount: imageCfg?.imageMaxCount,
+          imageMaxSizeKb: imageCfg?.imageMaxSizeKb,
           t: s.t,
           renderIsland: renderIsland as never,
         });

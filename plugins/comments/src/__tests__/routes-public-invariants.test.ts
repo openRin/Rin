@@ -83,6 +83,12 @@ function createHarness(options: HarnessOptions = {}) {
       "utf8",
     ),
   );
+  sqlite.exec(
+    readFileSync(
+      resolve(import.meta.dir, "../../../../migrations/0019_comment_images.sql"),
+      "utf8",
+    ),
+  );
 
   sqlite
     .prepare(
@@ -411,10 +417,11 @@ describe("GET / public comments invariants", () => {
     expect(rawText).not.toContain("guest_email");
 
     expect(h.batchCalls).toHaveLength(1);
-    expect(h.batchCalls[0]).toHaveLength(2);
+    expect(h.batchCalls[0]).toHaveLength(3);
     expect(h.batchCalls[0]?.[0]).toContain("FROM comments c INNER JOIN entries e");
     expect(h.batchCalls[0]?.[1]).toContain("FROM site_settings WHERE key = ?");
-    expect(h.prepareCalls).toHaveLength(2);
+    expect(h.batchCalls[0]?.[2]).toContain("FROM comment_images ci");
+    expect(h.prepareCalls).toHaveLength(3);
 
     expect(hydrateSpy).toHaveBeenCalledTimes(1);
     const call = hydrateSpy.mock.calls[0];
@@ -442,7 +449,7 @@ describe("GET / public comments invariants", () => {
       const body = (await res.json()) as { items: CommentDTO[] };
       expect(body.items).toEqual([]);
       expect(h.batchCalls).toHaveLength(1);
-      expect(h.batchCalls[0]).toHaveLength(2);
+      expect(h.batchCalls[0]).toHaveLength(3);
       expect(hydrateSpy).toHaveBeenCalledTimes(1);
       expect(hydrateSpy.mock.calls[0]?.[2]).toEqual({
         scope: "public",

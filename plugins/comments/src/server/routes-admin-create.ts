@@ -8,7 +8,11 @@ import {
 } from "@openrin/blog-core/contracts";
 import type { InferOutput, RinD1Database } from "@openrin/contracts";
 import type { Router } from "@openrin/contracts/router";
-import { parseCacheEpochFromBatchResult, prepareCacheEpochBumpStatement } from "@openrin/core";
+import {
+  isMissingTableError,
+  parseCacheEpochFromBatchResult,
+  prepareCacheEpochBumpStatement,
+} from "@openrin/core";
 import { batchStatements, chunkArray } from "@openrin/db";
 import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
@@ -47,6 +51,13 @@ export function registerAdminCommentWriteRoutes(
       const prevStatusById = new Map<number, string>();
 
       if (input.action === "delete") {
+        const imgDeleteStmts = chunks.map((chunk) =>
+          rawDb
+            .prepare(
+              `DELETE FROM comment_images WHERE comment_id IN (${inPlaceholders(chunk.length)})`,
+            )
+            .bind(...chunk),
+        );
         const detachStmts = chunks.map((chunk) =>
           rawDb
             .prepare(
@@ -61,11 +72,27 @@ export function registerAdminCommentWriteRoutes(
             )
             .bind(...chunk),
         );
-        batchResults = await rawDb.batch([...detachStmts, ...deleteStmts]);
+        try {
+          const withImgs = await rawDb.batch([...imgDeleteStmts, ...detachStmts, ...deleteStmts]);
+          batchResults = withImgs.slice(imgDeleteStmts.length);
+        } catch (err) {
+          if (!isMissingTableError(err)) throw err;
+          batchResults = await rawDb.batch([...detachStmts, ...deleteStmts]);
+        }
         resultOffset = detachStmts.length;
       } else {
         const targetStatus: CommentStatus = input.action === "approve" ? "approved" : "rejected";
         const checkPending = input.action === "approve" && Boolean(resolveTaskQueue(c.env));
+        const imgDeleteStmts =
+          targetStatus === "rejected"
+            ? chunks.map((chunk) =>
+                rawDb
+                  .prepare(
+                    `DELETE FROM comment_images WHERE comment_id IN (${inPlaceholders(chunk.length)})`,
+                  )
+                  .bind(...chunk),
+              )
+            : [];
         const preSelectStmts = chunks.map((chunk) =>
           rawDb
             .prepare(
@@ -80,7 +107,17 @@ export function registerAdminCommentWriteRoutes(
             )
             .bind(targetStatus, nowIso, ...chunk),
         );
-        batchResults = await rawDb.batch([...preSelectStmts, ...updateStmts]);
+        try {
+          const withImgs = await rawDb.batch([
+            ...imgDeleteStmts,
+            ...preSelectStmts,
+            ...updateStmts,
+          ]);
+          batchResults = withImgs.slice(imgDeleteStmts.length);
+        } catch (err) {
+          if (!isMissingTableError(err)) throw err;
+          batchResults = await rawDb.batch([...preSelectStmts, ...updateStmts]);
+        }
         resultOffset = preSelectStmts.length;
         for (let i = 0; i < preSelectStmts.length; i += 1) {
           for (const row of (batchResults[i]?.results ?? []) as Array<{

@@ -98,6 +98,7 @@ function buildCommentElement(
   showReplyTarget = false,
   isReply = false,
   pending = false,
+  previewUrls?: readonly string[],
 ): HTMLLIElement {
   const avatar = avatarSpan(
     comment.authorAvatar,
@@ -219,11 +220,53 @@ function buildCommentElement(
         )
       : null;
 
+  let imagesNode: HTMLElement | null = null;
+  if (pending && previewUrls && previewUrls.length > 0) {
+    imagesNode = el(
+      "div",
+      { class: "rin-comment-images", dataset: { rinCommentImages: "", rinLightboxGroup: "" } },
+      ...previewUrls.map((src, idx) =>
+        el("img", {
+          class: "rin-comment-image",
+          src,
+          alt: t("comments.imageAlt", { index: idx + 1 }),
+          loading: "lazy",
+          decoding: "async",
+          dataset: { rinLightboxTarget: "" },
+        }),
+      ),
+    );
+  } else if (!pending && comment.images && comment.images.length > 0) {
+    imagesNode = el(
+      "div",
+      { class: "rin-comment-images", dataset: { rinCommentImages: "", rinLightboxGroup: "" } },
+      ...comment.images.map((img, idx) =>
+        el("img", {
+          class: "rin-comment-image",
+          src: img.url,
+          alt: t("comments.imageAlt", { index: idx + 1 }),
+          loading: "lazy",
+          decoding: "async",
+          ...(img.width ? { width: String(img.width) } : {}),
+          ...(img.height ? { height: String(img.height) } : {}),
+          dataset: { rinLightboxTarget: "" },
+        }),
+      ),
+    );
+  } else if (pending && comment.images && comment.images.length > 0) {
+    imagesNode = el(
+      "p",
+      { class: "rin-text rin-comment-images-pending", dataset: { size: "xs", tone: "muted" } },
+      t("comments.imagesPendingPreview", { count: comment.images.length }),
+    );
+  }
+
   const contentColumn = el(
     "div",
     { class: "rin-column", dataset: { gap: "2", rinCommentContent: "" } },
     header,
     el("p", { class: "rin-comment-body", dataset: { rinCommentBody: "" } }, comment.content),
+    imagesNode,
     metaNode,
   );
 
@@ -247,6 +290,7 @@ export interface AppendCommentOptions {
   pending?: boolean;
   scroll?: boolean;
   timezone?: string;
+  previewUrls?: readonly string[];
 }
 
 function dispatchCommentAppended(
@@ -289,6 +333,7 @@ export function appendCommentToThread(
         parentDepth >= 1,
         true,
         pending,
+        options?.previewUrls,
       );
       const replyHost =
         parentDepth === 0
@@ -314,7 +359,16 @@ export function appendCommentToThread(
     }
   }
 
-  const newNode = buildCommentElement(comment, t, timezone, replyToName, false, false, pending);
+  const newNode = buildCommentElement(
+    comment,
+    t,
+    timezone,
+    replyToName,
+    false,
+    false,
+    pending,
+    options?.previewUrls,
+  );
   let list = document.querySelector<HTMLOListElement>("[data-rin-static-comments]");
   if (!list && root) {
     list = el("ol", {

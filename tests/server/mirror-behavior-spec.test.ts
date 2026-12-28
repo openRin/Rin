@@ -285,6 +285,10 @@ async function setupBlogHarness() {
     cooldownSeconds: 20,
     gravatarEnabled: true,
     gravatarBaseUrl: "https://www.gravatar.com/avatar/",
+    imagesEnabled: false,
+    imageMaxCount: 2,
+    imageMaxSizeKb: 200,
+    imagesRequireApproval: true,
   });
   sqlite.exec(`
     INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES
@@ -1040,6 +1044,10 @@ describe("mirror behavior spec (implementation-agnostic black-box)", () => {
                     cooldownSeconds: unindexed ? 45 : 30,
                     gravatarEnabled: true,
                     gravatarBaseUrl: "https://www.gravatar.com/avatar/",
+                    imagesEnabled: false,
+                    imageMaxCount: 2,
+                    imageMaxSizeKb: 200,
+                    imagesRequireApproval: true,
                   },
                 },
               }),

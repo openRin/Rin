@@ -30,6 +30,10 @@ export interface StoredCommentsConfig {
   cooldownSeconds: number;
   gravatarEnabled?: boolean;
   gravatarBaseUrl?: string;
+  imagesEnabled?: boolean;
+  imageMaxCount?: number;
+  imageMaxSizeKb?: number;
+  imagesRequireApproval?: boolean;
 }
 
 export interface MirrorSyncJobDTO {

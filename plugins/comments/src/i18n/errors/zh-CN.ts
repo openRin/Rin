@@ -8,4 +8,12 @@ export const commentsServerErrors = {
   "comments.invalidId": "评论 ID 无效",
   "comments.notFound": "评论不存在",
   "comments.cooldownActive": "评论过于频繁，请 {{seconds}} 秒后再试",
+  "comments.imagesDisabled": "当前未开启评论区上传图片功能",
+  "comments.imagePayloadTooLarge": "评论请求体积超出限制",
+  "comments.imageCountExceeded": "每条评论最多允许上传 {{max}} 张图片",
+  "comments.imageSizeExceeded": "单张评论图片大小不能超过 {{maxKb}} KB",
+  "comments.imageInvalidType": "仅支持有效的 WebP、JPEG、PNG 和 GIF 图片",
+  "comments.imageRateLimited": "上传图片评论过于频繁，请 {{seconds}} 秒后再试",
+  "comments.imageStorageQuotaExceeded": "评论图片存储容量已达上限",
+  "comments.imageMigrationRequired": "启用评论图片上传前需先执行数据库迁移 0019_comment_images.sql",
 } as const;

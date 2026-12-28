@@ -35,6 +35,8 @@ export const commentsAdmin = {
     contentLabel: "Comment Content",
     contentPlaceholder: "Enter updated comment content...",
     updated: "Comment updated",
+    previewImage: "Preview attached image {{index}}",
+    imagePreviewTitle: "Comment image",
   },
   adminSettings: {
     commentsRequireApproval: "Require approval for comments",
@@ -53,6 +55,17 @@ export const commentsAdmin = {
     commentsGravatarBaseUrl: "Gravatar mirror base URL",
     commentsGravatarBaseUrlDesc:
       "Must use https://. Defaults to https://www.gravatar.com/avatar/; mirrors such as https://cravatar.cn/avatar/ or https://weavatar.com/avatar/ are supported.",
+    commentsImagesEnabled: "Allow guests to attach images in comments",
+    commentsImagesEnabledDesc:
+      "Disabled by default. Images are compressed in the browser and stored isolated in D1 (separate from the R2 media library), with a 50 MB total cap and hourly rate limiting.",
+    commentsImagesRequireApproval: "Require approval for comments with images",
+    commentsImagesRequireApprovalDesc:
+      "When enabled, non-admin comments containing images enter pending review and their images return 404 publicly until approved.",
+    commentsImageMaxCount: "Max images per comment",
+    commentsImageMaxCountDesc: "Allowed range: 1–4 images (default 2).",
+    commentsImageMaxSizeKb: "Max compressed image size (KB)",
+    commentsImageMaxSizeKbDesc:
+      "Applied per image after browser compression and verified server-side. Range: 32–512 KB (default 200 KB).",
   },
   adminConfirm: {
     deleteCommentTitle: "Delete comment",

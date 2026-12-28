@@ -6,6 +6,12 @@ export type { StoredCommentsConfig };
 
 export const DEFAULT_COMMENTS_COOLDOWN_SECONDS = 20;
 const MAX_COMMENTS_COOLDOWN_SECONDS = 3600;
+export const DEFAULT_COMMENT_IMAGE_MAX_COUNT = 2;
+export const MIN_COMMENT_IMAGE_MAX_COUNT = 1;
+export const MAX_COMMENT_IMAGE_MAX_COUNT = 4;
+export const DEFAULT_COMMENT_IMAGE_MAX_SIZE_KB = 200;
+export const MIN_COMMENT_IMAGE_MAX_SIZE_KB = 32;
+export const MAX_COMMENT_IMAGE_MAX_SIZE_KB = 512;
 
 export const DEFAULT_COMMENTS_CONFIG: StoredCommentsConfig = {
   requireApproval: false,
@@ -14,17 +20,21 @@ export const DEFAULT_COMMENTS_CONFIG: StoredCommentsConfig = {
   cooldownSeconds: DEFAULT_COMMENTS_COOLDOWN_SECONDS,
   gravatarEnabled: true,
   gravatarBaseUrl: DEFAULT_GRAVATAR_BASE_URL,
+  imagesEnabled: false,
+  imageMaxCount: DEFAULT_COMMENT_IMAGE_MAX_COUNT,
+  imageMaxSizeKb: DEFAULT_COMMENT_IMAGE_MAX_SIZE_KB,
+  imagesRequireApproval: true,
 };
 
-function normalizeCooldownSeconds(raw: unknown): number {
+function normalizeClampedInt(raw: unknown, fallback: number, min: number, max: number): number {
   const num =
     typeof raw === "number"
       ? raw
       : typeof raw === "string" && raw.trim() !== ""
         ? Number(raw)
         : Number.NaN;
-  if (!Number.isFinite(num)) return DEFAULT_COMMENTS_COOLDOWN_SECONDS;
-  return Math.min(MAX_COMMENTS_COOLDOWN_SECONDS, Math.max(0, Math.floor(num)));
+  if (!Number.isFinite(num)) return fallback;
+  return Math.min(max, Math.max(min, Math.floor(num)));
 }
 
 export function normalizeCommentsConfig(
@@ -34,9 +44,28 @@ export function normalizeCommentsConfig(
     requireApproval: Boolean(raw?.requireApproval),
     notifyOnReply: raw?.notifyOnReply !== false,
     notifyOnApproval: raw?.notifyOnApproval !== false,
-    cooldownSeconds: normalizeCooldownSeconds(raw?.cooldownSeconds),
+    cooldownSeconds: normalizeClampedInt(
+      raw?.cooldownSeconds,
+      DEFAULT_COMMENTS_COOLDOWN_SECONDS,
+      0,
+      MAX_COMMENTS_COOLDOWN_SECONDS,
+    ),
     gravatarEnabled: raw?.gravatarEnabled !== false,
     gravatarBaseUrl: normalizeGravatarBaseUrl(raw?.gravatarBaseUrl),
+    imagesEnabled: raw?.imagesEnabled === true,
+    imageMaxCount: normalizeClampedInt(
+      raw?.imageMaxCount,
+      DEFAULT_COMMENT_IMAGE_MAX_COUNT,
+      MIN_COMMENT_IMAGE_MAX_COUNT,
+      MAX_COMMENT_IMAGE_MAX_COUNT,
+    ),
+    imageMaxSizeKb: normalizeClampedInt(
+      raw?.imageMaxSizeKb,
+      DEFAULT_COMMENT_IMAGE_MAX_SIZE_KB,
+      MIN_COMMENT_IMAGE_MAX_SIZE_KB,
+      MAX_COMMENT_IMAGE_MAX_SIZE_KB,
+    ),
+    imagesRequireApproval: raw?.imagesRequireApproval !== false,
   };
 }
 

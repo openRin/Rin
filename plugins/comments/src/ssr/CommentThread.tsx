@@ -103,6 +103,23 @@ export function CommentThread({
       <p class="rin-comment-body" data-rin-comment-body="">
         {comment.content}
       </p>
+      {comment.images && comment.images.length > 0 && (
+        <div class="rin-comment-images" data-rin-comment-images="" data-rin-lightbox-group="">
+          {comment.images.map((img, idx) => (
+            <img
+              key={img.id}
+              class="rin-comment-image"
+              src={img.url}
+              alt={t("comments.imageAlt", { index: idx + 1 })}
+              loading="lazy"
+              decoding="async"
+              width={img.width}
+              height={img.height}
+              data-rin-lightbox-target=""
+            />
+          ))}
+        </div>
+      )}
       {comment.meta && comment.meta.length > 0 && (
         <div class="rin-comment-meta-list" data-rin-comment-meta="">
           {comment.meta.map((item, idx) => (

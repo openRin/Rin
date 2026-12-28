@@ -35,6 +35,8 @@ export const commentsAdmin = {
     contentLabel: "评论内容",
     contentPlaceholder: "输入修改后的评论内容...",
     updated: "评论已更新",
+    previewImage: "预览评论图片 {{index}}",
+    imagePreviewTitle: "评论图片",
   },
   adminSettings: {
     commentsRequireApproval: "新评论需要审核",
@@ -52,6 +54,17 @@ export const commentsAdmin = {
     commentsGravatarBaseUrl: "Gravatar 头像镜像地址",
     commentsGravatarBaseUrlDesc:
       "须为 https:// 地址；默认 https://www.gravatar.com/avatar/，也可填写 https://cravatar.cn/avatar/ 或 https://weavatar.com/avatar/ 等镜像。",
+    commentsImagesEnabled: "允许访客在评论中上传图片",
+    commentsImagesEnabledDesc:
+      "默认关闭。图片会在浏览器端本地压缩后以 Base64 独立存储在 D1（与 R2 媒体库隔离），内置 50 MB 总容量上限与每小时频控。",
+    commentsImagesRequireApproval: "含图片的评论必须先审后发",
+    commentsImagesRequireApprovalDesc:
+      "开启后，非管理员提交的含图评论将进入待审队列，且审核通过前公开图片接口返回 404，避免被当作免费图床。",
+    commentsImageMaxCount: "单条评论最大图片数",
+    commentsImageMaxCountDesc: "允许范围：1–4 张（默认 2 张）。",
+    commentsImageMaxSizeKb: "单张压缩后大小上限（KB）",
+    commentsImageMaxSizeKbDesc:
+      "浏览器压缩后与服务端双重校验。允许范围：32–512 KB（默认 200 KB）。",
   },
   adminConfirm: {
     deleteCommentTitle: "删除评论",

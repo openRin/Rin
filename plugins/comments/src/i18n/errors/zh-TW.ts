@@ -8,4 +8,12 @@ export const commentsServerErrors = {
   "comments.invalidId": "留言 ID 無效",
   "comments.notFound": "留言不存在",
   "comments.cooldownActive": "留言過於頻繁，請 {{seconds}} 秒後再試",
+  "comments.imagesDisabled": "目前未開啟留言區上傳圖片功能",
+  "comments.imagePayloadTooLarge": "留言請求體積超出限制",
+  "comments.imageCountExceeded": "每則留言最多允許上傳 {{max}} 張圖片",
+  "comments.imageSizeExceeded": "單張留言圖片大小不能超過 {{maxKb}} KB",
+  "comments.imageInvalidType": "僅支援有效的 WebP、JPEG、PNG 和 GIF 圖片",
+  "comments.imageRateLimited": "上傳圖片留言過於頻繁，請 {{seconds}} 秒後再試",
+  "comments.imageStorageQuotaExceeded": "留言圖片儲存容量已達上限",
+  "comments.imageMigrationRequired": "啟用留言圖片上傳前需先執行資料庫遷移 0019_comment_images.sql",
 } as const;
