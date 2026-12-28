@@ -26,6 +26,7 @@ import {
   fetchPublishedEntriesBatchFast,
   fetchSiteContextFast,
   formatAutoExcerpt,
+  sanitizeAvatarUrl,
 } from "../index.ts";
 
 function createCoreD1TestMock(
@@ -618,5 +619,21 @@ describe("@openrin/core", () => {
     expect(formatAutoExcerpt("Going to the edge", "Go")).toBe("Going to the edge");
     expect(formatAutoExcerpt("Same Title", "Same Title")).toBe("");
     expect(formatAutoExcerpt("   ", "Any")).toBe("");
+  });
+
+  test("sanitizeAvatarUrl accepts safe root-relative paths and http(s) URLs and rejects unsafe values", () => {
+    expect(sanitizeAvatarUrl("/blob/a.webp")).toBe("/blob/a.webp");
+    expect(sanitizeAvatarUrl("/avatar.png")).toBe("/avatar.png");
+    expect(sanitizeAvatarUrl("/images/icon.webp")).toBe("/images/icon.webp");
+    expect(sanitizeAvatarUrl("https://cdn.example/a.png")).toBe("https://cdn.example/a.png");
+    expect(sanitizeAvatarUrl("http://cdn.example/a.png")).toBe("http://cdn.example/a.png");
+
+    expect(sanitizeAvatarUrl("//evil.com/a.png")).toBeNull();
+    expect(sanitizeAvatarUrl("/a\\b.png")).toBeNull();
+    expect(sanitizeAvatarUrl("avatar.png")).toBeNull();
+    expect(sanitizeAvatarUrl("javascript:alert(1)")).toBeNull();
+    expect(sanitizeAvatarUrl("/ava\ntar.png")).toBeNull();
+    expect(sanitizeAvatarUrl("/ava\x00tar.png")).toBeNull();
+    expect(sanitizeAvatarUrl("")).toBeNull();
   });
 });

@@ -51,7 +51,7 @@ export function extractHostedAvatarPrefixes(
 
 export function isExternalAvatarUrl(url: string, hostedPrefixes: readonly string[] = []): boolean {
   const trimmed = url.trim();
-  if (!trimmed || trimmed.startsWith("/blob/")) return false;
+  if (!trimmed || (trimmed.startsWith("/") && !trimmed.startsWith("//"))) return false;
 
   let parsed: URL;
   try {

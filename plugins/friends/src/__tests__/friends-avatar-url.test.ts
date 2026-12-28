@@ -38,6 +38,7 @@ describe("friends avatar URL hosted vs external detection", () => {
     expect(isExternalAvatarUrl("", prefixes)).toBe(false);
     expect(isExternalAvatarUrl("   ", prefixes)).toBe(false);
     expect(isExternalAvatarUrl("/blob/uploads/2026/12/abc.webp", prefixes)).toBe(false);
+    expect(isExternalAvatarUrl("/avatar.png", prefixes)).toBe(false);
     expect(
       isExternalAvatarUrl("https://blog.example.com/blob/uploads/2026/12/abc.webp", prefixes),
     ).toBe(false);
@@ -89,6 +90,8 @@ describe("friends avatar URL hosted vs external detection", () => {
     expect(isAlreadyLocalAvatarUrl("/blob/uploads/a.webp", "https://blog.example.com", "")).toBe(
       true,
     );
+    expect(isAlreadyLocalAvatarUrl("/avatar.png", "https://blog.example.com", "")).toBe(true);
+    expect(isAlreadyLocalAvatarUrl("//evil.com/a.png", "https://blog.example.com", "")).toBe(false);
     expect(
       isAlreadyLocalAvatarUrl(
         "HTTPS://BLOG.EXAMPLE.COM/blob/uploads/a.webp",

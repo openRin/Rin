@@ -417,6 +417,8 @@ describe("createAdminFriendsRoutes invariants: POST /", () => {
       { ...validCreate, siteUrl: "ftp://example.com/feed" },
       { ...validCreate, avatarUrl: "not-a-url" },
       { ...validCreate, avatarUrl: "javascript:alert(1)" },
+      { ...validCreate, avatarUrl: "//evil.com/a.png" },
+      { ...validCreate, avatarUrl: "/bad\\a.png" },
       { ...validCreate, rssUrl: "not-a-url" },
       { ...validCreate, rssUrl: "ftp://example.com/rss.xml" },
       { ...validCreate, rssUrl: "javascript:alert(1)" },
@@ -1186,8 +1188,29 @@ describe("createAdminFriendsRoutes invariants: PATCH /:id", () => {
     expect(syncSpy).toHaveBeenCalledTimes(2);
     expect(syncSpy.mock.calls[1]).toEqual([f.rawDb, emitStub, 1, "Renamed", "/blob/new.png"]);
 
-    expect((await f.req("/1", jsonInit("PATCH", { avatarUrl: "bad://x" }))).status).toBe(400);
-    expect(syncSpy).toHaveBeenCalledTimes(2);
+    const relRes = await f.req("/1", jsonInit("PATCH", { avatarUrl: "/avatar.png" }));
+    expect(relRes.status).toBe(200);
+    expect(syncSpy).toHaveBeenCalledTimes(3);
+    expect(syncSpy.mock.calls[2]).toEqual([f.rawDb, emitStub, 1, "Renamed", "/avatar.png"]);
+
+    const createRelRes = await f.req(
+      "/",
+      jsonInit("POST", { ...validCreate, avatarUrl: "/avatar.png", status: "pending" }),
+    );
+    expect(createRelRes.status).toBe(201);
+    // Static root-relative path is not in media_assets and not a /blob/ candidate, so no media sync call on create
+    expect(syncSpy).toHaveBeenCalledTimes(3);
+
+    for (const badAvatar of [
+      "bad://x",
+      "//evil.com/a.png",
+      "/bad\\a.png",
+      "not-a-url",
+      "javascript:alert(1)",
+    ]) {
+      expect((await f.req("/1", jsonInit("PATCH", { avatarUrl: badAvatar }))).status).toBe(400);
+    }
+    expect(syncSpy).toHaveBeenCalledTimes(3);
   });
 });
 

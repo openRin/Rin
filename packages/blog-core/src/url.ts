@@ -27,13 +27,14 @@ export function sanitizeHttpUrl(raw: string): string | null {
 }
 
 /**
- * Sanitizes an avatar URL, permitting local `/blob/` asset paths (without
- * control characters or backslashes) or valid `http:` / `https:` URLs.
+ * Sanitizes an avatar URL, permitting safe root-relative paths (`/...`,
+ * excluding protocol-relative `//...`, backslashes, and control characters)
+ * or valid `http:` / `https:` URLs.
  */
 export function sanitizeAvatarUrl(raw: string): string | null {
   const trimmed = raw.trim();
   if (!trimmed || hasControlChar(trimmed)) return null;
-  if (trimmed.startsWith("/blob/")) {
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
     return trimmed.includes("\\") ? null : trimmed;
   }
   return sanitizeHttpUrl(trimmed);

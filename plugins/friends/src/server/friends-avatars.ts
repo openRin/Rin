@@ -66,7 +66,7 @@ export function isAlreadyLocalAvatarUrl(
   s3AccessHost: string,
 ): boolean {
   const trimmed = avatarUrl.trim();
-  if (!trimmed || trimmed.startsWith("/blob/")) return true;
+  if (!trimmed || (trimmed.startsWith("/") && !trimmed.startsWith("//"))) return true;
 
   let parsed: URL;
   try {
