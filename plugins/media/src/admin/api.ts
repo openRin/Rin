@@ -4,8 +4,8 @@ import {
   cachedGet,
   compressBlobToVariants,
   patchCache,
-  peekCache,
 } from "@openrin/admin-runtime";
+import { adminMediaApi } from "@openrin/blog-admin";
 import type {
   BatchMediaCompressInput,
   BatchMediaCompressResponse,
@@ -25,17 +25,23 @@ import { type BlurHashMeta, encodeImageFileBlurHash } from "@openrin/ui/blurhash
 const MEDIA_LIST_KEY = "/api/v1/admin/media";
 
 function prependMediaCache(item: MediaAssetDTO): void {
-  patchCache<{ items: MediaAssetDTO[] }>(MEDIA_LIST_KEY, (prev) => ({
+  patchCache<{ items: MediaAssetDTO[]; total?: number }>(MEDIA_LIST_KEY, (prev) => ({
     items: [item, ...prev.items],
+    ...(typeof prev.total === "number" ? { total: prev.total + 1 } : {}),
   }));
 }
 
 function removeFromMediaCache(ids: Iterable<number>): void {
   const removed = new Set(ids);
   if (removed.size === 0) return;
-  patchCache<{ items: MediaAssetDTO[] }>(MEDIA_LIST_KEY, (prev) => ({
-    items: prev.items.filter((item) => !removed.has(item.id)),
-  }));
+  patchCache<{ items: MediaAssetDTO[]; total?: number }>(MEDIA_LIST_KEY, (prev) => {
+    const items = prev.items.filter((item) => !removed.has(item.id));
+    const removedCount = prev.items.length - items.length;
+    return {
+      items,
+      ...(typeof prev.total === "number" ? { total: Math.max(0, prev.total - removedCount) } : {}),
+    };
+  });
 }
 
 function appendVariantsToForm(form: FormData, compressed: CompressedMediaResult): void {
@@ -78,12 +84,12 @@ export interface BlurhashBatchResponse {
 }
 
 export const mediaApi = {
-  peekMedia(): { items: MediaAssetDTO[] } | undefined {
-    return peekCache<{ items: MediaAssetDTO[] }>(MEDIA_LIST_KEY);
+  peekMedia(): { items: MediaAssetDTO[]; total?: number } | undefined {
+    return adminMediaApi.peekMedia();
   },
 
-  listMedia(force = false): Promise<{ items: MediaAssetDTO[] }> {
-    return cachedGet(MEDIA_LIST_KEY, force);
+  listMedia(force = false): Promise<{ items: MediaAssetDTO[]; total?: number }> {
+    return adminMediaApi.listMedia(force);
   },
 
   async uploadMedia(

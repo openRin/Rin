@@ -13,6 +13,12 @@ import { AppError, validateJson } from "@openrin/server/errors";
 import { deleteStorageObjectsBatch, listStorageObjects } from "@openrin/server/storage";
 import { guessMimeFromKey, parseS3ConfigWithDefault } from "./storage-helpers.ts";
 
+const UNEXPECTED_SCAN_MAX_OBJECTS = 5000;
+
+function isInternalStorageKey(key: string): boolean {
+  return key.startsWith("_rin_");
+}
+
 export function registerMediaUnexpectedRoutes(app: Router<ServerEnv>): void {
   app.get("/unexpected", async (c) => {
     const user = c.get("user")!;
@@ -34,9 +40,12 @@ export function registerMediaUnexpectedRoutes(app: Router<ServerEnv>): void {
           ? `${defaultPrefix}/`
           : "";
 
-    const listed = await listStorageObjects(c.env, s3Cfg, { prefix, maxObjects: 1000 });
+    const listed = await listStorageObjects(c.env, s3Cfg, {
+      prefix,
+      maxObjects: UNEXPECTED_SCAN_MAX_OBJECTS,
+    });
     const candidateObjects = listed.items.filter(
-      (obj) => !(obj.key.endsWith("/") && obj.sizeBytes === 0),
+      (obj) => !(obj.key.endsWith("/") && obj.sizeBytes === 0) && !isInternalStorageKey(obj.key),
     );
     const candidateKeys = [...new Set(candidateObjects.map((obj) => obj.key))];
 
@@ -109,7 +118,14 @@ export function registerMediaUnexpectedRoutes(app: Router<ServerEnv>): void {
         }
       }
 
-      const chunks = chunkArray(uniqueKeys, 80);
+      const candidateDeleteKeys: string[] = [];
+      const skippedIndexedKeys: string[] = [];
+      for (const k of uniqueKeys) {
+        if (isInternalStorageKey(k)) skippedIndexedKeys.push(k);
+        else candidateDeleteKeys.push(k);
+      }
+
+      const chunks = chunkArray(candidateDeleteKeys, 80);
       const assetStmts = chunks.map((chunk) =>
         rawDb
           .prepare(`SELECT key FROM media_assets WHERE key IN (${chunk.map(() => "?").join(", ")})`)
@@ -134,9 +150,8 @@ export function registerMediaUnexpectedRoutes(app: Router<ServerEnv>): void {
         }
       }
 
-      const skippedIndexedKeys: string[] = [];
       const toDelete: string[] = [];
-      for (const k of uniqueKeys) {
+      for (const k of candidateDeleteKeys) {
         if (indexedSet.has(k)) skippedIndexedKeys.push(k);
         else toDelete.push(k);
       }

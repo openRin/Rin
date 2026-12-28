@@ -51,7 +51,7 @@ export const mediaAdmin = {
     unexpectedBanner:
       "These objects exist in {{backend}} storage (prefix: {{prefix}}) without an index record in the media database.",
     unexpectedCountSize: "{{count}} unexpected file(s), {{size}} total",
-    unexpectedTruncated: "(showing first 1000)",
+    unexpectedTruncated: "(showing first 5000)",
     unexpectedRescan: "Rescan",
     unexpectedEmpty: "No unexpected unindexed files found",
     unexpectedStorageUnbound: "No R2 or S3 storage is configured to scan",

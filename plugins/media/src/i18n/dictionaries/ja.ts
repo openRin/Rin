@@ -51,7 +51,7 @@ export const mediaAdmin = {
     unexpectedBanner:
       "これらのファイルは {{backend}} ストレージ（プレフィックス: {{prefix}}）に存在しますが、メディアDBに未登録です。",
     unexpectedCountSize: "{{count}} 件の未登録ファイル（合計 {{size}}）",
-    unexpectedTruncated: "（先頭 1000 件のみ表示）",
+    unexpectedTruncated: "（先頭 5000 件のみ表示）",
     unexpectedRescan: "再スキャン",
     unexpectedEmpty: "未登録ファイルは見つかりませんでした",
     unexpectedStorageUnbound: "R2 または S3 ストレージが設定されていないためスキャンできません",

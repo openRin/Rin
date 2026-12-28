@@ -44,7 +44,7 @@ async function enqueueMediaBatchDelete(
 export function registerMediaAssetRoutes(app: Router<ServerEnv>): void {
   app.get("/", async (c) => {
     const user = c.get("user")!;
-    const pagination = parseOptionalPagination(c, { defaultLimit: 20, maxLimit: 100 });
+    const pagination = parseOptionalPagination(c, { defaultLimit: 20, maxLimit: 200 });
     const { items, total } = await listMediaWithReferenceCountsAndS3(c.get("rawDb"), {
       ...(isAdmin(user.role) ? {} : { uploaderId: user.id }),
       limit: pagination?.limit ?? 200,

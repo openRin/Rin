@@ -51,7 +51,7 @@ export const mediaAdmin = {
     unexpectedBanner:
       "以下文件存在于 {{backend}} 存储（前缀：{{prefix}}）中，但未在媒体库数据库中索引。",
     unexpectedCountSize: "共 {{count}} 个非预期文件，总计 {{size}}",
-    unexpectedTruncated: "（仅展示前 1000 条）",
+    unexpectedTruncated: "（仅展示前 5000 条）",
     unexpectedRescan: "重新扫描",
     unexpectedEmpty: "未发现索引范围之外的非预期文件",
     unexpectedStorageUnbound: "当前未配置 R2 或 S3 对象存储，无法扫描非预期文件",
