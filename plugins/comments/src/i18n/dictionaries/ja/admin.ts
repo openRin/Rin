@@ -57,7 +57,7 @@ export const commentsAdmin = {
       "https:// のみ対応。デフォルトは https://www.gravatar.com/avatar/。https://cravatar.cn/avatar/ や https://weavatar.com/avatar/ などのミラーも指定できます。",
     commentsImagesEnabled: "ゲストによるコメントへの画像添付を許可",
     commentsImagesEnabledDesc:
-      "デフォルトは無効です。画像はブラウザ側で圧縮され、R2 メディアライブラリとは隔離された D1 に Base64 保存されます（合計 50 MB 上限・時間当たりレート制限付き）。",
+      "デフォルトは無効です。画像はブラウザ側で圧縮され、R2 メディアライブラリとは隔離された D1 に Base64 保存されます（合計 50 MB 上限・Cloudflare RATE_LIMITER エッジ制限対応）。",
     commentsImagesRequireApproval: "画像付きコメントに承認を必須とする",
     commentsImagesRequireApprovalDesc:
       "有効にすると、管理者以外の画像付きコメントは承認待ちになり、承認されるまで公開画像 URL は 404 を返します。",
@@ -66,6 +66,9 @@ export const commentsAdmin = {
     commentsImageMaxSizeKb: "圧縮後の画像サイズ上限（KB）",
     commentsImageMaxSizeKbDesc:
       "ブラウザ圧縮後およびサーバー側で検証されます。範囲: 32〜512 KB（デフォルト 200 KB）。",
+    commentsRateLimiterMissingTitle: "Cloudflare RATE_LIMITER バインディングが未設定です",
+    commentsRateLimiterMissingDesc:
+      "Workers のメモリ内レート制限は無効であり、D1 での制限は読み書きを増幅します。wrangler.jsonc（またはダッシュボード）で Cloudflare RATE_LIMITER を設定してください：",
   },
   adminConfirm: {
     deleteCommentTitle: "コメントを削除",

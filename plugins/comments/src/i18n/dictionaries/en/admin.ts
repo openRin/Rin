@@ -57,7 +57,7 @@ export const commentsAdmin = {
       "Must use https://. Defaults to https://www.gravatar.com/avatar/; mirrors such as https://cravatar.cn/avatar/ or https://weavatar.com/avatar/ are supported.",
     commentsImagesEnabled: "Allow guests to attach images in comments",
     commentsImagesEnabledDesc:
-      "Disabled by default. Images are compressed in the browser and stored isolated in D1 (separate from the R2 media library), with a 50 MB total cap and hourly rate limiting.",
+      "Disabled by default. Images are compressed in the browser and stored isolated in D1 (separate from the R2 media library), with a 50 MB total cap and Cloudflare RATE_LIMITER edge limiting.",
     commentsImagesRequireApproval: "Require approval for comments with images",
     commentsImagesRequireApprovalDesc:
       "When enabled, non-admin comments containing images enter pending review and their images return 404 publicly until approved.",
@@ -66,6 +66,9 @@ export const commentsAdmin = {
     commentsImageMaxSizeKb: "Max compressed image size (KB)",
     commentsImageMaxSizeKbDesc:
       "Applied per image after browser compression and verified server-side. Range: 32–512 KB (default 200 KB).",
+    commentsRateLimiterMissingTitle: "Cloudflare RATE_LIMITER binding not detected",
+    commentsRateLimiterMissingDesc:
+      "In-memory rate limiting is ineffective in Workers isolates. Bind Cloudflare's native RATE_LIMITER in wrangler.jsonc (or Dashboard) to enable edge rate limiting:",
   },
   adminConfirm: {
     deleteCommentTitle: "Delete comment",

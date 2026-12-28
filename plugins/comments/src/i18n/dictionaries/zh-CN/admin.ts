@@ -56,7 +56,7 @@ export const commentsAdmin = {
       "须为 https:// 地址；默认 https://www.gravatar.com/avatar/，也可填写 https://cravatar.cn/avatar/ 或 https://weavatar.com/avatar/ 等镜像。",
     commentsImagesEnabled: "允许访客在评论中上传图片",
     commentsImagesEnabledDesc:
-      "默认关闭。图片会在浏览器端本地压缩后以 Base64 独立存储在 D1（与 R2 媒体库隔离），内置 50 MB 总容量上限与每小时频控。",
+      "默认关闭。图片会在浏览器端本地压缩后以 Base64 独立存储在 D1（与 R2 媒体库隔离），内置 50 MB 总容量上限并接入 Cloudflare RATE_LIMITER 边缘限流。",
     commentsImagesRequireApproval: "含图片的评论必须先审后发",
     commentsImagesRequireApprovalDesc:
       "开启后，非管理员提交的含图评论将进入待审队列，且审核通过前公开图片接口返回 404，避免被当作免费图床。",
@@ -65,6 +65,9 @@ export const commentsAdmin = {
     commentsImageMaxSizeKb: "单张压缩后大小上限（KB）",
     commentsImageMaxSizeKbDesc:
       "浏览器压缩后与服务端双重校验。允许范围：32–512 KB（默认 200 KB）。",
+    commentsRateLimiterMissingTitle: "未检测到 Cloudflare RATE_LIMITER 绑定",
+    commentsRateLimiterMissingDesc:
+      "Workers 生命周期极短，内存限频无效且 D1 限频会放大读写。请在 wrangler.jsonc（或控制台）添加 Cloudflare 原生 RATE_LIMITER 绑定以启用边缘限流：",
   },
   adminConfirm: {
     deleteCommentTitle: "删除评论",

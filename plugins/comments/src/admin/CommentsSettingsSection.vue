@@ -51,6 +51,9 @@ function clampField(
 }
 
 const numberText = (val: unknown) => (val === undefined || val === null ? "" : String(val));
+const rateLimiterBound = computed(
+  () => (comments.value as Record<string, unknown>).rateLimiterBound,
+);
 </script>
 
 <template>
@@ -171,6 +174,23 @@ const numberText = (val: unknown) => (val === undefined || val === null ? "" : S
           {{ t("adminSettings.commentsImageMaxSizeKbDesc") }}
         </p>
       </RinColumn>
+      <RinColumn v-if="rateLimiterBound === false" :gap="2" class="rin-comments-nested-settings">
+        <div class="rin-comments-limiter-notice">
+          <p class="rin-text" data-size="xs" data-weight="semibold" style="margin: 0;">
+            {{ t("adminSettings.commentsRateLimiterMissingTitle") }}
+          </p>
+          <p class="rin-text" data-size="xs" data-tone="muted" style="margin: 0.25rem 0 0; line-height: 1.5;">
+            {{ t("adminSettings.commentsRateLimiterMissingDesc") }}
+          </p>
+          <pre class="rin-comments-limiter-code"><code>"ratelimits": [
+  {
+    "name": "RATE_LIMITER",
+    "namespace_id": "1001",
+    "simple": { "limit": 60, "period": 60 }
+  }
+]</code></pre>
+        </div>
+      </RinColumn>
     </template>
   </AdminSectionCard>
 </template>
@@ -189,5 +209,24 @@ const numberText = (val: unknown) => (val === undefined || val === null ? "" : S
 
 .rin-comments-nested-settings {
   padding-left: 1.5rem;
+}
+
+.rin-comments-limiter-notice {
+  padding: 0.75rem 0.875rem;
+  border: 1px solid var(--rin-border);
+  border-radius: var(--rin-radius-md);
+  background: var(--rin-surface);
+}
+
+.rin-comments-limiter-code {
+  margin: 0.5rem 0 0;
+  padding: 0.5rem 0.625rem;
+  border: 1px solid var(--rin-border);
+  border-radius: var(--rin-radius-sm);
+  background: var(--rin-surface-muted);
+  color: var(--rin-text);
+  font-size: 0.75rem;
+  line-height: 1.45;
+  overflow-x: auto;
 }
 </style>

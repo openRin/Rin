@@ -7,7 +7,7 @@
 - **Static SSR + lightweight island**: Renders approved threads in SSR HTML; opens a desktop **Popover** or mobile **Drawer** only when replying or commenting.
 - **Reader-friendly UX**: **Newest-first** by default with a persistent sort toggle, `#comment-<id>` scroll-and-highlight, guest profile memory, local drafts, and pending comment preview.
 - **Spam protection & moderation**: Approval queue toggle, cooldown timer, 20 req / 60s rate limit, and Turnstile verification.
-- **Optional image attachments (disabled by default)**: When enabled, guests can paste, drop, or select images compressed in-browser and stored isolated in D1 `comment_images` (separate from the R2 media library), protected by forced moderation, hourly rate limits, magic-byte validation, and a 50 MB total cap.
+- **Optional image attachments (disabled by default)**: When enabled, guests can paste, drop, or select images compressed in-browser and stored isolated in D1 `comment_images` (separate from the R2 media library; static HTML never inlines image Base64), protected by forced moderation, Cloudflare `RATE_LIMITER` edge limiting (admin settings show a `wrangler.jsonc` setup snippet when unbound), magic-byte validation, and a 50 MB total cap.
 - **Smart notifications**: Distinguishes admin alerts from direct reader emails, with Gravatar and custom mirror support.
 
 
@@ -62,7 +62,7 @@ All 5 events ship with 4-locale default templates, `#comment-<id>` anchors, and 
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/v1/comments?entryId=<id>` | Public | List approved comments for a visible entry (includes lightweight image metadata, never inline Base64) |
 | `GET` | `/api/v1/comments/images/:id` | Public | Lazy-serve approved comment images (`max-age=300, s-maxage=3600` cache, `nosniff` / `sandbox` headers; returns 404 when unapproved) |
-| `POST` | `/api/v1/comments` | Public / Member (20 / 60s; 5 / hr with images) | Submit comment/reply with optional atomic `images` (`comment:before-create`, Turnstile, cooldown, magic-byte validation, 50 MB quota check) |
+| `POST` | `/api/v1/comments` | Public / Member (Cloudflare `RATE_LIMITER`) | Submit comment/reply with optional atomic `images` (`comment:before-create`, Turnstile, cooldown, magic-byte validation, 50 MB quota check) |
 | `GET` | `/api/v1/admin/comments/images/:id` | `comments:moderate` | Admin preview for comment images of any moderation status (`private, no-store`) |
 | `GET` | `/api/v1/admin/comments/entries` | `comments:moderate` | Comment counts aggregated per entry |
 | `GET` | `/api/v1/admin/comments` | `comments:moderate` | List comments (`status`, `entryId`, pagination default 20 / max 100) |

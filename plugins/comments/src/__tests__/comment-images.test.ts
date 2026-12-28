@@ -26,6 +26,7 @@ import {
 import { createAdminCommentsRoutes } from "../server/routes-admin.ts";
 import { createPublicCommentsRoutes } from "../server/routes-public.ts";
 import {
+  commentsSettingsSection,
   DEFAULT_COMMENT_IMAGE_MAX_COUNT,
   DEFAULT_COMMENT_IMAGE_MAX_SIZE_KB,
   DEFAULT_COMMENTS_CONFIG,
@@ -69,6 +70,7 @@ function createHarness(
     commentsConfig?: Record<string, unknown>;
     withImagesTable?: boolean;
     withRateLimiter?: boolean;
+    rateLimiter?: { limit(input: { key: string }): Promise<{ success: boolean }> };
   } = {},
 ) {
   const defaultIp = `203.0.113.${nextTestIpOctet++}`;
@@ -147,15 +149,17 @@ function createHarness(
   const env = {
     DB: db,
     SITE_ORIGIN: "https://blog.example.com",
-    ...(opts.withRateLimiter === false
-      ? {}
-      : {
-          RATE_LIMITER: {
-            async limit() {
-              return { success: true };
+    ...(opts.rateLimiter
+      ? { RATE_LIMITER: opts.rateLimiter }
+      : opts.withRateLimiter === false
+        ? {}
+        : {
+            RATE_LIMITER: {
+              async limit() {
+                return { success: true };
+              },
             },
-          },
-        }),
+          }),
   } as unknown as ServerEnv["Bindings"];
 
   async function req(path: string, init?: RequestInit, ip = defaultIp) {
@@ -368,10 +372,19 @@ describe("comment images API & anti-abuse guards", () => {
     expect(remaining.cnt).toBe(0);
   });
 
-  test("enforces hourly per-IP image-comment rate limit for guests", async () => {
+  test("enforces Cloudflare RATE_LIMITER binding for image comments and reports binding status in toAdmin", async () => {
+    const counts = new Map<string, number>();
     const h = createHarness({
-      withRateLimiter: false,
       commentsConfig: { imagesEnabled: true, imagesRequireApproval: false },
+      rateLimiter: {
+        async limit({ key }) {
+          const next = (counts.get(key) ?? 0) + 1;
+          counts.set(key, next);
+          return {
+            success: !key.startsWith("comments:image-create:") || next <= COMMENT_IMAGE_RATE_LIMIT,
+          };
+        },
+      },
     });
     const ip = "198.51.100.77";
     for (let i = 0; i < COMMENT_IMAGE_RATE_LIMIT; i += 1) {
@@ -405,6 +418,42 @@ describe("comment images API & anti-abuse guards", () => {
     );
     expect(blockedRes.status).toBe(429);
     expect(blockedRes.headers.get("Retry-After")).toBeTruthy();
+
+    // Unbound RATE_LIMITER passes through without in-memory state (and exposes rateLimiterBound=false in admin)
+    const unbound = createHarness({
+      withRateLimiter: false,
+      commentsConfig: { imagesEnabled: true, imagesRequireApproval: false },
+    });
+    const unboundRes = await unbound.req("/v1/comments", {
+      method: "POST",
+      body: JSON.stringify({
+        entryId: 1,
+        guestName: "Guest",
+        content: "No limiter binding",
+        images: [{ dataUrl: TINY_PNG_DATA_URL, width: 1, height: 1 }],
+      }),
+    });
+    expect(unboundRes.status).toBe(201);
+
+    expect(commentsSettingsSection.read({ byKey: new Map(), env: {} })).toMatchObject({
+      rateLimiterBound: false,
+      rateLimiterBindingName: null,
+    });
+    expect(
+      commentsSettingsSection.read({
+        byKey: new Map(),
+        env: {
+          RATE_LIMITER: {
+            async limit() {
+              return { success: true };
+            },
+          },
+        },
+      }),
+    ).toMatchObject({
+      rateLimiterBound: true,
+      rateLimiterBindingName: "RATE_LIMITER",
+    });
   });
 
   test("enforces 50 MB global storage quota and handles missing table cleanly", async () => {
