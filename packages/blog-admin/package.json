@@ -1,6 +1,6 @@
 {
   "name": "@openrin/blog-admin",
-  "version": "1.2.15-dev",
+  "version": "1.2.15",
   "description": "Blog-specific admin editor, AI translation, and media upload helpers for Rin Admin plugins.",
   "license": "MIT",
   "repository": {
@@ -31,15 +31,15 @@
     "vue": "^3.5.0"
   },
   "dependencies": {
-    "@openrin/contracts": "1.2.14",
-    "@openrin/i18n": "1.2.14",
-    "@openrin/markdown": "1.2.14",
-    "@openrin/ui": "1.2.14",
+    "@openrin/contracts": "1.2.15",
+    "@openrin/i18n": "1.2.15",
+    "@openrin/markdown": "1.2.15",
+    "@openrin/ui": "1.2.15",
     "lucide-vue-next": "^1.0.0",
-    "@openrin/admin-runtime": "1.2.14",
-    "@openrin/admin-ui": "1.2.14",
+    "@openrin/admin-runtime": "1.2.15",
+    "@openrin/admin-ui": "1.2.15",
     "@openrin/blog-core": "workspace:*",
-    "@openrin/web-host": "1.2.14"
+    "@openrin/web-host": "1.2.15"
   },
   "devDependencies": {
     "@types/bun": "latest",

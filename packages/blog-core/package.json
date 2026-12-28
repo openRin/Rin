@@ -1,6 +1,6 @@
 {
   "name": "@openrin/blog-core",
-  "version": "1.2.15-dev",
+  "version": "1.2.15",
   "description": "@openrin/blog-core package for Rin",
   "license": "MIT",
   "repository": {
@@ -36,12 +36,12 @@
     "test": "bun test"
   },
   "dependencies": {
-    "@openrin/contracts": "1.2.14",
-    "@openrin/core": "1.2.14",
-    "@openrin/db": "1.2.14",
-    "@openrin/i18n": "1.2.14",
-    "@openrin/plugin-kernel": "1.2.14",
-    "@openrin/theme-sdk": "1.2.14"
+    "@openrin/contracts": "1.2.15",
+    "@openrin/core": "1.2.15",
+    "@openrin/db": "1.2.15",
+    "@openrin/i18n": "1.2.15",
+    "@openrin/plugin-kernel": "1.2.15",
+    "@openrin/theme-sdk": "1.2.15"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "latest",

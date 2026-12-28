@@ -1,6 +1,6 @@
 {
   "name": "@openrin/plugin-media",
-  "version": "1.2.15-dev",
+  "version": "1.2.15",
   "description": "Media asset uploads, variants, and storage management",
   "license": "MIT",
   "repository": {
@@ -35,18 +35,18 @@
     "vue-router": "^5.0.0"
   },
   "dependencies": {
-    "@openrin/contracts": "1.2.14",
-    "@openrin/core": "1.2.14",
-    "@openrin/db": "1.2.14",
-    "@openrin/plugin-kernel": "1.2.14",
-    "@openrin/server": "1.2.14",
-    "@openrin/ui": "1.2.14",
+    "@openrin/contracts": "1.2.15",
+    "@openrin/core": "1.2.15",
+    "@openrin/db": "1.2.15",
+    "@openrin/plugin-kernel": "1.2.15",
+    "@openrin/server": "1.2.15",
+    "@openrin/ui": "1.2.15",
     "lucide-vue-next": "^1.0.0",
-    "@openrin/admin-runtime": "1.2.14",
-    "@openrin/admin-ui": "1.2.14",
+    "@openrin/admin-runtime": "1.2.15",
+    "@openrin/admin-ui": "1.2.15",
     "@openrin/blog-core": "workspace:*",
-    "@openrin/jsx": "1.2.14",
-    "@openrin/i18n": "1.2.14"
+    "@openrin/jsx": "1.2.15",
+    "@openrin/i18n": "1.2.15"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "latest",
