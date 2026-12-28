@@ -13,6 +13,9 @@ import { AppError, validateJson } from "@openrin/server/errors";
 import { deleteStorageObjectsBatch, listStorageObjects } from "@openrin/server/storage";
 import { guessMimeFromKey, parseS3ConfigWithDefault } from "./storage-helpers.ts";
 
+// Internal analytics spool objects share the media bucket but are not user media.
+const INTERNAL_ANALYTICS_SPOOL_PREFIX = "_rin_analytics_spool/";
+
 export function registerMediaUnexpectedRoutes(app: Router<ServerEnv>): void {
   app.get("/unexpected", async (c) => {
     const user = c.get("user")!;
@@ -36,7 +39,9 @@ export function registerMediaUnexpectedRoutes(app: Router<ServerEnv>): void {
 
     const listed = await listStorageObjects(c.env, s3Cfg, { prefix, maxObjects: 1000 });
     const candidateObjects = listed.items.filter(
-      (obj) => !(obj.key.endsWith("/") && obj.sizeBytes === 0),
+      (obj) =>
+        !(obj.key.endsWith("/") && obj.sizeBytes === 0) &&
+        !obj.key.startsWith(INTERNAL_ANALYTICS_SPOOL_PREFIX),
     );
     const candidateKeys = [...new Set(candidateObjects.map((obj) => obj.key))];
 
