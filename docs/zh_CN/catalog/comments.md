@@ -7,6 +7,7 @@
 - **静态直出 + 轻量交互岛**：SSR 首屏直接输出已审核评论树；点击回复/评论时才弹出桌面端 **Popover** 或移动端 **Drawer**。
 - **贴心阅读交互**：默认**最新倒序**并支持正/倒序切换（记住偏好）、锚点 `#comment-<id>` 平滑定位高亮、访客昵称/邮箱本地记忆、草稿自动保存以及待审核评论本地预览。
 - **反垃圾与审核**：内置先审后发开关、发言冷却时间、20 次/60 秒限流与 Turnstile 人机验证。
+- **可选图片附件（默认关闭）**：开启后支持粘贴、拖拽或选择图片，浏览器本地压缩后以 Base64 独立存入 D1 `comment_images` 表（与 R2 媒体库隔离），内置含图必审、每小时上传频控、Magic Byte 校验与 50 MB 总容量上限。
 - **完整通知矩阵**：自动区分管理端通知与读者直发邮件，支持 Gravatar 与自定义 CDN 镜像地址。
 
 
@@ -18,7 +19,7 @@
 
 ## 配置与通知规则
 
-前往 **管理后台 → 设置 → 评论设置**（存储键 `comments.config`）可配置全部 6 项参数：
+前往 **管理后台 → 设置 → 评论设置**（存储键 `comments.config`）可配置全部 10 项参数：
 
 | 设置项 | 默认值 | 说明 |
 | :--- | :--- | :--- |
@@ -28,6 +29,10 @@
 | `cooldownSeconds` | `20` | 访客连续评论冷却秒数（`0`–`3600`，管理员不受限） |
 | `gravatarEnabled` | `true` | 是否为访客评论与通知生成 Gravatar 头像 |
 | `gravatarBaseUrl` | 默认 Gravatar | 自定义头像镜像地址（可替换为国内可用镜像） |
+| `imagesEnabled` | `false` | 是否允许访客在评论中附加图片（默认关闭） |
+| `imagesRequireApproval` | `true` | 含图片的非管理员评论强制进入待审队列（未通过前公开图片接口返回 404） |
+| `imageMaxCount` | `2` | 单条评论允许附加的最大图片数量（`1`–`4`） |
+| `imageMaxSizeKb` | `200` | 单张压缩后图片最大字节数（`32`–`512` KB，服务端解码后二次校验） |
 
 ### 通知触发矩阵
 
@@ -48,15 +53,17 @@
 ### 能力与入口
 
 - 入口：`server`、`ssr`、`admin`、`styles`、`migrations`、`islands: { Comments: ./src/island.ts }`
-- `ownedTables`：`["comments"]`
+- `ownedTables`：`["comments", "comment_images"]`
 - 依赖与协作：`requiresServices: ["turnstile"]`；贡献 `analytics:overview-batch`（`pendingComments`）；发射 `comment:after-create` 供 `analytics-insights` 采集趋势。
 
 ### HTTP API
 
 | 方法 | 路径 | 权限 / 鉴权 | 说明 |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/comments?entryId=<id>` | 公开 | 获取已审核（`approved`）评论列表 |
-| `POST` | `/api/v1/comments` | 公开 / 登录（20 次/60s 限流） | 提交评论/回复（触发 `comment:before-create`、Turnstile、冷却校验、媒体引用同步与通知入队） |
+| `GET` | `/api/v1/comments?entryId=<id>` | 公开 | 获取已审核（`approved`）评论列表（含轻量图片元数据，不含 Base64） |
+| `GET` | `/api/v1/comments/images/:id` | 公开 | 懒加载已审核评论的公开图片（返回 `max-age=300, s-maxage=3600` 缓存及 `nosniff` / `sandbox` 安全头；未审核返回 404） |
+| `POST` | `/api/v1/comments` | 公开 / 登录（20 次/60s 限流；含图额外 5 次/小时） | 提交评论/回复（支持原子附加 `images`，触发 `comment:before-create`、Turnstile、冷却、Magic Byte 校验与 50 MB 容量检查） |
+| `GET` | `/api/v1/admin/comments/images/:id` | `comments:moderate` | 后台预览任意状态评论的图片（`private, no-store`） |
 | `GET` | `/api/v1/admin/comments/entries` | `comments:moderate` | 按文章聚合评论与待审数量 |
 | `GET` | `/api/v1/admin/comments` | `comments:moderate` | 列出评论（支持 `status`、`entryId` 与分页，默认 20 / 最大 100） |
 | `POST` | `/api/v1/admin/comments` | `comments:moderate` | 管理员直接创建/导入评论（跳过 Turnstile） |
@@ -74,10 +81,11 @@
 | `moderate_comment` | 是 | `comments:moderate` | 快捷置为 `pending` / `approved` / `rejected` |
 | `delete_comment` | 是 | `comments:moderate` | 按 ID 删除评论 |
 
-### 数据库表（`0001_init_comments.sql`）
+### 数据库表（`0001_init_comments.sql` / `0003_comment_images.sql` / `0019_comment_images.sql`）
 
 - `comments`：`id`、`entry_id`（级联删除）、`user_id`（可空）、`parent_id`、`guest_name`、`guest_email`、`guest_website`、`content`、`status`（`pending`/`approved`/`rejected`）、`created_at`、`updated_at`。
-- 索引：`comments_entry_status_idx (entry_id, status, created_at)`、`comments_created_at_idx (created_at DESC)`。
+- `comment_images`：`id`（UUID）、`comment_id`（级联删除）、`entry_id`（级联删除）、`sort_order`、`mime_type`（仅 `webp`/`jpeg`/`png`/`gif`）、`size_bytes`、`width`、`height`、`data_base64`、`created_at`。
+- 索引：`comments_entry_status_idx (entry_id, status, created_at)`、`comments_created_at_idx (created_at DESC)`、`comment_images_comment_order_idx (comment_id, sort_order, id)`、`comment_images_entry_id_idx (entry_id)`、`comment_images_size_bytes_idx (size_bytes)`。
 
 ### SSR、Island 与自定义事件
 

@@ -20,11 +20,18 @@ export const COMMENTS_TABLE_PROVENANCE: TableProvenanceRule = {
   insertRequireValue: "approved",
 };
 
+export const COMMENT_IMAGES_TABLE_PROVENANCE: TableProvenanceRule = {
+  table: "comment_images",
+  ignore: true,
+  privateFallback: true,
+};
+
 export const COMMENTS_SETTING_PROVENANCE_RULES: readonly SettingProvenanceRule[] = [
   { key: `${BLOG_SETTING_KEYS.COMMENTS_CONFIG}.requireApproval`, privateFallback: true },
   { key: `${BLOG_SETTING_KEYS.COMMENTS_CONFIG}.notifyOnReply`, privateFallback: true },
   { key: `${BLOG_SETTING_KEYS.COMMENTS_CONFIG}.notifyOnApproval`, privateFallback: true },
   { key: `${BLOG_SETTING_KEYS.COMMENTS_CONFIG}.cooldownSeconds`, privateFallback: true },
+  { key: `${BLOG_SETTING_KEYS.COMMENTS_CONFIG}.imagesRequireApproval`, privateFallback: true },
 ];
 
 export function captureCommentWrites(trace: Parameters<typeof captureWrites>[0]) {
@@ -35,7 +42,7 @@ export function captureCommentWrites(trace: Parameters<typeof captureWrites>[0])
       entry_id && !visible.has(entry_id) ? [`comments:entry:${entry_id}`] : [],
     );
     // A detach or bulk UPDATE returning no rows otherwise emits the table fallback.
-    const remove = new Set(["table:comments", ...hidden]);
+    const remove = new Set(["table:comments", "table:comment_images", ...hidden]);
     suppress((tag) => remove.has(tag));
     for (const id of visible) trace?.mutatedTags.add(`comments:entry:${id}`);
   };

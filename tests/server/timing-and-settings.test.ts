@@ -21,6 +21,9 @@ async function setupServerTestEnv() {
   sqlite.exec(
     readFileSync(resolve(import.meta.dir, "../../migrations/0005_media_variants.sql"), "utf8"),
   );
+  sqlite.exec(
+    readFileSync(resolve(import.meta.dir, "../../migrations/0019_comment_images.sql"), "utf8"),
+  );
 
   const now = new Date().toISOString();
   const passwordHash = await hashPassword("admin123456");

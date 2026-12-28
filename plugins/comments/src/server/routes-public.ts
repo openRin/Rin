@@ -2,14 +2,30 @@ import * as blog from "@openrin/blog-core";
 import * as contracts from "@openrin/blog-core/contracts";
 import type { InferOutput, RinD1Database } from "@openrin/contracts";
 import { Router } from "@openrin/contracts/router";
+import * as v from "@openrin/contracts/validate";
 import { DEFAULT_I18N_SETTINGS, isMissingTableError, SETTING_KEYS } from "@openrin/core";
 import { prepSql, sql } from "@openrin/db";
 import type { PluginRuntimeContext, TurnstileService } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
 import { resolveTaskQueue } from "@openrin/server/bindings";
-import { AppError, validateJson } from "@openrin/server/errors";
+import { AppError, validationErrorResponse } from "@openrin/server/errors";
 import { checkRateLimit, rateLimit } from "@openrin/server/rate-limit";
 import { safeJsonParse } from "@openrin/server/utils";
+import {
+  buildCommentImageResponse,
+  COMMENT_IMAGE_RATE_LIMIT,
+  COMMENT_IMAGE_RATE_WINDOW_SEC,
+  type CommentImageMetaRow,
+  checkCommentImagesStorageQuota,
+  checkLocalCommentImageRateLimit,
+  groupCommentImageRows,
+  insertCommentImages,
+  isValidCommentImageId,
+  MAX_COMMENT_POST_BODY_BYTES,
+  PUBLIC_COMMENT_IMAGE_CACHE_CONTROL,
+  parseAndValidateCommentImages,
+  readBoundedJsonBody,
+} from "./comment-images.ts";
 import * as notifications from "./comment-notifications.ts";
 import * as write from "./comment-write-helpers.ts";
 import { resolveCommentAvatar } from "./gravatar.ts";
@@ -64,6 +80,28 @@ export function createPublicCommentsRoutes(
 ) {
   const app = new Router<ServerEnv>();
 
+  app.get("/images/:id", async (c) => {
+    const id = c.req.param("id") ?? "";
+    if (!isValidCommentImageId(id)) throw new AppError("NOT_FOUND", 404, "comments.notFound");
+    const db = c.get("rawDb");
+    const sqlText = `SELECT ci.mime_type, ci.data_base64 FROM comment_images ci
+      INNER JOIN comments c ON c.id = ci.comment_id INNER JOIN entries e ON e.id = ci.entry_id
+      WHERE ci.id = ? AND c.status = 'approved' AND ${blog.PUBLIC_ENTRY_VIEWABLE_SQL} LIMIT 1`;
+    let row: { mime_type: string; data_base64: string } | null;
+    try {
+      row = await db.prepare(sqlText).bind(id).first<{ mime_type: string; data_base64: string }>();
+    } catch (err) {
+      if (isMissingTableError(err)) throw new AppError("NOT_FOUND", 404, "comments.notFound");
+      throw err;
+    }
+    if (!row) throw new AppError("NOT_FOUND", 404, "comments.notFound");
+    return buildCommentImageResponse(
+      row.mime_type,
+      row.data_base64,
+      PUBLIC_COMMENT_IMAGE_CACHE_CONTROL,
+    );
+  });
+
   app.get("/", async (c) => {
     const entryId = Number.parseInt(c.req.query("entryId") ?? "", 10);
     if (!Number.isFinite(entryId) || entryId < 1) {
@@ -74,16 +112,39 @@ export function createPublicCommentsRoutes(
       FROM comments c INNER JOIN entries e ON e.id = c.entry_id LEFT JOIN users u ON c.user_id = u.id
       WHERE c.entry_id = ? AND c.status = 'approved' AND ${blog.PUBLIC_ENTRY_VIEWABLE_SQL}
       ORDER BY c.created_at ASC, c.id ASC`;
+    const imagesSql = `SELECT ci.id, ci.comment_id, ci.sort_order, ci.mime_type, ci.size_bytes, ci.width, ci.height
+      FROM comment_images ci INNER JOIN comments c ON c.id = ci.comment_id
+      INNER JOIN entries e ON e.id = c.entry_id
+      WHERE c.entry_id = ? AND c.status = 'approved' AND ${blog.PUBLIC_ENTRY_VIEWABLE_SQL}
+      ORDER BY ci.comment_id ASC, ci.sort_order ASC, ci.id ASC`;
     try {
-      const [comments, config] = await db.batch([
-        db.prepare(listSql).bind(entryId),
-        prepSql(
-          db,
-          sql`SELECT value_json FROM site_settings WHERE key = ${COMMENTS_CONFIG} LIMIT 1`,
-        ),
-      ]);
+      const cfgStmt = prepSql(
+        db,
+        sql`SELECT value_json FROM site_settings WHERE key = ${COMMENTS_CONFIG} LIMIT 1`,
+      );
+      let comments: D1Result<unknown> | undefined;
+      let config: D1Result<unknown> | undefined;
+      let images: D1Result<unknown> | undefined;
+      try {
+        [comments, config, images] = await db.batch([
+          db.prepare(listSql).bind(entryId),
+          cfgStmt,
+          db.prepare(imagesSql).bind(entryId),
+        ]);
+      } catch (imgErr) {
+        if (!isMissingTableError(imgErr) || !/comment_images/i.test(String(imgErr))) throw imgErr;
+        [comments, config] = await db.batch([db.prepare(listSql).bind(entryId), cfgStmt]);
+      }
       const cfg = parseCommentsConfigJson(rows<{ value_json: string }>(config)[0]?.value_json);
       const items = rows<PublicCommentRow>(comments).map((row) => mapPublicCommentRow(row, cfg));
+      const imageRows = rows<CommentImageMetaRow>(images);
+      if (imageRows.length > 0) {
+        const imagesByComment = groupCommentImageRows(imageRows, "public");
+        for (const item of items) {
+          const imgs = imagesByComment.get(item.id);
+          if (imgs?.length) item.images = imgs;
+        }
+      }
       await hydrateCommentDtos(c.get("pluginHost"), db, { scope: "public", entryId, items });
       c.header("Cache-Control", "public, max-age=15, s-maxage=60, stale-while-revalidate=300");
       return c.json({ items });
@@ -97,7 +158,23 @@ export function createPublicCommentsRoutes(
   app.post(
     "/",
     rateLimit({ scope: "comments:create", limit: 20, windowSec: 60, skipAdmin: true }),
-    validateJson(contracts.CreateCommentSchema, "comments.invalidPayload"),
+    async (c, next) => {
+      let rawBody: unknown;
+      try {
+        rawBody = await readBoundedJsonBody(c.req.raw, MAX_COMMENT_POST_BODY_BYTES);
+      } catch (err) {
+        if (err instanceof AppError) throw err;
+        return validationErrorResponse(c, "comments.invalidPayload", [
+          { message: "Invalid JSON body" },
+        ]);
+      }
+      const parsed = v.safeParse(contracts.CreateCommentSchema, rawBody);
+      if (!parsed.success) {
+        return validationErrorResponse(c, "comments.invalidPayload", parsed.issues);
+      }
+      c._valid.json = parsed.output;
+      await next();
+    },
     async (c) => {
       const input = c.req.valid<CommentInput>("json");
       const { entryId, parentId, content, guestName, guestEmail } = input;
@@ -116,8 +193,37 @@ export function createPublicCommentsRoutes(
         throw AppError.raw("FORBIDDEN", 403, reason || "Comment rejected by plugin");
       }
 
+      const rawImages = input.images ?? [];
+      if (!isAdmin && rawImages.length > 0) {
+        const rateKey = user ? `user:${user.id}` : `ip:${request.ip}`;
+        const localLimit = checkLocalCommentImageRateLimit(
+          rateKey,
+          COMMENT_IMAGE_RATE_LIMIT,
+          COMMENT_IMAGE_RATE_WINDOW_SEC,
+        );
+        if (!localLimit.allowed) {
+          c.header("Retry-After", String(localLimit.retryAfterSec));
+          const params = { seconds: localLimit.retryAfterSec };
+          throw new AppError("RATE_LIMITED", 429, "comments.imageRateLimited", { params });
+        }
+        const { allowed, retryAfterSec: seconds } = await checkRateLimit(c.env, {
+          scope: "comments:image-create",
+          key: rateKey,
+          limit: COMMENT_IMAGE_RATE_LIMIT,
+          windowSec: COMMENT_IMAGE_RATE_WINDOW_SEC,
+        });
+        if (!allowed) {
+          c.header("Retry-After", String(seconds));
+          const params = { seconds };
+          throw new AppError("RATE_LIMITED", 429, "comments.imageRateLimited", { params });
+        }
+      }
+
       const db = c.get("db");
       const { entry, translations, parentRow, read, commentsCfg } = await preRead(db, input);
+      if (rawImages.length > 0 && !commentsCfg.imagesEnabled) {
+        throw new AppError("FORBIDDEN", 403, "comments.imagesDisabled");
+      }
       if (!isAdmin) {
         await getTurnstile?.()?.verifyWithConfig(
           read(TURNSTILE_PUBLIC, { enabled: false, siteKey: "" }),
@@ -148,10 +254,27 @@ export function createPublicCommentsRoutes(
         }
       }
 
-      const status = requireApproval && !isAdmin ? "pending" : "approved";
+      const parsedImages =
+        rawImages.length > 0
+          ? parseAndValidateCommentImages(
+              rawImages,
+              commentsCfg.imageMaxCount,
+              commentsCfg.imageMaxSizeKb,
+            )
+          : [];
+      const rawDb = c.get("rawDb");
+      if (parsedImages.length > 0) {
+        const incomingBytes = parsedImages.reduce((sum, img) => sum + img.sizeBytes, 0);
+        await checkCommentImagesStorageQuota(rawDb, incomingBytes);
+      }
+
+      const needsApproval =
+        !isAdmin &&
+        (requireApproval ||
+          (parsedImages.length > 0 && commentsCfg.imagesRequireApproval !== false));
+      const status = needsApproval ? "pending" : "approved";
       const author = user ?? { id: null, displayName: guestName.trim(), email: guestEmail.trim() };
       const now = new Date().toISOString();
-      const rawDb = c.get("rawDb");
       const { inserted: row } = await write.insertCommentRow({
         db,
         rawDb,
@@ -170,8 +293,36 @@ export function createPublicCommentsRoutes(
           updated_at: now,
         },
       });
+      let createdImages: contracts.CommentImageDTO[] = [];
+      if (parsedImages.length > 0) {
+        try {
+          createdImages = await insertCommentImages(rawDb, row.id, entryId, parsedImages, now);
+        } catch (err) {
+          await rawDb
+            .prepare("DELETE FROM comments WHERE id = ?")
+            .bind(row.id)
+            .run()
+            .catch((rollbackErr) => {
+              console.error(
+                "[comments] failed to roll back comment after image error:",
+                rollbackErr,
+              );
+            });
+          await rawDb
+            .prepare("DELETE FROM media_references WHERE ref_kind = 'comment' AND ref_id = ?")
+            .bind(row.id)
+            .run()
+            .catch((refErr) => {
+              if (!isMissingTableError(refErr)) {
+                console.error("[comments] failed to clean media refs on rollback:", refErr);
+              }
+            });
+          throw err;
+        }
+      }
       const avatar = resolveCommentAvatar(user?.avatarUrl, row.guest_email, commentsCfg);
       const dto = write.buildCreatedCommentDto(row, row.guest_name, avatar, Boolean(user));
+      if (createdImages.length > 0) dto.images = createdImages;
       const entries = read(ENTRIES_CONFIG, contracts.DEFAULT_ENTRIES_CONFIG);
       const pagePath = blog.buildEntryPath(entry, entries.postPermalinkFormat);
       const siteOrigin = write.resolveSiteOrigin(c.env.SITE_ORIGIN, c.req.url);

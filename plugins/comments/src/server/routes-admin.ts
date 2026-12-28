@@ -6,7 +6,11 @@ import {
 } from "@openrin/blog-core/contracts";
 import type { InferOutput, RinD1Database } from "@openrin/contracts";
 import { Router } from "@openrin/contracts/router";
-import { parseCacheEpochFromBatchResult, prepareCacheEpochBumpStatement } from "@openrin/core";
+import {
+  isMissingTableError,
+  parseCacheEpochFromBatchResult,
+  prepareCacheEpochBumpStatement,
+} from "@openrin/core";
 import { prepUpdate, type TableRow } from "@openrin/db";
 import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
@@ -15,6 +19,7 @@ import { resolveTaskQueue } from "@openrin/server/bindings";
 import { AppError, validateJson } from "@openrin/server/errors";
 import { parseIdParam, parseOptionalPagination } from "@openrin/server/utils";
 import { captureCommentWrites } from "../provenance.ts";
+import { loadCommentImagesByCommentIds, serveAdminCommentImage } from "./comment-images.ts";
 import { enqueueApprovedCommentNotifications } from "./comment-notifications.ts";
 import {
   parseIsoDateOrThrow,
@@ -35,6 +40,8 @@ import { parseCommentsConfigJson } from "./settings.ts";
 export function createAdminCommentsRoutes(emit?: PluginRuntimeContext["emit"]) {
   const app = new Router<ServerEnv>();
   app.use("*", requirePermission("comments:moderate"));
+
+  app.get("/images/:id", (c) => serveAdminCommentImage(c.get("rawDb"), c.req.param("id") ?? ""));
 
   app.get("/entries", async (c) => {
     const rawDb = c.get("rawDb");
@@ -129,6 +136,15 @@ export function createAdminCommentsRoutes(emit?: PluginRuntimeContext["emit"]) {
     const items = ((result?.results ?? []) as AdminCommentRow[]).map((r) =>
       mapAdminCommentRow(r, commentsCfg),
     );
+    const imagesByComment = await loadCommentImagesByCommentIds(
+      rawDb,
+      items.map((item) => item.id),
+      "admin",
+    );
+    for (const item of items) {
+      const imgs = imagesByComment.get(item.id);
+      if (imgs?.length) item.images = imgs;
+    }
     await hydrateCommentDtos(c.get("pluginHost"), rawDb, {
       scope: "admin",
       entryId: validEntryId ?? undefined,
@@ -190,6 +206,15 @@ export function createAdminCommentsRoutes(emit?: PluginRuntimeContext["emit"]) {
       if (!updatedRow?.id) {
         throw new AppError("NOT_FOUND", 404, "comments.notFound");
       }
+      if (input.status === "rejected") {
+        await rawDb
+          .prepare("DELETE FROM comment_images WHERE comment_id = ?")
+          .bind(id)
+          .run()
+          .catch((err) => {
+            if (!isMissingTableError(err)) throw err;
+          });
+      }
 
       refine([updatedRow], affectsPublic ? [updatedRow.entry_id] : []);
       const cacheEpoch = affectsPublic
@@ -237,16 +262,33 @@ export function createAdminCommentsRoutes(emit?: PluginRuntimeContext["emit"]) {
     const nowIso = new Date().toISOString();
 
     const refine = captureCommentWrites(c.get("writeProvenance"));
-    const [children, deleted] = await rawDb.batch<TableRow<"comments">>([
-      rawDb
-        .prepare(
-          "UPDATE comments SET parent_id = NULL WHERE parent_id = ? RETURNING entry_id, status",
-        )
-        .bind(id),
-      rawDb
-        .prepare("DELETE FROM comments WHERE id = ? RETURNING id, entry_id, content, status")
-        .bind(id),
-    ]);
+    let children: D1Result<TableRow<"comments">> | undefined;
+    let deleted: D1Result<TableRow<"comments">> | undefined;
+    try {
+      [, children, deleted] = await rawDb.batch<TableRow<"comments">>([
+        rawDb.prepare("DELETE FROM comment_images WHERE comment_id = ?").bind(id),
+        rawDb
+          .prepare(
+            "UPDATE comments SET parent_id = NULL WHERE parent_id = ? RETURNING entry_id, status",
+          )
+          .bind(id),
+        rawDb
+          .prepare("DELETE FROM comments WHERE id = ? RETURNING id, entry_id, content, status")
+          .bind(id),
+      ]);
+    } catch (err) {
+      if (!isMissingTableError(err)) throw err;
+      [children, deleted] = await rawDb.batch<TableRow<"comments">>([
+        rawDb
+          .prepare(
+            "UPDATE comments SET parent_id = NULL WHERE parent_id = ? RETURNING entry_id, status",
+          )
+          .bind(id),
+        rawDb
+          .prepare("DELETE FROM comments WHERE id = ? RETURNING id, entry_id, content, status")
+          .bind(id),
+      ]);
+    }
     const deletedRow = deleted?.results[0];
     if (!deletedRow) throw new AppError("NOT_FOUND", 404, "comments.notFound");
     const rows = [deletedRow, ...(children?.results ?? [])];

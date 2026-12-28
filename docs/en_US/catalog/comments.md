@@ -7,6 +7,7 @@
 - **Static SSR + lightweight island**: Renders approved threads in SSR HTML; opens a desktop **Popover** or mobile **Drawer** only when replying or commenting.
 - **Reader-friendly UX**: **Newest-first** by default with a persistent sort toggle, `#comment-<id>` scroll-and-highlight, guest profile memory, local drafts, and pending comment preview.
 - **Spam protection & moderation**: Approval queue toggle, cooldown timer, 20 req / 60s rate limit, and Turnstile verification.
+- **Optional image attachments (disabled by default)**: When enabled, guests can paste, drop, or select images compressed in-browser and stored isolated in D1 `comment_images` (separate from the R2 media library), protected by forced moderation, hourly rate limits, magic-byte validation, and a 50 MB total cap.
 - **Smart notifications**: Distinguishes admin alerts from direct reader emails, with Gravatar and custom mirror support.
 
 
@@ -18,7 +19,7 @@
 
 ## Settings & Notification Matrix
 
-Configure all 6 options under **Admin → Settings → Comments** (`comments.config`):
+Configure all 10 options under **Admin → Settings → Comments** (`comments.config`):
 
 | Setting | Default | Description |
 | :--- | :--- | :--- |
@@ -28,6 +29,10 @@ Configure all 6 options under **Admin → Settings → Comments** (`comments.con
 | `cooldownSeconds` | `20` | Minimum seconds between guest submissions (`0`–`3600`; admins exempt) |
 | `gravatarEnabled` | `true` | Generate Gravatar URLs for guest comments and notifications |
 | `gravatarBaseUrl` | Default Gravatar | Custom Gravatar mirror base URL |
+| `imagesEnabled` | `false` | Allow guests to attach images to comments (disabled by default) |
+| `imagesRequireApproval` | `true` | Force non-admin comments with images into `pending` (public image endpoint returns 404 until approved) |
+| `imageMaxCount` | `2` | Maximum attached images per comment (`1`–`4`) |
+| `imageMaxSizeKb` | `200` | Maximum compressed size per image (`32`–`512` KB, verified server-side after decoding) |
 
 ### Notification Matrix
 
@@ -48,15 +53,17 @@ All 5 events ship with 4-locale default templates, `#comment-<id>` anchors, and 
 ### Capabilities & Entrypoints
 
 - Entrypoints: `server`, `ssr`, `admin`, `styles`, `migrations`, `islands: { Comments: ./src/island.ts }`
-- `ownedTables`: `["comments"]`
+- `ownedTables`: `["comments", "comment_images"]`
 - Integrations: `requiresServices: ["turnstile"]`; contributes `pendingComments` to `analytics:overview-batch`; emits `comment:after-create` for `analytics-insights`.
 
 ### HTTP API
 
 | Method | Path | Auth / Permission | Description |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/comments?entryId=<id>` | Public | List approved comments for a visible entry |
-| `POST` | `/api/v1/comments` | Public / Member (20 / 60s) | Submit comment/reply (`comment:before-create`, Turnstile, cooldown, media refs, notifications) |
+| `GET` | `/api/v1/comments?entryId=<id>` | Public | List approved comments for a visible entry (includes lightweight image metadata, never inline Base64) |
+| `GET` | `/api/v1/comments/images/:id` | Public | Lazy-serve approved comment images (`max-age=300, s-maxage=3600` cache, `nosniff` / `sandbox` headers; returns 404 when unapproved) |
+| `POST` | `/api/v1/comments` | Public / Member (20 / 60s; 5 / hr with images) | Submit comment/reply with optional atomic `images` (`comment:before-create`, Turnstile, cooldown, magic-byte validation, 50 MB quota check) |
+| `GET` | `/api/v1/admin/comments/images/:id` | `comments:moderate` | Admin preview for comment images of any moderation status (`private, no-store`) |
 | `GET` | `/api/v1/admin/comments/entries` | `comments:moderate` | Comment counts aggregated per entry |
 | `GET` | `/api/v1/admin/comments` | `comments:moderate` | List comments (`status`, `entryId`, pagination default 20 / max 100) |
 | `POST` | `/api/v1/admin/comments` | `comments:moderate` | Admin create/import (bypasses Turnstile) |
@@ -74,10 +81,11 @@ All 5 events ship with 4-locale default templates, `#comment-<id>` anchors, and 
 | `moderate_comment` | Yes | `comments:moderate` | Set `pending` / `approved` / `rejected` |
 | `delete_comment` | Yes | `comments:moderate` | Delete by ID |
 
-### Database Table (`0001_init_comments.sql`)
+### Database Tables (`0001_init_comments.sql` / `0003_comment_images.sql` / `0019_comment_images.sql`)
 
 - `comments`: `id`, `entry_id` (cascade delete), `user_id` (nullable), `parent_id`, `guest_name`, `guest_email`, `guest_website`, `content`, `status` (`pending`/`approved`/`rejected`), `created_at`, `updated_at`.
-- Indexes: `comments_entry_status_idx (entry_id, status, created_at)`, `comments_created_at_idx (created_at DESC)`.
+- `comment_images`: `id` (UUID), `comment_id` (cascade delete), `entry_id` (cascade delete), `sort_order`, `mime_type` (`webp`/`jpeg`/`png`/`gif` only), `size_bytes`, `width`, `height`, `data_base64`, `created_at`.
+- Indexes: `comments_entry_status_idx (entry_id, status, created_at)`, `comments_created_at_idx (created_at DESC)`, `comment_images_comment_order_idx (comment_id, sort_order, id)`, `comment_images_entry_id_idx (entry_id)`, `comment_images_size_bytes_idx (size_bytes)`.
 
 ### SSR, Island & Hooks
 

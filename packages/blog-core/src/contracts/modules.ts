@@ -10,6 +10,15 @@ export interface CommentMetaItem {
   key?: string;
 }
 
+export interface CommentImageDTO {
+  id: string;
+  url: string;
+  mimeType: string;
+  sizeBytes: number;
+  width?: number;
+  height?: number;
+}
+
 export interface CommentDTO {
   id: number;
   entryId: number;
@@ -21,6 +30,7 @@ export interface CommentDTO {
   content: string;
   status: CommentStatus;
   createdAt: string;
+  images?: CommentImageDTO[];
   meta?: CommentMetaItem[];
   pluginMeta?: Record<string, unknown>;
 }
@@ -32,6 +42,14 @@ export interface AdminCommentDTO extends CommentDTO {
   guestEmail: string;
 }
 
+export const CommentImageUploadSchema = v.object({
+  dataUrl: v.pipe(v.string(), v.trim(), v.minLength(24), v.maxLength(750_000)),
+  width: v.optional(v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(8192)), 0),
+  height: v.optional(v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(8192)), 0),
+});
+
+export type CommentImageUploadInput = v.InferOutput<typeof CommentImageUploadSchema>;
+
 export const CreateCommentSchema = v.object({
   entryId: v.pipe(v.number(), v.integer(), v.minValue(1)),
   parentId: v.optional(v.nullable(v.pipe(v.number(), v.integer(), v.minValue(1))), null),
@@ -39,7 +57,8 @@ export const CreateCommentSchema = v.object({
   guestEmail: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(120)), ""),
   guestWebsite: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(240)), ""),
   content: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(4000)),
-  turnstileToken: v.optional(v.pipe(v.string(), v.trim()), ""),
+  turnstileToken: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(4096)), ""),
+  images: v.optional(v.pipe(v.array(CommentImageUploadSchema), v.maxLength(4)), []),
 });
 
 export const ModerateCommentSchema = v.object({
@@ -173,7 +192,7 @@ export const ApplyFriendSchema = v.object({
   avatarUrl: FriendAvatarUrlSchema,
   siteUrl: FriendHttpUrlSchema,
   rssUrl: v.optional(v.nullable(FriendHttpUrlSchema), null),
-  turnstileToken: v.optional(v.pipe(v.string(), v.trim()), ""),
+  turnstileToken: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(4096)), ""),
 });
 
 export const AdminFriendSchema = v.object({

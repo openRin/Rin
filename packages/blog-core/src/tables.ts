@@ -76,6 +76,18 @@ declare module "@openrin/db" {
       created_at: string;
       updated_at: string;
     };
+    comment_images: {
+      id: string;
+      comment_id: number;
+      entry_id: number;
+      sort_order: number;
+      mime_type: string;
+      size_bytes: number;
+      width: number;
+      height: number;
+      data_base64: string;
+      created_at: string;
+    };
     moments: {
       id: number;
       author_id: number;

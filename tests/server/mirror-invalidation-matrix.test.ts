@@ -252,7 +252,7 @@ async function setupHarness() {
   // 3. Seed two posts, two tags, two categories, one approved friend, one approved comment, and initialized comments.config
   sqlite.exec(`
     INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES
-      ('comments.config', '${JSON.stringify({ requireApproval: false, notifyOnReply: true, notifyOnApproval: true, cooldownSeconds: 20, gravatarEnabled: true, gravatarBaseUrl: "https://www.gravatar.com/avatar/" })}', 0, '${NOW}')
+      ('comments.config', '${JSON.stringify({ requireApproval: false, notifyOnReply: true, notifyOnApproval: true, cooldownSeconds: 20, gravatarEnabled: true, gravatarBaseUrl: "https://www.gravatar.com/avatar/", imagesEnabled: false, imageMaxCount: 2, imageMaxSizeKb: 200, imagesRequireApproval: true })}', 0, '${NOW}')
     ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json;
     INSERT INTO categories (id, slug, name, description, sort_order, created_at, updated_at) VALUES
       (1, 'notes', 'Notes', '', 0, '${NOW}', '${NOW}'),
@@ -763,6 +763,10 @@ describe("end-to-end mirror invalidation matrix (HTTP API → provenance → R2 
                 cooldownSeconds: unindexed ? 45 : 30,
                 gravatarEnabled: true,
                 gravatarBaseUrl: "https://www.gravatar.com/avatar/",
+                imagesEnabled: false,
+                imageMaxCount: 2,
+                imageMaxSizeKb: 200,
+                imagesRequireApproval: !unindexed,
               },
             },
           }),
@@ -771,6 +775,29 @@ describe("end-to-end mirror invalidation matrix (HTTP API → provenance → R2 
       );
       expect(commentsCfg.mode).toBe("none");
     }
+
+    // Toggling imagesEnabled (read by entry SSR) invalidates entry pages
+    const imagesToggle = await mutateAndInspect("/v1/admin/settings", {
+      method: "PATCH",
+      body: JSON.stringify({
+        sections: {
+          comments: {
+            requireApproval: false,
+            notifyOnReply: true,
+            notifyOnApproval: true,
+            cooldownSeconds: 30,
+            gravatarEnabled: true,
+            gravatarBaseUrl: "https://www.gravatar.com/avatar/",
+            imagesEnabled: true,
+            imageMaxCount: 2,
+            imageMaxSizeKb: 200,
+            imagesRequireApproval: true,
+          },
+        },
+      }),
+    });
+    expect(imagesToggle.mode).toBe("deps");
+    expect(imagesToggle.paths).toContain("/post/post-a");
 
     // Public friends.noticeMd refreshes only /friends
     const notice = await mutateAndInspect("/v1/admin/settings", {
