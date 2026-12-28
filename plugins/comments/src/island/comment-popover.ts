@@ -71,9 +71,12 @@ export function createCommentPopover(options: CommentPopoverOptions): CommentPop
 
   function onDocumentClick(event: Event): void {
     const target = event.target as HTMLElement | null;
+    const insidePath =
+      typeof event.composedPath === "function" && event.composedPath().includes(panel);
     if (
       !openState ||
       !target ||
+      insidePath ||
       panel.contains(target) ||
       target.closest?.("[data-rin-new-comment], [data-rin-comment-reply-id]")
     ) {

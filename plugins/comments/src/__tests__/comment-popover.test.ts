@@ -328,4 +328,33 @@ describe("createCommentPopover", () => {
 
     pop.destroy();
   });
+
+  test("keeps popover open when a clicked child detaches itself during bubbling (composedPath)", () => {
+    const form = new MockElement("form");
+    const detachedBtn = new MockElement("button");
+    const pop = createCommentPopover({
+      title: "Write comment",
+      closeLabel: "Cancel",
+      body: form as unknown as HTMLElement,
+    });
+    const anchor = new MockElement("button");
+    body.appendChild(anchor);
+    pop.open(anchor as unknown as HTMLElement);
+    expect(pop.isOpen()).toBe(true);
+
+    // Simulate clicking an image remove button that already detached itself before document click runs
+    emitDoc("click", detachedBtn, {
+      composedPath: () => [detachedBtn, form, pop.element],
+    });
+    expect(pop.isOpen()).toBe(true);
+
+    // Truly outside click with composedPath not containing panel still closes
+    const outside = new MockElement("div");
+    emitDoc("click", outside, {
+      composedPath: () => [outside, body],
+    });
+    expect(pop.isOpen()).toBe(false);
+
+    pop.destroy();
+  });
 });

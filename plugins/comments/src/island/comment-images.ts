@@ -217,7 +217,8 @@ export function createCommentImagePicker(
           },
           lucideSvg(X, 12),
         );
-        removeBtn.addEventListener("click", () => {
+        removeBtn.addEventListener("click", (event) => {
+          event.stopPropagation();
           items.splice(idx, 1);
           render();
           const buttons = listEl.querySelectorAll<HTMLButtonElement>(".rin-comment-upload-remove");
