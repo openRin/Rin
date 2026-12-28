@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { createTranslator } from "@openrin/i18n";
 import { renderHtmlDocument } from "@openrin/jsx";
 import themeClassic from "../index.ts";
@@ -80,5 +82,18 @@ describe("theme-classic Moments WeChat feed & pagination", () => {
     expect(html).toContain("classic-pagination");
     expect(html).toContain('href="/moments"');
     expect(html).toContain('href="/moments/page/3"');
+  });
+
+  test("preserves aspect ratio for tall markdown images in moments prose (#857)", () => {
+    const momentsLess = readFileSync(resolve(import.meta.dir, "../styles/_moments.less"), "utf8");
+    const proseImgMatch = momentsLess.match(
+      /\.classic-moment-prose\s*\{[\s\S]*?img:not\(\[data-rin-inline="1"\]\)\s*\{([\s\S]*?)\}/,
+    );
+    expect(proseImgMatch).not.toBeNull();
+    const proseImgBlock = proseImgMatch?.[1] ?? "";
+    expect(proseImgBlock).toContain("width: auto;");
+    expect(proseImgBlock).toContain("height: auto;");
+    expect(proseImgBlock).toContain("max-width: 16rem;");
+    expect(proseImgBlock).toContain("max-height: 18rem;");
   });
 });
