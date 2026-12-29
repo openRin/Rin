@@ -122,7 +122,7 @@ export const friendsLinksResourceSpec: AdminResourceSpec = {
           "zh-TW": { label: "頭像網址" },
           ja: { label: "アバター URL" },
         },
-        type: "url",
+        type: "string",
         required: true,
       },
       {

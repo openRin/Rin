@@ -12,12 +12,15 @@ import { renderNode } from "@openrin/jsx";
 import { createKernel } from "@openrin/plugin-kernel";
 import type { TurnstileService } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
-import { handleAppError } from "@openrin/server/errors";
+import { D1_SKIP_BOOKMARK_HEADER } from "@openrin/server/d1-session";
+import { AppError, handleAppError } from "@openrin/server/errors";
 import { createSqliteD1Mock } from "../../../../tests/server/d1-mock.ts";
 import { registerCommentsServerErrors } from "../i18n/server-errors.ts";
+import { createCommentImagePicker } from "../island/comment-images.ts";
 import { COMMENT_IMAGES_TABLE_PROVENANCE } from "../provenance.ts";
 import {
   COMMENT_IMAGE_RATE_LIMIT,
+  COMMENT_IMAGE_RATE_WINDOW_SEC,
   MAX_COMMENT_IMAGES_TOTAL_BYTES,
   MAX_COMMENT_POST_BODY_BYTES,
   PUBLIC_COMMENT_IMAGE_CACHE_CONTROL,
@@ -71,6 +74,7 @@ function createHarness(
     withImagesTable?: boolean;
     withRateLimiter?: boolean;
     rateLimiter?: { limit(input: { key: string }): Promise<{ success: boolean }> };
+    turnstileVerify?: TurnstileService["verifyWithConfig"];
   } = {},
 ) {
   const defaultIp = `203.0.113.${nextTestIpOctet++}`;
@@ -138,7 +142,7 @@ function createHarness(
 
   const turnstile: TurnstileService = {
     async verify() {},
-    async verifyWithConfig() {},
+    verifyWithConfig: opts.turnstileVerify ?? (async () => {}),
   };
   root.route(
     "/v1/comments",
@@ -417,7 +421,8 @@ describe("comment images API & anti-abuse guards", () => {
       ip,
     );
     expect(blockedRes.status).toBe(429);
-    expect(blockedRes.headers.get("Retry-After")).toBeTruthy();
+    expect(COMMENT_IMAGE_RATE_WINDOW_SEC).toBe(60);
+    expect(blockedRes.headers.get("Retry-After")).toBe("60");
 
     // Unbound RATE_LIMITER passes through without in-memory state (and exposes rateLimiterBound=false in admin)
     const unbound = createHarness({
@@ -540,6 +545,9 @@ describe("comment images API & anti-abuse guards", () => {
     );
     expect(html).toContain("data-rin-comment-images");
     expect(html).toContain("data-rin-lightbox-group");
+    expect(html).toContain('class="rin-comment-image-btn"');
+    expect(html).toContain('type="button"');
+    expect(html).toContain('aria-label="comments.imageAlt"');
     expect(html).toContain("data-rin-lightbox-target");
     expect(html).toContain('loading="lazy"');
     expect(html).toContain("/api/v1/comments/images/00000000-0000-0000-0000-000000000001");
@@ -633,5 +641,229 @@ describe("comment images API & anti-abuse guards", () => {
       .query("SELECT COUNT(*) AS cnt FROM comment_images WHERE comment_id = ?")
       .get(created2.comment.id) as { cnt: number };
     expect(countAfterBatchReject.cnt).toBe(0);
+  });
+
+  test("does not consume image rate-limit bucket on disabled images, Turnstile failure, or missing entry", async () => {
+    const imageLimitKeys: string[] = [];
+    const rateLimiter = {
+      async limit({ key }: { key: string }) {
+        if (key.startsWith("comments:image-create:")) imageLimitKeys.push(key);
+        return { success: true };
+      },
+    };
+    const imgPayload = {
+      guestName: "Alice",
+      content: "Image test",
+      images: [{ dataUrl: TINY_PNG_DATA_URL, width: 1, height: 1 }],
+    };
+
+    // 1. imagesEnabled = false -> 403 before rate-limit consumption
+    const disabled = createHarness({
+      commentsConfig: { imagesEnabled: false },
+      rateLimiter,
+    });
+    const disabledRes = await disabled.req("/v1/comments", {
+      method: "POST",
+      body: JSON.stringify({ ...imgPayload, entryId: 1 }),
+    });
+    expect(disabledRes.status).toBe(403);
+    expect(imageLimitKeys).toHaveLength(0);
+
+    // 2. Turnstile rejection -> 403 before rate-limit consumption
+    const badTurnstile = createHarness({
+      commentsConfig: { imagesEnabled: true },
+      rateLimiter,
+      turnstileVerify: async () => {
+        throw AppError.raw("FORBIDDEN", 403, "Turnstile verification failed");
+      },
+    });
+    const turnstileRes = await badTurnstile.req("/v1/comments", {
+      method: "POST",
+      body: JSON.stringify({ ...imgPayload, entryId: 1 }),
+    });
+    expect(turnstileRes.status).toBe(403);
+    expect(imageLimitKeys).toHaveLength(0);
+
+    // 3. Non-existent entry -> 404 before rate-limit consumption
+    const missingEntry = createHarness({
+      commentsConfig: { imagesEnabled: true },
+      rateLimiter,
+    });
+    const missingRes = await missingEntry.req("/v1/comments", {
+      method: "POST",
+      body: JSON.stringify({ ...imgPayload, entryId: 9999 }),
+    });
+    expect(missingRes.status).toBe(404);
+    expect(imageLimitKeys).toHaveLength(0);
+
+    // 4. Valid request consumes exactly one bucket hit
+    const validRes = await missingEntry.req("/v1/comments", {
+      method: "POST",
+      body: JSON.stringify({ ...imgPayload, entryId: 1 }),
+    });
+    expect(validRes.status).toBe(201);
+    expect(imageLimitKeys).toHaveLength(1);
+  });
+
+  test("sets X-Rin-Skip-D1-Bookmark only when newly created public comment is pending", async () => {
+    const pendingHarness = createHarness({
+      commentsConfig: { requireApproval: true },
+    });
+    const pendingRes = await pendingHarness.req("/v1/comments", {
+      method: "POST",
+      body: JSON.stringify({
+        entryId: 1,
+        guestName: "Guest",
+        content: "Awaiting moderation",
+      }),
+    });
+    expect(pendingRes.status).toBe(201);
+    expect(pendingRes.headers.get(D1_SKIP_BOOKMARK_HEADER)).toBe("1");
+
+    const approvedHarness = createHarness({
+      commentsConfig: { requireApproval: false },
+    });
+    const approvedRes = await approvedHarness.req("/v1/comments", {
+      method: "POST",
+      body: JSON.stringify({
+        entryId: 1,
+        guestName: "Guest",
+        content: "Immediately visible",
+      }),
+    });
+    expect(approvedRes.status).toBe(201);
+    expect(approvedRes.headers.get(D1_SKIP_BOOKMARK_HEADER)).toBeNull();
+  });
+
+  test("reduced-motion media query covers comment image and upload controls, and island resolves button triggers", () => {
+    const styles = readFileSync(resolve(import.meta.dir, "../styles.less"), "utf8");
+    const reducedMotionMatch = styles.match(
+      /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{([\s\S]*?)\n\}/,
+    );
+    expect(reducedMotionMatch).not.toBeNull();
+    const block = reducedMotionMatch?.[1] ?? "";
+    expect(block).toContain(".rin-comment-image");
+    expect(block).toContain(".rin-comment-image-btn");
+    expect(block).toContain(".rin-comment-upload-btn");
+
+    const islandDomSrc = readFileSync(resolve(import.meta.dir, "../island/island-dom.ts"), "utf8");
+    expect(islandDomSrc).toContain('class: "rin-comment-image-btn"');
+    const islandSrc = readFileSync(resolve(import.meta.dir, "../island.ts"), "utf8");
+    expect(islandSrc).toContain("button.rin-comment-image-btn");
+  });
+
+  test("image picker discards stale in-flight compression results after clear() or restore()", async () => {
+    const prevDocument = globalThis.document;
+    const prevCreateImageBitmap = (globalThis as { createImageBitmap?: unknown }).createImageBitmap;
+    const prevFileReader = globalThis.FileReader;
+    const prevNode = globalThis.Node;
+
+    class FakeEl {
+      tagName: string;
+      className = "";
+      hidden = false;
+      disabled = false;
+      value = "";
+      textContent = "";
+      type = "";
+      accept = "";
+      multiple = false;
+      files: File[] | null = null;
+      children: unknown[] = [];
+      dataset: Record<string, string> = {};
+      attributes = new Map<string, string>();
+      private listeners = new Map<string, Array<(ev: unknown) => void>>();
+      constructor(tag: string) {
+        this.tagName = tag.toUpperCase();
+      }
+      setAttribute(name: string, val: string) {
+        this.attributes.set(name, val);
+      }
+      append(...nodes: unknown[]) {
+        this.children.push(...nodes);
+      }
+      replaceChildren(...nodes: unknown[]) {
+        this.children = nodes;
+      }
+      querySelectorAll() {
+        return [];
+      }
+      focus() {}
+      addEventListener(type: string, fn: (ev: unknown) => void) {
+        const list = this.listeners.get(type) ?? [];
+        list.push(fn);
+        this.listeners.set(type, list);
+      }
+      emit(type: string, ev: unknown = {}) {
+        for (const fn of this.listeners.get(type) ?? []) fn(ev);
+      }
+    }
+
+    const createdInputs: FakeEl[] = [];
+    const decodeWaiters: Array<() => void> = [];
+
+    (globalThis as { Node?: unknown }).Node = FakeEl;
+    (globalThis as { document?: unknown }).document = {
+      createElement: (tag: string) => {
+        const node = new FakeEl(tag);
+        if (tag === "input") createdInputs.push(node);
+        return node;
+      },
+      createElementNS: (_ns: string, tag: string) => new FakeEl(tag),
+    };
+    (globalThis as { createImageBitmap?: unknown }).createImageBitmap = async () =>
+      await new Promise<{ width: number; height: number; close(): void }>((resolveBitmap) => {
+        decodeWaiters.push(() => resolveBitmap({ width: 1, height: 1, close() {} }));
+      });
+    (globalThis as { FileReader?: unknown }).FileReader = class {
+      result: string | null = null;
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      readAsDataURL() {
+        this.result = TINY_PNG_DATA_URL;
+        this.onload?.();
+      }
+    };
+
+    try {
+      const editor = new FakeEl("textarea") as unknown as HTMLTextAreaElement;
+      const picker = createCommentImagePicker({
+        editor,
+        maxCount: 2,
+        maxSizeKb: 200,
+        t: (key) => key,
+      });
+      const fileInput = createdInputs[0]!;
+      const file = new File([TINY_PNG_BYTES], "tiny.png", { type: "image/png" });
+
+      // Start compression, then clear before it resolves
+      fileInput.files = [file];
+      fileInput.emit("change");
+      expect(picker.isProcessing()).toBe(true);
+      expect(decodeWaiters).toHaveLength(1);
+
+      picker.clear();
+      expect(picker.isProcessing()).toBe(false);
+      decodeWaiters[0]?.();
+      await new Promise((r) => setTimeout(r, 15));
+      expect(picker.getPayload()).toHaveLength(0);
+
+      // Start compression, then restore a different draft before it resolves
+      fileInput.files = [file];
+      fileInput.emit("change");
+      expect(picker.isProcessing()).toBe(true);
+      expect(decodeWaiters).toHaveLength(2);
+
+      picker.restore([{ dataUrl: TINY_PNG_DATA_URL, sizeBytes: 68, width: 1, height: 1 }]);
+      expect(picker.isProcessing()).toBe(false);
+      decodeWaiters[1]!();
+      await new Promise((r) => setTimeout(r, 15));
+      expect(picker.getPayload()).toHaveLength(1);
+    } finally {
+      globalThis.document = prevDocument;
+      (globalThis as { createImageBitmap?: unknown }).createImageBitmap = prevCreateImageBitmap;
+      globalThis.FileReader = prevFileReader;
+      globalThis.Node = prevNode;
+    }
   });
 });

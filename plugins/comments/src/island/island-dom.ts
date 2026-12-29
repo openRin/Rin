@@ -225,33 +225,43 @@ function buildCommentElement(
     imagesNode = el(
       "div",
       { class: "rin-comment-images", dataset: { rinCommentImages: "", rinLightboxGroup: "" } },
-      ...previewUrls.map((src, idx) =>
-        el("img", {
-          class: "rin-comment-image",
-          src,
-          alt: t("comments.imageAlt", { index: idx + 1 }),
-          loading: "lazy",
-          decoding: "async",
-          dataset: { rinLightboxTarget: "" },
-        }),
-      ),
+      ...previewUrls.map((src, idx) => {
+        const alt = t("comments.imageAlt", { index: idx + 1 });
+        return el(
+          "button",
+          { type: "button", class: "rin-comment-image-btn", "aria-label": alt },
+          el("img", {
+            class: "rin-comment-image",
+            src,
+            alt,
+            loading: "lazy",
+            decoding: "async",
+            dataset: { rinLightboxTarget: "" },
+          }),
+        );
+      }),
     );
   } else if (!pending && comment.images && comment.images.length > 0) {
     imagesNode = el(
       "div",
       { class: "rin-comment-images", dataset: { rinCommentImages: "", rinLightboxGroup: "" } },
-      ...comment.images.map((img, idx) =>
-        el("img", {
-          class: "rin-comment-image",
-          src: img.url,
-          alt: t("comments.imageAlt", { index: idx + 1 }),
-          loading: "lazy",
-          decoding: "async",
-          ...(img.width ? { width: String(img.width) } : {}),
-          ...(img.height ? { height: String(img.height) } : {}),
-          dataset: { rinLightboxTarget: "" },
-        }),
-      ),
+      ...comment.images.map((img, idx) => {
+        const alt = t("comments.imageAlt", { index: idx + 1 });
+        return el(
+          "button",
+          { type: "button", class: "rin-comment-image-btn", "aria-label": alt },
+          el("img", {
+            class: "rin-comment-image",
+            src: img.url,
+            alt,
+            loading: "lazy",
+            decoding: "async",
+            ...(img.width ? { width: String(img.width) } : {}),
+            ...(img.height ? { height: String(img.height) } : {}),
+            dataset: { rinLightboxTarget: "" },
+          }),
+        );
+      }),
     );
   } else if (pending && comment.images && comment.images.length > 0) {
     imagesNode = el(

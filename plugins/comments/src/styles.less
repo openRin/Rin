@@ -647,7 +647,10 @@
   .rin-comments-fab,
   .rin-comments-drawer-backdrop,
   .rin-comments-drawer-panel,
-  .rin-comments-toc-btn {
+  .rin-comments-toc-btn,
+  .rin-comment-image-btn,
+  .rin-comment-image,
+  .rin-comment-upload-btn {
     transition: none;
   }
 
@@ -691,6 +694,26 @@
   padding-left: var(--rin-comment-body-indent, 2rem);
 }
 
+.rin-comment-image-btn {
+  display: inline-flex;
+  padding: 0;
+  border: 1px solid var(--rin-border);
+  border-radius: var(--rin-radius-md);
+  background: var(--rin-surface);
+  overflow: hidden;
+  cursor: zoom-in;
+  transition: opacity 150ms ease;
+
+  &:hover {
+    opacity: 0.9;
+  }
+
+  &:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--rin-accent) 55%, transparent);
+    outline-offset: 2px;
+  }
+}
+
 .rin-comment-image {
   display: block;
   max-width: min(14rem, 100%);
@@ -698,15 +721,8 @@
   width: auto;
   height: auto;
   object-fit: cover;
-  border-radius: var(--rin-radius-md);
-  border: 1px solid var(--rin-border);
-  background: var(--rin-surface);
   cursor: zoom-in;
   transition: opacity 150ms ease;
-
-  &:hover {
-    opacity: 0.9;
-  }
 }
 
 .rin-comment-images-pending {

@@ -178,6 +178,7 @@ export function createCommentImagePicker(
   const maxBytes = maxSizeKb * 1024;
   const items: PendingCommentImage[] = [];
   let processingCount = 0;
+  let generation = 0;
 
   const fileInput = el("input", {
     type: "file",
@@ -248,6 +249,7 @@ export function createCommentImagePicker(
       showToast(t("comments.imageLimitReached", { maxCount }), "error");
       return;
     }
+    const runGeneration = generation;
     const queue = files.slice(0, remaining);
     if (files.length > remaining) showToast(t("comments.imageLimitReached", { maxCount }), "error");
     processingCount += queue.length;
@@ -255,10 +257,15 @@ export function createCommentImagePicker(
     onChange?.();
     try {
       for (const file of queue) {
+        if (runGeneration !== generation) return;
         try {
           const compressed = await compressCommentImageFile(file, maxBytes);
-          items.push(compressed);
+          if (runGeneration !== generation) return;
+          if (items.length < maxCount) {
+            items.push(compressed);
+          }
         } catch (err) {
+          if (runGeneration !== generation) return;
           const code = err instanceof Error ? err.message : "";
           const msg =
             code === "UNSUPPORTED_TYPE"
@@ -266,13 +273,17 @@ export function createCommentImagePicker(
               : t("comments.imageCompressFailed", { maxSizeKb });
           showToast(msg, "error");
         } finally {
-          processingCount = Math.max(0, processingCount - 1);
-          render();
-          onChange?.();
+          if (runGeneration === generation) {
+            processingCount = Math.max(0, processingCount - 1);
+            render();
+            onChange?.();
+          }
         }
       }
     } finally {
-      fileInput.value = "";
+      if (runGeneration === generation) {
+        fileInput.value = "";
+      }
     }
   }
 
@@ -316,13 +327,17 @@ export function createCommentImagePicker(
     getPreviewUrls: () => items.map((item) => item.dataUrl),
     snapshot: () => items.slice(),
     restore: (next) => {
+      generation += 1;
+      processingCount = 0;
       items.length = 0;
-      items.push(...next);
+      items.push(...next.slice(0, maxCount));
       fileInput.value = "";
       render();
     },
     isProcessing: () => processingCount > 0,
     clear: () => {
+      generation += 1;
+      processingCount = 0;
       items.length = 0;
       fileInput.value = "";
       render();

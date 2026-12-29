@@ -106,17 +106,23 @@ export function CommentThread({
       {comment.images && comment.images.length > 0 && (
         <div class="rin-comment-images" data-rin-comment-images="" data-rin-lightbox-group="">
           {comment.images.map((img, idx) => (
-            <img
+            <button
               key={img.id}
-              class="rin-comment-image"
-              src={img.url}
-              alt={t("comments.imageAlt", { index: idx + 1 })}
-              loading="lazy"
-              decoding="async"
-              width={img.width}
-              height={img.height}
-              data-rin-lightbox-target=""
-            />
+              type="button"
+              class="rin-comment-image-btn"
+              aria-label={t("comments.imageAlt", { index: idx + 1 })}
+            >
+              <img
+                class="rin-comment-image"
+                src={img.url}
+                alt={t("comments.imageAlt", { index: idx + 1 })}
+                loading="lazy"
+                decoding="async"
+                width={img.width}
+                height={img.height}
+                data-rin-lightbox-target=""
+              />
+            </button>
           ))}
         </div>
       )}
