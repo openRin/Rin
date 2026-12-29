@@ -106,7 +106,13 @@ export function registerMediaUploadRoutes(app: Router<ServerEnv>): void {
         jsonBody && typeof jsonBody === "object"
           ? (jsonBody as Record<string, unknown>).blurhash
           : undefined;
-      const file = new File([bytes.buffer as ArrayBuffer], filename, { type: mimeType });
+      const fileBytes =
+        bytes.buffer instanceof ArrayBuffer &&
+        bytes.byteOffset === 0 &&
+        bytes.byteLength === bytes.buffer.byteLength
+          ? bytes.buffer
+          : bytes.slice();
+      const file = new File([fileBytes], filename, { type: mimeType });
       const item = await storeUploadedImage(c, file, user.id, {
         width: input.width,
         height: input.height,

@@ -147,12 +147,15 @@ export const mediaServerPlugin = defineServerPlugin({
                 },
               );
               if (!res.ok && !res.skipped && !qCtx.isFinalAttempt) {
-                throw new Error("Media compression failed");
+                throw new Error(res.error || "Media compression failed");
               }
               if (qCtx.job) {
                 if (res.skipped) await qCtx.job.advance("skipped");
                 else if (res.ok) await qCtx.job.advance("completed");
-                else await qCtx.job.advance("failed", { error: "Media compression failed" });
+                else
+                  await qCtx.job.advance("failed", {
+                    error: res.error || "Media compression failed",
+                  });
               }
             }
           },

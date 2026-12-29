@@ -8,6 +8,7 @@ import { SETTING_KEYS } from "@openrin/core";
 import type { TableRow } from "@openrin/db";
 import type { RinEnv } from "@openrin/server";
 import { resolveImagesBinding, resolveR2Bucket } from "@openrin/server/bindings";
+import { isD1ReadOnlyOrQuotaError } from "@openrin/server/errors";
 import { isGenericBinaryMime, sniffImageMimeFromBytes } from "@openrin/server/image-mime";
 import { DEFAULT_STORAGE_S3, type StoredStorageConfig } from "@openrin/server/settings-store";
 import { fetchS3Object } from "@openrin/server/storage";
@@ -28,6 +29,7 @@ export async function compressAssetWithImagesBinding(
   skipped?: boolean;
   generatedVariants: number;
   savedBytes: number;
+  error?: string;
 }> {
   try {
     const [assetRes, settingsRes, existingRes] = await db.batch([
@@ -258,11 +260,17 @@ export async function compressAssetWithImagesBinding(
 
     return { ok: true, generatedVariants: incoming.length, savedBytes };
   } catch (err) {
+    if (isD1ReadOnlyOrQuotaError(err)) {
+      throw err;
+    }
+    const errorMessage = err instanceof Error ? err.message : String(err);
     if (opts?.jobId && !opts.skipFailureRecord) {
       await recordCompressOutcome(db, opts.jobId, "failed", {
-        errorMessage: err instanceof Error ? err.message : String(err),
-      }).catch(() => {});
+        errorMessage,
+      }).catch((recordErr) => {
+        if (isD1ReadOnlyOrQuotaError(recordErr)) throw recordErr;
+      });
     }
-    return { ok: false, generatedVariants: 0, savedBytes: 0 };
+    return { ok: false, generatedVariants: 0, savedBytes: 0, error: errorMessage };
   }
 }

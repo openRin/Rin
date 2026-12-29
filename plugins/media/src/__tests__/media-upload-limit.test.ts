@@ -209,4 +209,34 @@ describe("media upload size limit (#359)", () => {
     expect(storedSvg).not.toContain("<script");
     expect(storedSvg).not.toContain("onload");
   });
+
+  test("small base64 upload stores exact decoded bytes without 8 KiB slab leakage", async () => {
+    const { req, adminToken, r2Store } = await setupMediaEnv();
+    // Minimal 1x1 PNG (68 bytes), well below the 4 KiB Buffer pool slab threshold.
+    const tinyPng = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=",
+      "base64",
+    );
+    expect(tinyPng.byteLength).toBeLessThan(4096);
+
+    const res = await req("/v1/admin/media/upload", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        filename: "tiny.png",
+        mimeType: "image/png",
+        dataBase64: tinyPng.toString("base64"),
+      }),
+    });
+    expect(res.status).toBe(201);
+    const created = (await res.json()) as { item: { key: string; sizeBytes: number } };
+    const storedBytes = r2Store.get(created.item.key);
+    expect(storedBytes).toBeDefined();
+    expect(created.item.sizeBytes).toBe(tinyPng.byteLength);
+    expect(storedBytes!.byteLength).toBe(tinyPng.byteLength);
+    expect(Buffer.from(storedBytes!).equals(tinyPng)).toBe(true);
+  });
 });
