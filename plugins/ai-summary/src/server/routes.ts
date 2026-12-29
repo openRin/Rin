@@ -1,4 +1,4 @@
-import { canManageEntry } from "@openrin/blog-core";
+import { canManageEntry, captureEntryWrites } from "@openrin/blog-core";
 import { Router } from "@openrin/contracts/router";
 import type { ServerEnv } from "@openrin/server";
 import { requireAuth } from "@openrin/server/auth";
@@ -15,9 +15,9 @@ export function createAiSummaryRoutes(): Router<ServerEnv> {
     const db = c.get("db");
     const user = c.get("user")!;
     const entry = await db
-      .prepare("SELECT id, author_id FROM entries WHERE id = ? LIMIT 1")
+      .prepare("SELECT id, author_id, status, listed FROM entries WHERE id = ? LIMIT 1")
       .bind(id)
-      .first<{ id: number; author_id: number }>();
+      .first<{ id: number; author_id: number; status: string; listed?: number }>();
     if (!entry) {
       throw new AppError("NOT_FOUND", 404, "entries.notFound");
     }
@@ -51,14 +51,24 @@ export function createAiSummaryRoutes(): Router<ServerEnv> {
       return c.json({ ok: true, queued: true });
     }
 
-    const res = await generateAiSummaryForEntry(
-      db as unknown as D1Database,
-      id,
-      locale,
-      override,
-      resolveRequestLocaleFromContext(c),
-      c.env,
-    );
+    const isPublished = entry.status === "published";
+    const isListed = isPublished && Boolean(entry.listed);
+    const finishWrites = captureEntryWrites(c.get("writeProvenance"));
+    let res: Awaited<ReturnType<typeof generateAiSummaryForEntry>>;
+    try {
+      res = await generateAiSummaryForEntry(
+        db as unknown as D1Database,
+        id,
+        locale,
+        override,
+        resolveRequestLocaleFromContext(c),
+        c.env,
+      );
+      finishWrites([id], res.ok && isPublished ? [id] : [], res.ok && isListed ? [id] : []);
+    } catch (err) {
+      finishWrites([id], [], []);
+      throw err;
+    }
 
     return c.json({
       ok: res.ok,

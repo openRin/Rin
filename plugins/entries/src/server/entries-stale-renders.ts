@@ -15,6 +15,7 @@ import { resolveTaskQueue } from "@openrin/server/bindings";
 import { AppError, validationErrorResponse } from "@openrin/server/errors";
 import { createBackgroundJob, finishJob } from "@openrin/server/task-manager";
 import { enqueueTask } from "@openrin/server/task-queue";
+import { captureEntryWrites } from "../provenance.ts";
 import { RERENDER_STALE_TASK, rerenderStaleBatch } from "./stale-renders-worker.ts";
 
 const DEFAULT_RERENDER_BATCH_SIZE = 10;
@@ -217,12 +218,20 @@ export function createStaleRendersRouter(
       );
     }
 
-    const result = await rerenderStaleBatch(db, {
-      targetVersion,
-      batchSize,
-      authorId: isAny ? undefined : user.id,
-      markdownHooks: getMarkdownHooks?.(),
-    });
+    const finishWrites = captureEntryWrites(c.get("writeProvenance"));
+    let result: Awaited<ReturnType<typeof rerenderStaleBatch>>;
+    try {
+      result = await rerenderStaleBatch(db, {
+        targetVersion,
+        batchSize,
+        authorId: isAny ? undefined : user.id,
+        markdownHooks: getMarkdownHooks?.(),
+      });
+      finishWrites(result.affectedIds, result.publishedIds, result.listedIds);
+    } catch (err) {
+      finishWrites([], [], []);
+      throw err;
+    }
     if (result.ftsRows.length > 0) {
       const host = c.get("pluginHost");
       if (host) {

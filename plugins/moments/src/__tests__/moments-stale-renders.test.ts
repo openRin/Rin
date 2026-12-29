@@ -511,5 +511,29 @@ describe("moments render_version tracking and stale-render recovery (#849)", () 
       .prepare("SELECT rendered_html FROM moments WHERE id = 1")
       .get() as { rendered_html: string };
     expect(legacyRow.rendered_html).toContain("<strong>Legacy</strong>");
+
+    // Malformed translations_json must not advance render_version to RENDER_VERSION.
+    const bad = setupMomentsDb({ withRenderVersion: true });
+    bad.sqlite
+      .prepare(
+        "INSERT INTO moments (id, author_id, content_md, rendered_html, media_json, translations_json, render_version, created_at, updated_at) VALUES (2, 1, '**Still compiles**', '', '[]', '{not-json', 0, ?, ?)",
+      )
+      .run(bad.now, bad.now);
+    const origErr = console.error;
+    console.error = () => {};
+    try {
+      await compileHandler(
+        { momentId: 2 },
+        { db: bad.d1 as unknown as RinD1Database, env: {}, attempts: 1, isFinalAttempt: true },
+      );
+    } finally {
+      console.error = origErr;
+    }
+    const badRow = bad.sqlite
+      .prepare("SELECT rendered_html, translations_json, render_version FROM moments WHERE id = 2")
+      .get() as { rendered_html: string; translations_json: string; render_version: number };
+    expect(badRow.rendered_html).toContain("<strong>Still compiles</strong>");
+    expect(badRow.translations_json).toBe("{not-json");
+    expect(badRow.render_version).toBe(0);
   });
 });

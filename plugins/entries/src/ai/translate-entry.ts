@@ -1,7 +1,9 @@
 import {
+  captureEntryWrites,
   prepareDeleteEntryFtsStatement,
   prepareSyncEntryFtsFromDbStatement,
   syncEntryEmbeds,
+  type WriteProvenanceLike,
 } from "@openrin/blog-core";
 import { BLOG_SETTING_KEYS } from "@openrin/blog-core/contracts";
 import type { I18nSettings, SupportedLocale, UserDTO } from "@openrin/contracts";
@@ -41,6 +43,7 @@ export interface TranslateEntryOptions {
   skipFailureRecord?: boolean;
   actorRole?: UserDTO["role"];
   markdownHooks?: MarkdownPluginHooks;
+  writeProvenance?: WriteProvenanceLike;
 }
 
 function isMissingFtsError(err: unknown): boolean {
@@ -53,7 +56,13 @@ export async function translateEntryToLocale(
   entryId: number,
   targetLocale: SupportedLocale,
   options?: TranslateEntryOptions,
-): Promise<{ ok: boolean; skipped?: boolean; reason?: string; published?: boolean }> {
+): Promise<{
+  ok: boolean;
+  skipped?: boolean;
+  reason?: string;
+  published?: boolean;
+  listed?: boolean;
+}> {
   const finishEarly = async (
     outcome: "skipped" | "failed",
     result: { ok: boolean; skipped?: boolean; reason?: string },
@@ -213,7 +222,9 @@ export async function translateEntryToLocale(
     );
   }
 
-  if (entry.status === "published") {
+  const isPublished = entry.status === "published";
+  const isListed = isPublished && Boolean(entry.listed);
+  if (isPublished) {
     writeStmts.push(prepareCacheEpochBumpStatement(db, nowIso));
   }
   if (options?.jobId) {
@@ -222,22 +233,29 @@ export async function translateEntryToLocale(
     );
   }
 
-  await db.batch(writeStmts);
-  if (entry.status === "published") {
-    try {
-      await db.batch([
-        prepareDeleteEntryFtsStatement(db, entryId),
-        prepareSyncEntryFtsFromDbStatement(db, entryId),
-      ]);
-    } catch (err) {
-      if (!isMissingFtsError(err)) {
-        throw err;
+  const finishWrites = captureEntryWrites(options?.writeProvenance);
+  try {
+    await db.batch(writeStmts);
+    if (isPublished) {
+      try {
+        await db.batch([
+          prepareDeleteEntryFtsStatement(db, entryId),
+          prepareSyncEntryFtsFromDbStatement(db, entryId),
+        ]);
+      } catch (err) {
+        if (!isMissingFtsError(err)) {
+          throw err;
+        }
       }
     }
+    await syncEntryEmbeds(db, entryId, [
+      ...translations.filter((tr) => tr.id !== existingTarget?.id).map((tr) => tr.content_md),
+      nextContentMd,
+    ]);
+    finishWrites([entryId], isPublished ? [entryId] : [], isListed ? [entryId] : []);
+  } catch (err) {
+    finishWrites([entryId], [], []);
+    throw err;
   }
-  await syncEntryEmbeds(db, entryId, [
-    ...translations.filter((tr) => tr.id !== existingTarget?.id).map((tr) => tr.content_md),
-    nextContentMd,
-  ]);
-  return { ok: true, skipped: false, published: entry.status === "published" };
+  return { ok: true, skipped: false, published: isPublished, listed: isListed };
 }

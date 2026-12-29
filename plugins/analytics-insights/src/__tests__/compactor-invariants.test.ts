@@ -753,6 +753,20 @@ describe("Track 1: compactor spec and invariants", () => {
     expect(await at(baseSec + 10_002, true)).toBe(true);
     sqlite.exec("DROP TABLE site_settings");
     expect(await at(baseSec + 20_000)).toBe(false);
+
+    const quotaDb = {
+      prepare: () => ({
+        bind() {
+          return this;
+        },
+        first: async () => {
+          throw new Error("D1_ERROR: Your account has exceeded D1 write quota");
+        },
+      }),
+    } as unknown as D1Database;
+    await expect(runMaybe(quotaDb, baseSec + 30_000, { bypassIsolateGate: true })).rejects.toThrow(
+      "exceeded D1 write quota",
+    );
   });
 });
 

@@ -1,4 +1,10 @@
-import { prepareSyncEntryFtsStatements, prepareSyncTagsStatements } from "@openrin/blog-core";
+import {
+  captureEntryWrites,
+  prepareSyncEntryFtsStatements,
+  prepareSyncTagsStatements,
+  runEntryWriteWithSchemaFallback,
+  type WriteProvenanceLike,
+} from "@openrin/blog-core";
 import type { EntryStatus, EntryType, ImportResultDTO } from "@openrin/blog-core/contracts";
 import type { SupportedLocale } from "@openrin/contracts";
 import { prepareCacheEpochBumpStatement } from "@openrin/core";
@@ -167,8 +173,10 @@ export async function batchInsertPreparedEntries(params: {
   stats: ImportResultDTO;
   existingSlugs: Set<string>;
   onPublicChange?: () => void;
+  writeProvenance?: WriteProvenanceLike;
 }): Promise<void> {
-  const { db, d1, env, authorId, items, stats, existingSlugs, onPublicChange } = params;
+  const { db, d1, env, authorId, items, stats, existingSlugs, onPublicChange, writeProvenance } =
+    params;
   const toInsert: PreparedImportEntry[] = [];
 
   for (const item of items) {
@@ -186,96 +194,111 @@ export async function batchInsertPreparedEntries(params: {
   const nowIso = new Date().toISOString();
   const compileTasks: Array<{ type: string; data: Record<string, unknown> }> = [];
   let importedPublishedEntries = 0;
+  const affectedIds: number[] = [];
+  const visibleIds: number[] = [];
+  const listedIds: number[] = [];
+  const finishWrites = captureEntryWrites(writeProvenance);
 
-  for (let start = 0; start < toInsert.length; start += CHUNK_SIZE) {
-    const chunkItems = toInsert.slice(start, start + CHUNK_SIZE);
-    const isLastChunk = start + CHUNK_SIZE >= toInsert.length;
+  try {
+    for (let start = 0; start < toInsert.length; start += CHUNK_SIZE) {
+      const chunkItems = toInsert.slice(start, start + CHUNK_SIZE);
+      const isLastChunk = start + CHUNK_SIZE >= toInsert.length;
 
-    const entryResults = await db.batch(
-      chunkItems.map((item) =>
-        prepInsert(
-          db,
-          "entries",
-          {
-            slug: item.slug,
-            type: item.type,
-            status: item.status,
-            author_id: authorId,
-            cover_image: item.coverImage,
-            pinned: 0,
-            listed: 1,
-            published_at:
-              item.status === "published" ? (item.publishedAt ?? nowIso) : item.publishedAt,
-            created_at: item.publishedAt ?? nowIso,
-            updated_at: nowIso,
-          },
-          { returning: true },
+      const entryResults = await runEntryWriteWithSchemaFallback(d1, () =>
+        db.batch(
+          chunkItems.map((item) =>
+            prepInsert(
+              db,
+              "entries",
+              {
+                slug: item.slug,
+                type: item.type,
+                status: item.status,
+                author_id: authorId,
+                cover_image: item.coverImage,
+                pinned: 0,
+                listed: 1,
+                published_at:
+                  item.status === "published" ? (item.publishedAt ?? nowIso) : item.publishedAt,
+                created_at: item.publishedAt ?? nowIso,
+                updated_at: nowIso,
+              },
+              { returning: true },
+            ),
+          ),
         ),
-      ),
-    );
-
-    const childStmts: D1PreparedStatement[] = [];
-    const ftsStmts: D1PreparedStatement[] = [];
-    for (let j = 0; j < chunkItems.length; j += 1) {
-      const item = chunkItems[j]!;
-      const inserted = entryResults[j]?.results?.[0] as TableRow<"entries"> | undefined;
-      if (!inserted) continue;
-      const plainText = extractPlainText(item.rawHtml || item.contentMd);
-      const translations: ImportedTranslationRecord[] = [
-        {
-          locale: item.locale,
-          title: item.title,
-          summary: item.summary || plainText.slice(0, 160),
-          contentMd: item.contentMd,
-          renderedHtml: item.rawHtml ?? "",
-          plainText,
-        },
-      ];
-      childStmts.push(
-        ...buildImportedEntryChildStatements({
-          db,
-          d1,
-          entryId: inserted.id,
-          status: item.status,
-          tags: item.tags,
-          nowIso,
-          translations,
-        }),
       );
-      if (item.status === "published") {
-        ftsStmts.push(
-          ...buildImportedEntryFtsStatements({
+
+      const childStmts: D1PreparedStatement[] = [];
+      const ftsStmts: D1PreparedStatement[] = [];
+      for (let j = 0; j < chunkItems.length; j += 1) {
+        const item = chunkItems[j]!;
+        const inserted = entryResults[j]?.results?.[0] as TableRow<"entries"> | undefined;
+        if (!inserted) continue;
+        affectedIds.push(inserted.id);
+        if (item.status === "published") {
+          visibleIds.push(inserted.id);
+          listedIds.push(inserted.id);
+        }
+        const plainText = extractPlainText(item.rawHtml || item.contentMd);
+        const translations: ImportedTranslationRecord[] = [
+          {
+            locale: item.locale,
+            title: item.title,
+            summary: item.summary || plainText.slice(0, 160),
+            contentMd: item.contentMd,
+            renderedHtml: item.rawHtml ?? "",
+            plainText,
+          },
+        ];
+        childStmts.push(
+          ...buildImportedEntryChildStatements({
+            db,
             d1,
             entryId: inserted.id,
             status: item.status,
+            tags: item.tags,
+            nowIso,
             translations,
           }),
         );
+        if (item.status === "published") {
+          ftsStmts.push(
+            ...buildImportedEntryFtsStatements({
+              d1,
+              entryId: inserted.id,
+              status: item.status,
+              translations,
+            }),
+          );
+        }
+        compileTasks.push({
+          type: "entries:compile-translation",
+          data: {
+            entryId: inserted.id,
+            locale: item.locale,
+            ...(item.rawHtml ? { useStoredHtml: true } : {}),
+          },
+        });
+        stats.importedEntries += 1;
+        if (item.status === "published") {
+          importedPublishedEntries += 1;
+        }
       }
-      compileTasks.push({
-        type: "entries:compile-translation",
-        data: {
-          entryId: inserted.id,
-          locale: item.locale,
-          ...(item.rawHtml ? { useStoredHtml: true } : {}),
-        },
-      });
-      stats.importedEntries += 1;
-      if (item.status === "published") {
-        importedPublishedEntries += 1;
-      }
-    }
 
-    if (isLastChunk && importedPublishedEntries > 0) {
-      childStmts.push(prepareCacheEpochBumpStatement(db, nowIso));
-      onPublicChange?.();
+      if (isLastChunk && importedPublishedEntries > 0) {
+        childStmts.push(prepareCacheEpochBumpStatement(db, nowIso));
+        onPublicChange?.();
+      }
+      if (childStmts.length > 0) {
+        await batchStatements(db, childStmts, 50);
+      }
+      if (ftsStmts.length > 0) {
+        await runGuardedFtsStatements(db, ftsStmts);
+      }
     }
-    if (childStmts.length > 0) {
-      await batchStatements(db, childStmts, 50);
-    }
-    if (ftsStmts.length > 0) {
-      await runGuardedFtsStatements(db, ftsStmts);
-    }
+  } finally {
+    finishWrites(affectedIds, visibleIds, listedIds);
   }
 
   await enqueueTaskBatch(env, compileTasks);

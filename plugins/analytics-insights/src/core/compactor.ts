@@ -400,7 +400,11 @@ export async function maybeRunOpportunisticCompaction(
     await compactAnalyticsBuckets(db, { nowSec, env: options?.env });
     return true;
   } catch (error) {
+    if (isMissingTableError(error)) {
+      console.warn("[analytics-insights] Opportunistic compaction failed (missing table):", error);
+      return false;
+    }
     console.warn("[analytics-insights] Opportunistic compaction failed:", error);
-    return false;
+    throw error;
   }
 }

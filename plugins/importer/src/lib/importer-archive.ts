@@ -1,3 +1,8 @@
+import {
+  captureEntryWrites,
+  runEntryWriteWithSchemaFallback,
+  type WriteProvenanceLike,
+} from "@openrin/blog-core";
 import type { ImportResultDTO } from "@openrin/blog-core/contracts";
 import { type I18nSettings, SUPPORTED_LOCALES, type SupportedLocale } from "@openrin/contracts";
 import { DEFAULT_I18N_SETTINGS, prepareCacheEpochBumpStatement, SETTING_KEYS } from "@openrin/core";
@@ -55,6 +60,7 @@ interface ImportOptions {
   includeFriends: boolean;
   includeComments: boolean;
   onPublicChange?: () => void;
+  writeProvenance?: WriteProvenanceLike;
 }
 
 async function readArchive(file: File) {
@@ -203,7 +209,7 @@ function prepareEntries({ context, feeds, entryBySlug }: ImportPlan, includeEntr
     }));
     const tags = Array.isArray(feed.tags) ? feed.tags.map(String).filter(Boolean) : [];
     const statement = prepInsert(db, "entries", row, { returning: true });
-    pending.push({ statement, feedId, slug, status, translations, tags });
+    pending.push({ statement, feedId, slug, status, listed, translations, tags });
   }
   return { pending, reserved, entryByFeed };
 }
@@ -227,18 +233,14 @@ export async function importRinArchive(options: ImportOptions): Promise<ImportRe
   const moments = prepareMoments(context, archive.moments, existing.moments);
   if (pending.length || moments.length) requireTaskQueue(env);
 
-  const roots = [
-    ...mediaInsertStmts,
-    ...pending.map((entry) => entry.statement),
-    ...friends,
-    ...moments,
-  ];
-  const results = await batchStatements(db, roots, 50);
-  const inserted = results
-    .slice(mediaInsertStmts.length)
+  const nonEntryRoots = [...mediaInsertStmts, ...friends, ...moments];
+  const nonEntryResults = nonEntryRoots.length ? await batchStatements(db, nonEntryRoots, 50) : [];
+  const friendRows = nonEntryResults
+    .slice(mediaInsertStmts.length, mediaInsertStmts.length + friends.length)
     .map((result) => result.results?.[0] as { id: number; status?: string } | undefined);
-  const friendRows = inserted.slice(pending.length, pending.length + friends.length);
-  const momentRows = inserted.slice(pending.length + friends.length);
+  const momentRows = nonEntryResults
+    .slice(mediaInsertStmts.length + friends.length)
+    .map((result) => result.results?.[0] as { id: number; status?: string } | undefined);
   let publicChange =
     stats.importedMoments > 0 || friendRows.some((row) => row?.status === "approved");
   const tasks: { type: string; data: Record<string, unknown> }[] = [];
@@ -246,46 +248,77 @@ export async function importRinArchive(options: ImportOptions): Promise<ImportRe
     if (moment) tasks.push({ type: "moments:compile", data: { momentId: moment.id } });
   }
 
-  const children: D1PreparedStatement[] = [];
+  const affectedEntryIds: number[] = [];
+  const visibleEntryIds: number[] = [];
+  const listedEntryIds: number[] = [];
+  const finishEntryWrites = captureEntryWrites(options.writeProvenance);
   const ftsStmts: D1PreparedStatement[] = [];
-  for (const [index, entry] of pending.entries()) {
-    const entryId = inserted[index]?.id;
-    if (entryId === undefined) continue;
-    const { feedId, status, tags, translations } = entry;
-    if (feedId !== null) entryByFeed.set(feedId, entryId);
-    let slug = entry.slug;
-    if (slug === null) {
-      slug = reserved.has(String(entryId)) ? `post-${entryId}` : String(entryId);
-      reserved.add(slug);
-      children.push(prepUpdate(db, "entries", { slug }, { id: entryId }));
-    }
-    entryBySlug.set(slug, entryId);
-    stats.importedEntries++;
-    if (status === "published") {
-      publicChange = true;
-      ftsStmts.push(...buildImportedEntryFtsStatements({ d1, entryId, status, translations }));
-    }
-    children.push(
-      ...buildImportedEntryChildStatements({ db, d1, entryId, status, tags, translations, nowIso }),
+  try {
+    const entryResults = pending.length
+      ? await runEntryWriteWithSchemaFallback(d1, () =>
+          batchStatements(
+            db,
+            pending.map((entry) => entry.statement),
+            50,
+          ),
+        )
+      : [];
+    const insertedEntries = entryResults.map(
+      (result) => result.results?.[0] as { id: number; status?: string } | undefined,
     );
-    for (const { locale } of translations) {
-      tasks.push({ type: "entries:compile-translation", data: { entryId, locale } });
+    const children: D1PreparedStatement[] = [];
+    for (const [index, entry] of pending.entries()) {
+      const entryId = insertedEntries[index]?.id;
+      if (entryId === undefined) continue;
+      const { feedId, status, listed, tags, translations } = entry;
+      affectedEntryIds.push(entryId);
+      if (feedId !== null) entryByFeed.set(feedId, entryId);
+      let slug = entry.slug;
+      if (slug === null) {
+        slug = reserved.has(String(entryId)) ? `post-${entryId}` : String(entryId);
+        reserved.add(slug);
+        children.push(prepUpdate(db, "entries", { slug }, { id: entryId }));
+      }
+      entryBySlug.set(slug, entryId);
+      stats.importedEntries++;
+      if (status === "published") {
+        publicChange = true;
+        visibleEntryIds.push(entryId);
+        if (listed) listedEntryIds.push(entryId);
+        ftsStmts.push(...buildImportedEntryFtsStatements({ d1, entryId, status, translations }));
+      }
+      children.push(
+        ...buildImportedEntryChildStatements({
+          db,
+          d1,
+          entryId,
+          status,
+          tags,
+          translations,
+          nowIso,
+        }),
+      );
+      for (const { locale } of translations) {
+        tasks.push({ type: "entries:compile-translation", data: { entryId, locale } });
+      }
     }
-  }
 
-  let final = children;
-  if (archive.comments.length) {
-    const comments = await importComments(context, archive.comments, {
-      ...existing.comments,
-      entryByFeed,
-      entryBySlug,
-      children,
-    });
-    publicChange ||= comments.approved;
-    final = comments.updates;
+    let final = children;
+    if (archive.comments.length) {
+      const comments = await importComments(context, archive.comments, {
+        ...existing.comments,
+        entryByFeed,
+        entryBySlug,
+        children,
+      });
+      publicChange ||= comments.approved;
+      final = comments.updates;
+    }
+    if (publicChange) final.push(prepareCacheEpochBumpStatement(db, nowIso));
+    await batchStatements(db, final, 50);
+  } finally {
+    finishEntryWrites(affectedEntryIds, visibleEntryIds, listedEntryIds);
   }
-  if (publicChange) final.push(prepareCacheEpochBumpStatement(db, nowIso));
-  await batchStatements(db, final, 50);
   await runGuardedFtsStatements(db, ftsStmts);
   await enqueueTaskBatch(env, tasks);
   if (publicChange) options.onPublicChange?.();

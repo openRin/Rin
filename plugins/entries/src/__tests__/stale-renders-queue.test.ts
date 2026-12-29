@@ -30,6 +30,7 @@ function createTestEntriesDb() {
       slug TEXT NOT NULL UNIQUE,
       type TEXT NOT NULL DEFAULT 'post',
       status TEXT NOT NULL DEFAULT 'published',
+      listed INTEGER NOT NULL DEFAULT 1,
       author_id INTEGER NOT NULL DEFAULT 1,
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );

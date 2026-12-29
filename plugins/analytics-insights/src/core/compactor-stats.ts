@@ -15,7 +15,8 @@ export function isMissingTableError(error: unknown): boolean {
     message.includes("no such table: analytics_rollups") ||
     message.includes("no such table: analytics_events") ||
     message.includes("no such table: analytics_dict") ||
-    message.includes("no such table: analytics_buckets")
+    message.includes("no such table: analytics_buckets") ||
+    message.includes("no such table: site_settings")
   );
 }
 

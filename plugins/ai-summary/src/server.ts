@@ -37,7 +37,7 @@ export default defineServerPlugin<AiSummaryConfig>({
           const locale = typeof data.locale === "string" ? data.locale : undefined;
           if (Number.isFinite(entryId) && entryId > 0) {
             const { generateAiSummaryForEntry } = await import("./server/generate.ts");
-            await generateAiSummaryForEntry(
+            const res = await generateAiSummaryForEntry(
               qCtx.db as unknown as D1Database,
               entryId,
               locale,
@@ -45,6 +45,23 @@ export default defineServerPlugin<AiSummaryConfig>({
               "en",
               qCtx.env as unknown as RinEnv,
             );
+            if (res.skipped) {
+              await qCtx.job?.advance("skipped", { cacheScope: "none" });
+              return;
+            }
+            if (!res.ok) {
+              const reason = res.reason || "AI summary generation failed";
+              if (!qCtx.isFinalAttempt || !qCtx.job) {
+                throw new Error(reason);
+              }
+              await qCtx.job.advance("failed", { error: reason, cacheScope: "none" });
+              return;
+            }
+            if (qCtx.job) {
+              await qCtx.job.advance("completed", {
+                cacheScope: res.published ? `entry:${entryId}` : "none",
+              });
+            }
           }
         },
         {

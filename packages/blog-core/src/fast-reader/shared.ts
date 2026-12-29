@@ -15,6 +15,9 @@ import {
   SITE_SQL,
   safeJson,
 } from "@openrin/core";
+import { BLOG_SETTING_KEYS } from "../contracts/blog-settings.ts";
+import type { EntryType } from "../contracts/index.ts";
+import type { PostPermalinkFormat } from "../permalink.ts";
 
 export {
   type FastD1Client,
@@ -35,6 +38,68 @@ const MISSING_TABLE_RE = /no such table/i;
 export function isMissingTableOnlyError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err);
   return MISSING_TABLE_RE.test(msg);
+}
+
+/**
+ * Runs contributor `afterBatch` hooks in parallel, isolating missing-table errors
+ * per contributor while propagating all other errors.
+ */
+export async function runContributorsAfterBatch<
+  TState,
+  TContributor extends {
+    afterBatch?: (
+      session: FastD1Client,
+      ctx: { mediaUrls: readonly string[] },
+      state: TState,
+    ) => Promise<void>;
+  },
+>(
+  contributors: readonly TContributor[],
+  session: FastD1Client,
+  ctx: { mediaUrls: readonly string[] },
+  state: TState,
+): Promise<void> {
+  if (ctx.mediaUrls.length === 0 || contributors.length === 0) return;
+  await Promise.all(
+    contributors.map(async (plugin) => {
+      if (!plugin.afterBatch) return;
+      try {
+        await plugin.afterBatch(session, ctx, state);
+      } catch (err) {
+        if (!isMissingTableOnlyError(err)) throw err;
+        console.warn(
+          "[fast-reader] skipping contributor afterBatch due to missing table:",
+          err instanceof Error ? err.message : String(err),
+        );
+      }
+    }),
+  );
+}
+
+/**
+ * Builds the `ORDER BY ...` clause for numeric entry lookups so `/post/:id`
+ * prefers `e.id = ?` over a colliding numeric slug `e.slug = ?`.
+ */
+export function buildNumericEntryOrderSql(
+  slug: string,
+  id: number,
+  options?: { preloadedFormat?: PostPermalinkFormat; type?: EntryType },
+): { orderSql: string; bindArgs: (string | number)[] } {
+  if (options?.type === "page") {
+    return { orderSql: "ORDER BY (e.slug = ?) DESC", bindArgs: [slug] };
+  }
+  if (options?.preloadedFormat) {
+    return options.preloadedFormat === "/post/:id"
+      ? { orderSql: "ORDER BY (e.id = ?) DESC", bindArgs: [id] }
+      : { orderSql: "ORDER BY (e.slug = ?) DESC", bindArgs: [slug] };
+  }
+  return {
+    orderSql:
+      `ORDER BY CASE WHEN EXISTS (SELECT 1 FROM site_settings WHERE key = '${BLOG_SETTING_KEYS.ENTRIES_CONFIG}' ` +
+      "AND CASE WHEN json_valid(value_json) THEN json_extract(value_json, '$.postPermalinkFormat') END = '/post/:id') " +
+      "THEN (e.id = ?) ELSE (e.slug = ?) END DESC",
+    bindArgs: [id, slug],
+  };
 }
 
 function isCjkCode(code: number): boolean {

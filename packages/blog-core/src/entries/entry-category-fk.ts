@@ -1,3 +1,5 @@
+import { isMissingPinnedAtColumnError } from "../fast-reader/entry-rows.ts";
+
 export const KNOWN_ENTRY_CATEGORY_INDEXES = [
   "entries_category_idx",
   "entries_category_public_feed_idx",
@@ -82,4 +84,36 @@ export async function repairDanglingCategoryForeignKey(db: CategoryFkDbLike): Pr
   }
 
   return dropEntriesCategoryColumn(db);
+}
+
+/**
+ * Retries an entry write after repairing a dangling `entries.category_id` FK
+ * and/or stripping `pinned_at` on legacy schemas.
+ */
+export async function runEntryWriteWithSchemaFallback<T>(
+  rawDb: CategoryFkDbLike | undefined,
+  exec: (includePinnedAt: boolean) => Promise<T>,
+  onError?: (err: unknown) => never,
+): Promise<T> {
+  let includePinnedAt = true;
+  let repairedCategoryFk = false;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      return await exec(includePinnedAt);
+    } catch (err) {
+      if (!repairedCategoryFk && rawDb && isMissingCategoriesTableFkError(err)) {
+        repairedCategoryFk = true;
+        if (await repairDanglingCategoryForeignKey(rawDb)) {
+          continue;
+        }
+      }
+      if (includePinnedAt && isMissingPinnedAtColumnError(err)) {
+        includePinnedAt = false;
+        continue;
+      }
+      if (onError) onError(err);
+      throw err;
+    }
+  }
+  throw new Error("Exhausted entry write schema fallback retries");
 }

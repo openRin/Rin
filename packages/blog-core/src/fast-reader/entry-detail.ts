@@ -8,7 +8,11 @@ import {
 } from "@openrin/contracts/lite";
 import { DEFAULT_PUBLIC_SITE_CONFIG } from "@openrin/core";
 import type * as blog from "../contracts/index.ts";
-import { buildEntryPath, getPostPermalinkFormatFromSite } from "../permalink.ts";
+import {
+  buildEntryPath,
+  getPostPermalinkFormatFromSite,
+  type PostPermalinkFormat,
+} from "../permalink.ts";
 import * as rows from "./entry-rows.ts";
 import * as shared from "./shared.ts";
 
@@ -28,7 +32,7 @@ const PASSWORD_COLUMNS = {
   none: "",
 };
 
-function buildLookup(slug: string, type?: blog.EntryType) {
+function buildLookup(slug: string, type?: blog.EntryType, preloadedFormat?: PostPermalinkFormat) {
   const id = Number(slug);
   const numeric = /^[1-9]\d*$/.test(slug) && Number.isSafeInteger(id);
   const match = numeric ? "(e.slug = ? OR e.id = ?)" : "e.slug = ?";
@@ -39,8 +43,9 @@ function buildLookup(slug: string, type?: blog.EntryType) {
     bindArgs.push(type);
   }
   if (numeric) {
-    lookup += " ORDER BY (e.slug = ?) DESC";
-    bindArgs.push(slug);
+    const order = shared.buildNumericEntryOrderSql(slug, id, { preloadedFormat, type });
+    lookup += ` ${order.orderSql}`;
+    bindArgs.push(...order.bindArgs);
   }
   return { lookup: `${lookup} LIMIT 1`, bindArgs };
 }
@@ -87,7 +92,8 @@ export async function fetchEntryPageFast(
 }> {
   const { type, contributors = [], includeContentMd = true, locale } = options;
   const session = shared.getReadSession(d1);
-  const { lookup, bindArgs } = buildLookup(slug, type);
+  const preloadedFormat = preloadedSite ? getPostPermalinkFormatFromSite(preloadedSite) : undefined;
+  const { lookup, bindArgs } = buildLookup(slug, type, preloadedFormat);
   const subQuery = `(SELECT e.id FROM entries e ${lookup})`;
   const { sql: translationsSql, localeArgs } = translationSql(includeContentMd, locale);
   const mainArgs = [...localeArgs, ...bindArgs];
@@ -173,21 +179,7 @@ export async function fetchEntryPageFast(
     ].filter((url): url is string => Boolean(url));
     const state: rows.FastBatchState = { extras: {} };
     if (row?.id) state.entryId = row.id;
-    if (mediaUrls.length) {
-      await Promise.all(
-        contributors.map(async (plugin) => {
-          try {
-            await plugin.afterBatch?.(session, { mediaUrls }, state);
-          } catch (err) {
-            if (!shared.isMissingTableOnlyError(err)) throw err;
-            console.warn(
-              "[fast-reader] skipping contributor afterBatch due to missing table:",
-              err instanceof Error ? err.message : String(err),
-            );
-          }
-        }),
-      );
-    }
+    await shared.runContributorsAfterBatch(contributors, session, { mediaUrls }, state);
     const variantsByUrl: MediaVariantsLookup = state.variantsByUrl ?? new Map();
     const { blurhashByUrl } = state;
     const site = preloadedSite ?? shared.parseSiteBatch(results, variantsByUrl);

@@ -29,6 +29,7 @@ export function createImporterRoutes() {
         env: c.env,
         authorId: user.id,
         input,
+        writeProvenance: c.get("writeProvenance"),
       });
       return c.json(stats);
     },
@@ -46,6 +47,7 @@ export function createImporterRoutes() {
         env: c.env,
         authorId: user.id,
         input,
+        writeProvenance: c.get("writeProvenance"),
       });
       return c.json(stats);
     },
@@ -86,6 +88,7 @@ export function createImporterRoutes() {
       includeMoments,
       includeFriends,
       includeComments,
+      writeProvenance: c.get("writeProvenance"),
     });
     return c.json(stats);
   });

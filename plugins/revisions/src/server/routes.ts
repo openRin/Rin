@@ -1,4 +1,8 @@
-import { canManageEntry, isMissingAllowRawHtmlColumnError } from "@openrin/blog-core";
+import {
+  canManageEntry,
+  captureEntryWrites,
+  isMissingAllowRawHtmlColumnError,
+} from "@openrin/blog-core";
 import type { RinD1Database, UserDTO } from "@openrin/contracts";
 import { Router } from "@openrin/contracts/router";
 import {
@@ -38,6 +42,7 @@ interface EntryOwnershipRow {
   slug: string;
   type: string;
   status: string;
+  listed?: number;
   author_id: number;
   allow_raw_html?: number;
 }
@@ -48,8 +53,8 @@ function prepareEntryOwnershipStatement(
   includeAllowRawHtml = false,
 ): D1PreparedStatement {
   const cols = includeAllowRawHtml
-    ? "id, slug, type, status, author_id, allow_raw_html"
-    : "id, slug, type, status, author_id";
+    ? "id, slug, type, status, listed, author_id, allow_raw_html"
+    : "id, slug, type, status, listed, author_id";
   return db.prepare(`SELECT ${cols} FROM entries WHERE id = ? LIMIT 1`).bind(entryId);
 }
 
@@ -161,73 +166,82 @@ export function createRevisionRoutes(): Router<ServerEnv> {
       nowIso = new Date(nowMs + 1).toISOString();
     }
 
-    if (current) {
-      const casResults = await db.batch([
-        prepareConditionalInsertRevisionStatement(db, {
-          entryId,
-          locale: revision.locale,
-          title: current.title,
-          summary: current.summary,
-          contentMd: current.contentMd,
-          authorId: user.id,
-          reason: "before-restore",
-          createdAt: nowIso,
-          expectedUpdatedAt: current.updatedAt,
-        }),
-        db
-          .prepare(
-            "UPDATE entry_translations SET title = ?, summary = ?, content_md = ?, render_version = 0, updated_at = ? WHERE entry_id = ? AND locale = ? AND updated_at = ?",
-          )
-          .bind(
-            revision.title,
-            revision.summary,
-            revision.contentMd,
-            nowIso,
+    const isPublished = entry.status === "published";
+    const isListed = isPublished && Boolean(entry.listed);
+    const finishWrites = captureEntryWrites(c.get("writeProvenance"));
+    let cacheEpoch = 0;
+    try {
+      if (current) {
+        const casResults = await db.batch([
+          prepareConditionalInsertRevisionStatement(db, {
             entryId,
-            revision.locale,
-            current.updatedAt,
-          ),
-      ]);
-      if ((casResults[1]?.meta?.changes ?? 0) !== 1) {
-        throw new AppError("CONFLICT", 409, "revisions.restoreConflict");
-      }
-    } else {
-      const casResults = await db.batch([
-        db
-          .prepare(
-            `INSERT INTO entry_translations
+            locale: revision.locale,
+            title: current.title,
+            summary: current.summary,
+            contentMd: current.contentMd,
+            authorId: user.id,
+            reason: "before-restore",
+            createdAt: nowIso,
+            expectedUpdatedAt: current.updatedAt,
+          }),
+          db
+            .prepare(
+              "UPDATE entry_translations SET title = ?, summary = ?, content_md = ?, render_version = 0, updated_at = ? WHERE entry_id = ? AND locale = ? AND updated_at = ?",
+            )
+            .bind(
+              revision.title,
+              revision.summary,
+              revision.contentMd,
+              nowIso,
+              entryId,
+              revision.locale,
+              current.updatedAt,
+            ),
+        ]);
+        if ((casResults[1]?.meta?.changes ?? 0) !== 1) {
+          throw new AppError("CONFLICT", 409, "revisions.restoreConflict");
+        }
+      } else {
+        const casResults = await db.batch([
+          db
+            .prepare(
+              `INSERT INTO entry_translations
                (entry_id, locale, title, summary, ai_summary, content_md, rendered_html, toc_json, features_json, render_version, render_mode, plain_text, sort_order, updated_at)
              VALUES (?, ?, ?, ?, NULL, ?, '', '[]', ?, 0, 'edge-fallback', '', 99, ?)
              ON CONFLICT(entry_id, locale) DO NOTHING`,
-          )
-          .bind(
-            entryId,
-            revision.locale,
-            revision.title,
-            revision.summary,
-            revision.contentMd,
-            DEFAULT_FEATURES_JSON,
-            nowIso,
-          ),
-      ]);
-      if ((casResults[0]?.meta?.changes ?? 0) !== 1) {
-        throw new AppError("CONFLICT", 409, "revisions.restoreConflict");
+            )
+            .bind(
+              entryId,
+              revision.locale,
+              revision.title,
+              revision.summary,
+              revision.contentMd,
+              DEFAULT_FEATURES_JSON,
+              nowIso,
+            ),
+        ]);
+        if ((casResults[0]?.meta?.changes ?? 0) !== 1) {
+          throw new AppError("CONFLICT", 409, "revisions.restoreConflict");
+        }
       }
+
+      const followUpStmts: D1PreparedStatement[] = [
+        ...(current ? [preparePruneRevisionsStatement(db, entryId, revision.locale)] : []),
+        db.prepare("UPDATE entries SET updated_at = ? WHERE id = ?").bind(nowIso, entryId),
+        ...(isPublished ? [prepareCacheEpochBumpStatement(db, nowIso)] : []),
+      ];
+
+      const batchResults = await db.batch(followUpStmts);
+      cacheEpoch = isPublished
+        ? parseCacheEpochFromBatchResult(
+            batchResults[batchResults.length - 1] as D1Result<{ value_json?: string }>,
+          )
+        : 0;
+      finishWrites([entryId], isPublished ? [entryId] : [], isListed ? [entryId] : []);
+    } catch (err) {
+      finishWrites([entryId], [], []);
+      throw err;
     }
-
-    const isPublished = entry.status === "published";
-    const followUpStmts: D1PreparedStatement[] = [
-      ...(current ? [preparePruneRevisionsStatement(db, entryId, revision.locale)] : []),
-      db.prepare("UPDATE entries SET updated_at = ? WHERE id = ?").bind(nowIso, entryId),
-      ...(isPublished ? [prepareCacheEpochBumpStatement(db, nowIso)] : []),
-    ];
-
-    const batchResults = await db.batch(followUpStmts);
-    const cacheEpoch = isPublished
-      ? parseCacheEpochFromBatchResult(
-          batchResults[batchResults.length - 1] as D1Result<{ value_json?: string }>,
-        )
-      : 0;
 
     try {
       await enqueueTask(c.env, {
