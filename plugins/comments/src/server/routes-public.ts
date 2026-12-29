@@ -8,6 +8,7 @@ import { prepSql, sql } from "@openrin/db";
 import type { PluginRuntimeContext, TurnstileService } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
 import { resolveTaskQueue } from "@openrin/server/bindings";
+import { skipD1Bookmark } from "@openrin/server/d1-session";
 import { AppError, validationErrorResponse } from "@openrin/server/errors";
 import { checkRateLimit, rateLimit } from "@openrin/server/rate-limit";
 import { safeJsonParse } from "@openrin/server/utils";
@@ -193,21 +194,6 @@ export function createPublicCommentsRoutes(
       }
 
       const rawImages = input.images ?? [];
-      if (!isAdmin && rawImages.length > 0) {
-        const rateKey = user ? `user:${user.id}` : `ip:${request.ip}`;
-        const { allowed, retryAfterSec: seconds } = await checkRateLimit(c.env, {
-          scope: "comments:image-create",
-          key: rateKey,
-          limit: COMMENT_IMAGE_RATE_LIMIT,
-          windowSec: COMMENT_IMAGE_RATE_WINDOW_SEC,
-        });
-        if (!allowed) {
-          c.header("Retry-After", String(seconds));
-          const params = { seconds };
-          throw new AppError("RATE_LIMITED", 429, "comments.imageRateLimited", { params });
-        }
-      }
-
       const db = c.get("db");
       const { entry, translations, parentRow, read, commentsCfg } = await preRead(db, input);
       if (rawImages.length > 0 && !commentsCfg.imagesEnabled) {
@@ -224,6 +210,21 @@ export function createPublicCommentsRoutes(
       if (!entry) throw new AppError("NOT_FOUND", 404, "entries.publishedNotFound");
       if (parentId != null && !parentRow) {
         throw new AppError("BAD_REQUEST", 400, "comments.invalidParent");
+      }
+
+      if (!isAdmin && rawImages.length > 0) {
+        const rateKey = user ? `user:${user.id}` : `ip:${request.ip}`;
+        const { allowed, retryAfterSec: seconds } = await checkRateLimit(c.env, {
+          scope: "comments:image-create",
+          key: rateKey,
+          limit: COMMENT_IMAGE_RATE_LIMIT,
+          windowSec: COMMENT_IMAGE_RATE_WINDOW_SEC,
+        });
+        if (!allowed) {
+          c.header("Retry-After", String(seconds));
+          const params = { seconds };
+          throw new AppError("RATE_LIMITED", 429, "comments.imageRateLimited", { params });
+        }
       }
 
       const { defaultLocale } = read(I18N_CONFIG, DEFAULT_I18N_SETTINGS);
@@ -262,6 +263,9 @@ export function createPublicCommentsRoutes(
         (requireApproval ||
           (parsedImages.length > 0 && commentsCfg.imagesRequireApproval !== false));
       const status = needsApproval ? "pending" : "approved";
+      if (status === "pending") {
+        skipD1Bookmark(c);
+      }
       const author = user ?? { id: null, displayName: guestName.trim(), email: guestEmail.trim() };
       const now = new Date().toISOString();
       const { inserted: row } = await write.insertCommentRow({

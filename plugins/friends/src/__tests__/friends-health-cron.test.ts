@@ -314,4 +314,48 @@ describe("friends:health cron handler (#536)", () => {
     };
     expect(row3.health_status).toBe("healthy");
   });
+
+  test("marks friend unreachable when MAX_HEALTH_REDIRECTS is exceeded and guards non-finite afterId", async () => {
+    const sqlite = new Database(":memory:");
+    sqlite.exec(
+      readFileSync(resolve(import.meta.dir, "../../../../migrations/0000_init.sql"), "utf8"),
+    );
+    const now = new Date().toISOString();
+    sqlite
+      .prepare(
+        "INSERT INTO friends (id, name, description, avatar_url, site_url, status, sort_order, health_status, last_checked_at, created_at, updated_at) VALUES " +
+          "(1, 'LoopRedir', '', '', 'https://loop.example.com/0', 'approved', 0, 'healthy', '2020-01-01T00:00:00Z', ?, ?)",
+      )
+      .run(now, now);
+    const d1 = createSqliteD1Mock(sqlite);
+
+    let hop = 0;
+    const redirectLoopFetch = (async () => {
+      hop += 1;
+      return new Response(null, {
+        status: 302,
+        headers: { Location: `https://loop.example.com/${hop}` },
+      });
+    }) as unknown as typeof fetch;
+
+    const results = await healthMod.checkAllFriendsHealth(d1 as never, {
+      fetchImpl: redirectLoopFetch,
+    });
+    expect(results).toEqual([{ id: 1, healthStatus: "unreachable" }]);
+    const row1 = sqlite.prepare("SELECT health_status FROM friends WHERE id = 1").get() as {
+      health_status: string;
+    };
+    expect(row1.health_status).toBe("unreachable");
+
+    const okFetch = (async () => new Response(null, { status: 200 })) as unknown as typeof fetch;
+    for (const badAfterId of [Number.NaN, Number.POSITIVE_INFINITY, -5]) {
+      const batch = await healthMod.checkFriendsHealthBatch(d1 as never, {
+        afterId: badAfterId,
+        limit: 10,
+        fetchImpl: okFetch,
+      });
+      expect(batch.checked).toBe(1);
+      expect(batch.results).toEqual([{ id: 1, healthStatus: "healthy" }]);
+    }
+  });
 });

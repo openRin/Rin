@@ -27,7 +27,8 @@ export function createFriendAvatarUpload(options: {
   let downloading = false;
 
   const urlInput = el("input", {
-    type: "url",
+    type: "text",
+    inputmode: "url",
     class: "rin-input",
     placeholder: "https://example.com/avatar.png",
     "aria-label": t("friends.avatarUrlLabel"),

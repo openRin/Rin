@@ -23,7 +23,8 @@ export const ALLOWED_COMMENT_IMAGE_MIMES = new Set([
 export const MAX_COMMENT_IMAGES_TOTAL_BYTES = 50 * 1024 * 1024;
 export const MAX_COMMENT_POST_BODY_BYTES = 3_100_000;
 export const COMMENT_IMAGE_RATE_LIMIT = 5;
-export const COMMENT_IMAGE_RATE_WINDOW_SEC = 3600;
+// Align Retry-After with the Cloudflare RATE_LIMITER binding's 60s period (see wrangler.jsonc).
+export const COMMENT_IMAGE_RATE_WINDOW_SEC = 60;
 export const PUBLIC_COMMENT_IMAGE_CACHE_CONTROL =
   "public, max-age=300, s-maxage=3600, stale-while-revalidate=86400";
 

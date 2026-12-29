@@ -93,7 +93,7 @@ describe("theme-classic Moments WeChat feed & pagination", () => {
     const proseImgBlock = proseImgMatch?.[1] ?? "";
     expect(proseImgBlock).toContain("width: auto;");
     expect(proseImgBlock).toContain("height: auto;");
-    expect(proseImgBlock).toContain("max-width: 16rem;");
+    expect(proseImgBlock).toContain("max-width: min(16rem, 100%);");
     expect(proseImgBlock).toContain("max-height: 18rem;");
   });
 });

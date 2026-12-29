@@ -76,8 +76,11 @@ async function fetchProbeWithSafeRedirects(
     if (response.status >= 300 && response.status < 400) {
       const location = response.headers.get("location");
       await response.body?.cancel().catch(() => {});
-      if (!location || hop === MAX_HEALTH_REDIRECTS) {
+      if (!location) {
         return response;
+      }
+      if (hop === MAX_HEALTH_REDIRECTS) {
+        throw new Error("Too many redirects");
       }
       currentUrl = new URL(location, parsed).toString();
       continue;
@@ -243,7 +246,11 @@ export async function checkFriendsHealthBatch(
   options?: Omit<CheckFriendsHealthOptions, "force"> & { afterId?: number },
 ): Promise<CheckFriendsHealthBatchResult> {
   const limit = Math.max(1, Math.min(200, Math.floor(options?.limit ?? 20)));
-  const afterId = Math.max(0, Math.floor(options?.afterId ?? 0));
+  const rawAfterId = options?.afterId;
+  const afterId =
+    typeof rawAfterId === "number" && Number.isFinite(rawAfterId)
+      ? Math.max(0, Math.floor(rawAfterId))
+      : 0;
   const nowMs = Date.now();
   const res = await db
     .prepare(

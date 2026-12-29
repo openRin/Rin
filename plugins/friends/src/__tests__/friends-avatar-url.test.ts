@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import {
   AdminFriendSchema,
   ApplyFriendSchema,
@@ -7,6 +9,7 @@ import {
 import { v } from "@openrin/contracts";
 import { extractHostedAvatarPrefixes, isExternalAvatarUrl } from "../admin/avatar-url.ts";
 import { isAlreadyLocalAvatarUrl } from "../server/friends-avatars.ts";
+import { friendsLinksResourceSpec } from "../server/resource-schema.ts";
 
 describe("friends avatar URL hosted vs external detection", () => {
   test("extractHostedAvatarPrefixes collects selfOrigin /blob and configured storage hosts", () => {
@@ -151,5 +154,24 @@ describe("friends avatar URL hosted vs external detection", () => {
     ).toBe(false);
     expect(v.safeParse(UpdateFriendSchema, { siteUrl: "javascript:alert(1)" }).success).toBe(false);
     expect(v.safeParse(UpdateFriendSchema, { siteUrl: "https://rin.example" }).success).toBe(true);
+  });
+
+  test("avatar URL inputs allow root-relative paths without native HTML5 url validation rejection", () => {
+    const avatarUploadSrc = readFileSync(
+      resolve(import.meta.dir, "../island/friend-avatar-upload.ts"),
+      "utf8",
+    );
+    expect(avatarUploadSrc).toContain('type: "text"');
+    expect(avatarUploadSrc).toContain('inputmode: "url"');
+    expect(avatarUploadSrc).not.toContain('type: "url"');
+
+    const editorDialogSrc = readFileSync(
+      resolve(import.meta.dir, "../admin/FriendEditorDialog.vue"),
+      "utf8",
+    );
+    expect(editorDialogSrc).toContain("<form novalidate");
+
+    const avatarField = friendsLinksResourceSpec.form?.fields.find((f) => f.key === "avatar_url");
+    expect(avatarField?.type).toBe("string");
   });
 });

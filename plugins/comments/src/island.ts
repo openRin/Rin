@@ -326,9 +326,11 @@ export async function mountCommentsIsland(root: HTMLElement, props: CommentsIsla
   if (section) {
     section.addEventListener("click", (event) => {
       if (event.defaultPrevented) return;
-      const target = (event.target as HTMLElement | null)?.closest?.(
-        "img[data-rin-lightbox-target]",
-      ) as HTMLImageElement | null;
+      const eventTarget = event.target as HTMLElement | null;
+      const triggerBtn = eventTarget?.closest?.("button.rin-comment-image-btn");
+      const target = (eventTarget?.closest?.("img[data-rin-lightbox-target]") ??
+        triggerBtn?.querySelector?.("img[data-rin-lightbox-target]") ??
+        null) as HTMLImageElement | null;
       if (!target || !section.contains(target)) return;
       const { items, index } = collectLightboxGallery(target, "img[data-rin-lightbox-target]");
       if (items.length > 0) {

@@ -47,7 +47,8 @@ const friendStatusOptions = computed(() => [
     size="md"
     @update:open="emit('update:open', $event)"
   >
-    <form @submit.prevent="emit('submit')">
+    <!-- novalidate lets root-relative avatar URLs (e.g. /avatar.png, /blob/...) pass @openrin/ui RinImageUpload's inner type="url" input; server schema validates all fields. -->
+    <form novalidate @submit.prevent="emit('submit')">
       <RinColumn :gap="3">
         <RinGrid :cols="2" :gap="3">
           <RinInput
