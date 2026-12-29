@@ -8,6 +8,8 @@ import { endpoint } from "../config";
 import type {
   ApiResponse,
   RequestOptions,
+  GoldMarketResponse,
+  GoldAnalysisResponse,
   Feed,
   FeedListResponse,
   TimelineItem,
@@ -140,6 +142,8 @@ export interface CompatBlurhashApplyResponse {
 export type {
   ApiResponse,
   RequestOptions,
+  GoldMarketResponse,
+  GoldAnalysisResponse,
   Feed,
   FeedListResponse,
   TimelineItem,
@@ -463,6 +467,20 @@ class CardAPI {
   }
 }
 
+class MarketAPI {
+  constructor(private http: HttpClient) {}
+
+  // GET /api/market/gold - 工作台黄金大盘监控
+  async gold(): Promise<ApiResponse<GoldMarketResponse>> {
+    return this.http.get<GoldMarketResponse>("/api/market/gold");
+  }
+
+  // POST /api/market/gold/analysis - AI 解读黄金行情
+  async analyzeGold(): Promise<ApiResponse<GoldAnalysisResponse>> {
+    return this.http.post<GoldAnalysisResponse>("/api/market/gold/analysis");
+  }
+}
+
 /**
  * Friend API methods
  */
@@ -733,6 +751,7 @@ export class ApiClient {
   comment: CommentAPI;
   user: UserAPI;
   card: CardAPI;
+  market: MarketAPI;
   friend: FriendAPI;
   moments: MomentsAPI;
   config: ConfigAPI;
@@ -750,6 +769,7 @@ export class ApiClient {
     this.comment = new CommentAPI(this.http);
     this.user = new UserAPI(this.http);
     this.card = new CardAPI(this.http);
+    this.market = new MarketAPI(this.http);
     this.friend = new FriendAPI(this.http);
     this.moments = new MomentsAPI(this.http);
     this.config = new ConfigAPI(this.http);

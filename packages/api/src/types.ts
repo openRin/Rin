@@ -461,3 +461,84 @@ export const API_PATHS = {
 } as const;
 
 export type APIEndpoint = typeof API_PATHS;
+
+// ============================================================================
+// Gold Market (Workspace monitoring)
+// ============================================================================
+
+/** 实时报价（国内现货 / 国际期货） */
+export interface GoldQuote {
+  /** 行情代码：AU9999 / AUTD / GC */
+  symbol: string;
+  /** 展示名称 */
+  name: string;
+  /** 最新价 */
+  price: number;
+  /** 今开 */
+  open: number;
+  /** 最高 */
+  high: number;
+  /** 最低 */
+  low: number;
+  /** 昨结/昨收 */
+  prevSettle: number;
+  /** 相对昨结的涨跌幅（%） */
+  changePct: number;
+  /** 计价单位，如 元/克、美元/盎司 */
+  unit: string;
+  /** 行情时间 HH:mm:ss */
+  time: string;
+  /** 行情日期 YYYY-MM-DD */
+  date: string;
+}
+
+/** 日K线单根数据 */
+export interface GoldBar {
+  date: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+}
+
+/** 一条价格序列（日K收盘） */
+export interface GoldSeries {
+  name: string;
+  unit: string;
+  bars: GoldBar[];
+}
+
+/** GET /api/market/gold 响应 */
+export interface GoldMarketResponse {
+  /** 服务端生成时间（ISO） */
+  updatedAt: string;
+  quotes: GoldQuote[];
+  /** 美元兑人民币（用于溢价换算），获取失败时为 null */
+  fxUsdcny: number | null;
+  /** 国内金价相对国际金价的参考溢价（%），计算失败时为 null */
+  premiumPct: number | null;
+  series: {
+    /** 沪金主力连续（上海期货交易所，元/克） */
+    shfe: GoldSeries | null;
+    /** COMEX 黄金主力（国际定价基准，美元/盎司） */
+    comex: GoldSeries | null;
+  };
+  /** 部分数据源失败时的警告（此时仍返回可用数据） */
+  warnings: string[];
+}
+
+/** POST /api/market/gold/analysis 响应 */
+export interface GoldAnalysisResponse {
+  /** AI 生成的市场解读（Markdown） */
+  analysis: string;
+  /** 生成使用的 AI 提供商 / 模型 */
+  provider: string;
+  model: string;
+  /** 生成时间（ISO） */
+  generatedAt: string;
+  /** 解读所基于的行情快照 */
+  basedOn: {
+    quotes: Array<{ symbol: string; name: string; price: number }>;
+    fxUsdcny: number | null;
+  };
+}

@@ -29,6 +29,11 @@ export function AntdAdminLayout({ children }: AntdAdminLayoutProps) {
   // 菜单配置
   const menuItems = [
     {
+      key: '/admin/workspace',
+      icon: <DashboardOutlined />,
+      label: t('antd.menu.workspace', '工作台'),
+    },
+    {
       key: '/admin/dashboard',
       icon: <DashboardOutlined />,
       label: t('antd.menu.dashboard', '首页'),

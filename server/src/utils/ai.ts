@@ -113,9 +113,12 @@ async function executeExternalAI(
         api_key: string;
         api_url: string;
     },
-    messages: Array<{ role: "system" | "user" | "assistant"; content: string }>
+    messages: Array<{ role: "system" | "user" | "assistant"; content: string }>,
+    options?: { maxTokens?: number; temperature?: number }
 ): Promise<string | null> {
     const { provider, model, api_key, api_url } = config;
+    const maxTokens = options?.maxTokens ?? 500;
+    const temperature = options?.temperature ?? 0.3;
 
     if (!api_key) {
         throw new Error("API key not configured");
@@ -123,19 +126,22 @@ async function executeExternalAI(
 
     const finalApiUrl = buildExternalAIChatCompletionsUrl(provider, api_url);
 
-    const response = await fetch(finalApiUrl, {
+    const callOnce = () => fetch(finalApiUrl, {
         method: "POST",
         headers: {
             "Content-Type": "application/json",
             "Authorization": `Bearer ${api_key}`,
         },
+        signal: AbortSignal.timeout(60_000),
         body: JSON.stringify({
             model: model,
             messages,
-            max_tokens: 500,
-            temperature: 0.3,
+            max_tokens: maxTokens,
+            temperature,
         }),
     });
+
+    const response = await callOnce();
 
     if (!response.ok) {
         const errorText = await response.text();
@@ -143,7 +149,19 @@ async function executeExternalAI(
     }
 
     const data = await response.json() as any;
-    return data.choices?.[0]?.message?.content?.trim() || null;
+    const content = data.choices?.[0]?.message?.content?.trim() || null;
+
+    // 部分免费模型偶发返回空 content：重试一次（不重试非 200 的情况，上面已 throw）
+    if (!content) {
+        const retry = await callOnce();
+        if (!retry.ok) {
+            throw new Error(`API error ${retry.status}: ${(await retry.text()).slice(0, 300)}`);
+        }
+        const retryData = await retry.json() as any;
+        return retryData.choices?.[0]?.message?.content?.trim() || null;
+    }
+
+    return content;
 }
 
 /**
@@ -157,7 +175,8 @@ export async function testAIModel(
         api_key?: string;
         api_url?: string;
     },
-    testPrompt: string
+    testPrompt: string,
+    options?: { maxTokens?: number; temperature?: number },
 ): Promise<{ success: boolean; response?: string; error?: string; details?: string }> {
     try {
         let result: string | null;
@@ -176,7 +195,7 @@ export async function testAIModel(
                 api_url: config.api_url || '',
             }, [
                 { role: "user", content: testPrompt },
-            ]);
+            ], options);
         }
 
         if (result) {
@@ -307,9 +326,18 @@ function processAIError(
     } else if (originalMessage.includes('401') || originalMessage.includes('Unauthorized')) {
         errorMessage = 'Authentication failed: Invalid API key';
         errorDetails = 'Please check your API key is correct and not expired.';
+    } else if (originalMessage.includes('quota')) {
+        errorMessage = 'AI 服务配额用尽（HTTP 402）';
+        errorDetails = '今日免费配额已用完 — 将于 00:00 UTC（北京时间次日 08:00）重置，重置后无需改配置即可使用。';
     } else if (originalMessage.includes('429')) {
         errorMessage = 'Rate limit exceeded';
         errorDetails = 'Too many requests. Please wait a moment.';
+    } else if (originalMessage.includes('402')) {
+        errorMessage = 'AI service payment/quota required';
+        errorDetails =
+            originalMessage.includes('quota')
+                ? 'Daily free quota exhausted — resets at 00:00 UTC (07:00 WIB). 等待配额重置后重试。'
+                : `The endpoint rejected the request (HTTP 402). 详情: ${originalMessage.slice(0, 200)}`;
     } else if (originalMessage.includes('404')) {
         errorMessage = 'Model not found';
         errorDetails = `Model "${model}" not found for provider "${provider}".`;

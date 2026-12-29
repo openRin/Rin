@@ -12,6 +12,7 @@ import useTableOfContents from "../hooks/useTableOfContents";
 import { useSiteConfig } from "../hooks/useSiteConfig";
 import { CallbackPage } from "../page/callback";
 import { DashboardPage } from "../page/newAdmin/Dashboard/index";
+import { WorkspacePage } from "../page/newAdmin/Workspace";
 import { FeedAdminPage } from '../page/newAdmin/Feed/index'
 import FeedEditPage from '../page/newAdmin/Feed/Edit'
 import { AdminSettingsPage } from "../page/newAdmin/Settings";
@@ -105,6 +106,10 @@ export function AppRoutes() {
 
       <AntdRoute path="/admin/dashboard" requirePermission>
         <DashboardPage />
+      </AntdRoute>
+
+      <AntdRoute path="/admin/workspace" requirePermission>
+        <WorkspacePage />
       </AntdRoute>
 
       <AntdRoute path="/admin/feed" requirePermission>

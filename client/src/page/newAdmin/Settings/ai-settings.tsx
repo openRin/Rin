@@ -1,4 +1,4 @@
-import { Alert, Button, Divider, Form, Input, Select, Switch } from "antd";
+import { Alert, AutoComplete, Button, Divider, Form, Input, Select, Switch } from "antd";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { client } from "../../../app/runtime";
@@ -108,13 +108,29 @@ export function AISettingsPanel({
             />
           </Form.Item>
 
-          <Form.Item label={t("settings.ai_summary.model.title")} extra={t("settings.ai_summary.model.desc")}>
-            <Select
-              value={value.model}
-              onChange={(next) => setConfigValue("server", "ai_summary.model", next)}
-              options={modelOptions.map((m) => ({ label: m, value: m }))}
-              showSearch
-            />
+          <Form.Item
+            label={t("settings.ai_summary.model.title")}
+            extra={value.provider === "custom" ? "自定义供应商：模型 ID 直接手填（例如 supertoken/GLM-5.3-Flash）" : t("settings.ai_summary.model.desc")}
+          >
+            {value.provider === "custom" ? (
+              <Input
+                value={value.model}
+                placeholder="supertoken/GLM-5.3-Flash"
+                onChange={(e) => setConfigValue("server", "ai_summary.model", e.target.value)}
+              />
+            ) : (
+              <AutoComplete
+                value={value.model}
+                onChange={(next) => setConfigValue("server", "ai_summary.model", next)}
+                options={modelOptions.map((m) => ({ label: m, value: m }))}
+                filterOption={(input, option) =>
+                  String(option?.value ?? "")
+                    .toLowerCase()
+                    .includes(input.toLowerCase())
+                }
+                placeholder="模型 ID（可搜索，也可输入任意模型名）"
+              />
+            )}
           </Form.Item>
 
           {providerFields.requiresApiKey && (
@@ -129,10 +145,13 @@ export function AISettingsPanel({
           )}
 
           {providerFields.requiresApiUrl && (
-            <Form.Item label={t("settings.ai_summary.api_url.title")}>
+            <Form.Item
+              label={t("settings.ai_summary.api_url.title")}
+              extra={value.provider === "custom" ? "OpenAI 兼容的 /v1 端点，例如 https://std.ai.id/v1 或 https://std.ai.id/v1/chat/completions" : undefined}
+            >
               <Input
                 value={value.apiUrl}
-                placeholder="https://api.openai.com/v1"
+                placeholder={value.provider === "custom" ? "https://std.ai.id/v1" : "https://api.openai.com/v1"}
                 onChange={(e) => setConfigValue("server", "ai_summary.api_url", e.target.value)}
               />
             </Form.Item>
