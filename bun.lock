@@ -39,7 +39,7 @@
     },
     "packages/blog-admin": {
       "name": "@openrin/blog-admin",
-      "version": "1.2.15",
+      "version": "1.2.16",
       "dependencies": {
         "@openrin/admin-runtime": "1.2.15",
         "@openrin/admin-ui": "1.2.15",
@@ -65,7 +65,7 @@
     },
     "packages/blog-core": {
       "name": "@openrin/blog-core",
-      "version": "1.2.15",
+      "version": "1.2.16",
       "dependencies": {
         "@openrin/contracts": "1.2.15",
         "@openrin/core": "1.2.15",
@@ -82,7 +82,7 @@
     },
     "packages/preset-blog": {
       "name": "@openrin/preset-blog",
-      "version": "1.2.15",
+      "version": "1.2.16",
       "bin": {
         "openrin": "./bin/openrin.js",
       },
@@ -124,7 +124,7 @@
     },
     "packages/theme-classic": {
       "name": "@openrin/theme-classic",
-      "version": "1.2.15",
+      "version": "1.2.16",
       "dependencies": {
         "@openrin/blog-core": "workspace:*",
         "@openrin/contracts": "1.2.15",
@@ -141,7 +141,7 @@
     },
     "plugins/ai-summary": {
       "name": "@openrin/plugin-ai-summary",
-      "version": "1.2.15",
+      "version": "1.2.16",
       "dependencies": {
         "@openrin/admin-runtime": "1.2.15",
         "@openrin/admin-ui": "1.2.15",
@@ -171,7 +171,7 @@
     },
     "plugins/analytics": {
       "name": "@openrin/plugin-analytics",
-      "version": "1.2.15",
+      "version": "1.2.16",
       "dependencies": {
         "@openrin/admin-runtime": "1.2.15",
         "@openrin/admin-ui": "1.2.15",
@@ -201,7 +201,7 @@
     },
     "plugins/analytics-insights": {
       "name": "@openrin/plugin-analytics-insights",
-      "version": "1.2.15",
+      "version": "1.2.16",
       "dependencies": {
         "@openrin/admin-runtime": "1.2.15",
         "@openrin/admin-ui": "1.2.15",
@@ -228,7 +228,7 @@
     },
     "plugins/categories": {
       "name": "@openrin/plugin-categories",
-      "version": "1.2.15",
+      "version": "1.2.16",
       "dependencies": {
         "@openrin/admin-runtime": "1.2.15",
         "@openrin/admin-ui": "1.2.15",
@@ -260,7 +260,7 @@
     },
     "plugins/comments": {
       "name": "@openrin/plugin-comments",
-      "version": "1.2.15",
+      "version": "1.2.16",
       "dependencies": {
         "@openrin/admin-runtime": "1.2.15",
         "@openrin/admin-ui": "1.2.15",
@@ -293,7 +293,7 @@
     },
     "plugins/entries": {
       "name": "@openrin/plugin-entries",
-      "version": "1.2.15",
+      "version": "1.2.16",
       "dependencies": {
         "@openrin/admin-runtime": "1.2.15",
         "@openrin/admin-ui": "1.2.15",
@@ -328,7 +328,7 @@
     },
     "plugins/friends": {
       "name": "@openrin/plugin-friends",
-      "version": "1.2.15",
+      "version": "1.2.16",
       "dependencies": {
         "@openrin/admin-runtime": "1.2.15",
         "@openrin/admin-ui": "1.2.15",
@@ -363,7 +363,7 @@
     },
     "plugins/importer": {
       "name": "@openrin/plugin-importer",
-      "version": "1.2.15",
+      "version": "1.2.16",
       "dependencies": {
         "@openrin/admin-runtime": "1.2.15",
         "@openrin/admin-ui": "1.2.15",
@@ -391,7 +391,7 @@
     },
     "plugins/media": {
       "name": "@openrin/plugin-media",
-      "version": "1.2.15",
+      "version": "1.2.16",
       "dependencies": {
         "@openrin/admin-runtime": "1.2.15",
         "@openrin/admin-ui": "1.2.15",
@@ -422,7 +422,7 @@
     },
     "plugins/moments": {
       "name": "@openrin/plugin-moments",
-      "version": "1.2.15",
+      "version": "1.2.16",
       "dependencies": {
         "@openrin/admin-runtime": "1.2.15",
         "@openrin/admin-ui": "1.2.15",
@@ -455,7 +455,7 @@
     },
     "plugins/r2-mirror": {
       "name": "@openrin/plugin-r2-mirror",
-      "version": "1.2.15",
+      "version": "1.2.16",
       "dependencies": {
         "@openrin/admin-runtime": "1.2.15",
         "@openrin/admin-ui": "1.2.15",
@@ -491,7 +491,7 @@
     },
     "plugins/revisions": {
       "name": "@openrin/plugin-revisions",
-      "version": "1.2.15",
+      "version": "1.2.16",
       "dependencies": {
         "@openrin/admin-runtime": "1.2.15",
         "@openrin/blog-core": "workspace:*",
@@ -517,7 +517,7 @@
     },
     "plugins/search": {
       "name": "@openrin/plugin-search",
-      "version": "1.2.15",
+      "version": "1.2.16",
       "dependencies": {
         "@openrin/blog-core": "workspace:*",
         "@openrin/contracts": "1.2.15",
@@ -538,7 +538,7 @@
     },
     "plugins/tags": {
       "name": "@openrin/plugin-tags",
-      "version": "1.2.15",
+      "version": "1.2.16",
       "dependencies": {
         "@openrin/blog-core": "workspace:*",
         "@openrin/contracts": "1.2.15",
