@@ -1,6 +1,6 @@
 {
   "name": "@openrin/plugin-ai-summary",
-  "version": "1.2.16",
+  "version": "1.2.17-dev",
   "description": "OpenAI-compatible entry summaries and translation via Cloudflare Queue",
   "license": "MIT",
   "repository": {
