@@ -1277,6 +1277,52 @@ describe("(5) Subquery bind-arg limit, contributor offsets, afterBatch, and vari
     expect(emptyAfterCalls).toBe(0);
   });
 
+  test("afterBatch isolates missing-table errors per contributor and propagates other errors", async () => {
+    const sqlite = createSqliteDb();
+    addEntry(sqlite, {
+      slug: "after-batch-isolate",
+      coverImage: "/cover.png",
+      translations: [{ locale: "zh-CN", title: "Visible" }],
+    });
+    const h = createHarness(sqlite);
+    const origWarn = console.warn;
+    console.warn = () => {};
+    try {
+      const ok = await fetchPublishedEntriesBatchFast(h.d1, {
+        contributors: [
+          {
+            afterBatch: async () => {
+              throw new Error("D1_ERROR: no such table: media_variants");
+            },
+          },
+          {
+            afterBatch: async (_session, _ctx, state) => {
+              state.extras = { survived: true };
+            },
+          },
+        ],
+        pagination: { limit: 5 },
+      });
+      expect(ok.mapEntries("zh-CN").items).toHaveLength(1);
+      expect(ok.extras).toEqual({ survived: true });
+
+      await expect(
+        fetchPublishedEntriesBatchFast(h.d1, {
+          contributors: [
+            {
+              afterBatch: async () => {
+                throw new Error("D1_ERROR: database is locked");
+              },
+            },
+          ],
+          pagination: { limit: 5 },
+        }),
+      ).rejects.toThrow("D1_ERROR: database is locked");
+    } finally {
+      console.warn = origWarn;
+    }
+  });
+
   test("contributor-set variantsByUrl rewrites site siteAvatar/siteFavicon URLs", async () => {
     const sqlite = createSqliteDb();
     const rawAvatar = "https://img.test/original-avatar.png";

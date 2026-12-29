@@ -317,7 +317,7 @@ describe("entries data integrity and incremental skip regressions", () => {
     } as unknown as RinEnv;
 
     const res = await translateEntryToLocale(spy.d1, 1, "zh-CN", { env: aiEnv });
-    expect(res).toEqual({ ok: true, skipped: false, published: true });
+    expect(res).toEqual({ ok: true, skipped: false, published: true, listed: true });
 
     const trRows = sqlite
       .prepare("SELECT id, locale FROM entry_translations WHERE entry_id = 1 ORDER BY id ASC")
@@ -385,7 +385,7 @@ describe("entries data integrity and incremental skip regressions", () => {
         afterRender: [(html) => html.replace("TOKEN", "HOOKED_TRANSLATION")],
       },
     });
-    expect(pubRes).toEqual({ ok: true, skipped: false, published: true });
+    expect(pubRes).toEqual({ ok: true, skipped: false, published: true, listed: true });
     const pubTr = sqlite
       .prepare(
         "SELECT rendered_html FROM entry_translations WHERE entry_id = 1 AND locale = 'zh-CN'",
@@ -395,7 +395,7 @@ describe("entries data integrity and incremental skip regressions", () => {
 
     preparedSql.length = 0;
     const draftRes = await translateEntryToLocale(trackingD1, 2, "zh-CN", { env: aiEnv });
-    expect(draftRes).toEqual({ ok: true, skipped: false, published: false });
+    expect(draftRes).toEqual({ ok: true, skipped: false, published: false, listed: false });
     expect(preparedSql.some((q) => /entries_fts/i.test(q))).toBe(false);
     const draftTr = sqlite
       .prepare("SELECT title FROM entry_translations WHERE entry_id = 2 AND locale = 'zh-CN'")

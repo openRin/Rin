@@ -25,6 +25,9 @@ export interface RerenderBatchResult {
   failed: number;
   remaining: number;
   hasPublishedChange: boolean;
+  affectedIds: number[];
+  publishedIds: number[];
+  listedIds: number[];
   cacheEpoch?: number;
   ftsRows: EntryPlainTextRow[];
 }
@@ -48,12 +51,13 @@ export async function rerenderStaleBatch(
       locale: string;
       content_md: string;
       entry_status: string;
+      entry_listed: number;
       allow_raw_html?: number;
     }>(
       db,
       !isScoped
-        ? sql`SELECT t.id AS translation_id, t.entry_id, t.locale, t.content_md, e.status AS entry_status${rawHtmlCol} FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id WHERE t.render_version < ${options.targetVersion} ORDER BY t.entry_id ASC, t.locale ASC LIMIT ${options.batchSize}`
-        : sql`SELECT t.id AS translation_id, e.id AS entry_id, t.locale, t.content_md, e.status AS entry_status${rawHtmlCol} FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id WHERE t.render_version < ${options.targetVersion}${authorFilter} ORDER BY e.id ASC, t.locale ASC LIMIT ${options.batchSize}`,
+        ? sql`SELECT t.id AS translation_id, t.entry_id, t.locale, t.content_md, e.status AS entry_status, e.listed AS entry_listed${rawHtmlCol} FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id WHERE t.render_version < ${options.targetVersion} ORDER BY t.entry_id ASC, t.locale ASC LIMIT ${options.batchSize}`
+        : sql`SELECT t.id AS translation_id, e.id AS entry_id, t.locale, t.content_md, e.status AS entry_status, e.listed AS entry_listed${rawHtmlCol} FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id WHERE t.render_version < ${options.targetVersion}${authorFilter} ORDER BY e.id ASC, t.locale ASC LIMIT ${options.batchSize}`,
     );
   };
   let rows: Awaited<ReturnType<typeof queryRows>>;
@@ -67,6 +71,9 @@ export async function rerenderStaleBatch(
   const nowIso = new Date().toISOString();
   const updateStmts: D1PreparedStatement[] = [];
   const ftsRows: EntryPlainTextRow[] = [];
+  const affectedIdSet = new Set<number>();
+  const publishedIdSet = new Set<number>();
+  const listedIdSet = new Set<number>();
   let processed = 0;
   let failed = 0;
   let hasPublishedChange = false;
@@ -95,8 +102,13 @@ export async function rerenderStaleBatch(
           { entry_id: row.entry_id, locale: row.locale },
         ),
       );
+      affectedIdSet.add(row.entry_id);
       if (row.entry_status === "published") {
         hasPublishedChange = true;
+        publishedIdSet.add(row.entry_id);
+        if (row.entry_listed) {
+          listedIdSet.add(row.entry_id);
+        }
         if (compiled.plainText) {
           ftsRows.push({
             translationId: row.translation_id,
@@ -148,7 +160,17 @@ export async function rerenderStaleBatch(
     remaining = Number(remRow?.count ?? 0);
   }
 
-  return { processed, failed, remaining, hasPublishedChange, cacheEpoch, ftsRows };
+  return {
+    processed,
+    failed,
+    remaining,
+    hasPublishedChange,
+    affectedIds: [...affectedIdSet],
+    publishedIds: [...publishedIdSet],
+    listedIds: [...listedIdSet],
+    cacheEpoch,
+    ftsRows,
+  };
 }
 
 export async function handleRerenderStaleTask(

@@ -14,6 +14,9 @@ export interface AiSummaryResult {
   ok: boolean;
   aiSummary?: string;
   reason?: string;
+  skipped?: boolean;
+  published?: boolean;
+  listed?: boolean;
 }
 
 interface EntryTranslationRow {
@@ -23,6 +26,7 @@ interface EntryTranslationRow {
   plain_text?: string;
   content_md?: string;
   entry_status?: string;
+  entry_listed?: number;
 }
 
 export async function generateAiSummaryForEntry(
@@ -42,8 +46,8 @@ export async function generateAiSummaryForEntry(
 
   const hasOverrideContent = Boolean(override?.contentMd?.trim());
   const cols = hasOverrideContent
-    ? "t.id, t.locale, t.title, e.status AS entry_status"
-    : "t.id, t.locale, t.title, t.plain_text, t.content_md, e.status AS entry_status";
+    ? "t.id, t.locale, t.title, e.status AS entry_status, e.listed AS entry_listed"
+    : "t.id, t.locale, t.title, t.plain_text, t.content_md, e.status AS entry_status, e.listed AS entry_listed";
   const trStmt = locale
     ? db
         .prepare(
@@ -69,7 +73,11 @@ export async function generateAiSummaryForEntry(
   const tr = (trRes?.results?.[0] ?? null) as EntryTranslationRow | null;
 
   if (!tr) {
-    return { ok: false, reason: translateServerError(uiLocale, "ai.translationNotFound") };
+    return {
+      ok: false,
+      skipped: true,
+      reason: translateServerError(uiLocale, "ai.translationNotFound"),
+    };
   }
 
   const resolvedTitle = override?.title?.trim() || tr.title;
@@ -82,7 +90,11 @@ export async function generateAiSummaryForEntry(
     .trim()
     .slice(0, 8000);
   if (!sourceText) {
-    return { ok: false, reason: translateServerError(uiLocale, "ai.entryContentEmpty") };
+    return {
+      ok: false,
+      skipped: true,
+      reason: translateServerError(uiLocale, "ai.entryContentEmpty"),
+    };
   }
 
   const localeName = LOCALE_LABELS[tr.locale as SupportedLocale] ?? tr.locale;
@@ -119,6 +131,7 @@ export async function generateAiSummaryForEntry(
   const nowIso = new Date().toISOString();
 
   const isPublished = tr.entry_status === "published";
+  const isListed = isPublished && Boolean(tr.entry_listed);
   const updateStmts: D1PreparedStatement[] = [
     db
       .prepare(
@@ -133,5 +146,5 @@ export async function generateAiSummaryForEntry(
   if (isPublished) {
     parseCacheEpochFromBatchResult(batchResults[1] as D1Result<{ value_json?: string }>);
   }
-  return { ok: true, aiSummary: summaryText };
+  return { ok: true, aiSummary: summaryText, published: isPublished, listed: isListed };
 }

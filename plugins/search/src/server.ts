@@ -19,9 +19,9 @@ function isMissingFtsError(err: unknown): boolean {
 }
 
 function handleFtsSyncError(op: string, err: unknown): void {
-  if (!isMissingFtsError(err)) {
-    console.error(`[search] FTS ${op} failed:`, err);
-  }
+  if (isMissingFtsError(err)) return;
+  console.error(`[search] FTS ${op} failed:`, err);
+  throw err;
 }
 
 async function syncEntryFtsBatch(

@@ -64,7 +64,7 @@ function createFixture() {
     PRAGMA foreign_keys = ON;
     CREATE TABLE users (id INTEGER PRIMARY KEY, display_name TEXT NOT NULL);
     CREATE TABLE site_settings (key TEXT PRIMARY KEY, value_json TEXT NOT NULL, is_public INTEGER DEFAULT 0, updated_at TEXT);
-    CREATE TABLE entries (id INTEGER PRIMARY KEY, slug TEXT NOT NULL, type TEXT NOT NULL, status TEXT NOT NULL, author_id INTEGER NOT NULL, allow_raw_html INTEGER DEFAULT 0 NOT NULL, updated_at TEXT NOT NULL);
+    CREATE TABLE entries (id INTEGER PRIMARY KEY, slug TEXT NOT NULL, type TEXT NOT NULL, status TEXT NOT NULL, listed INTEGER NOT NULL DEFAULT 1, author_id INTEGER NOT NULL, allow_raw_html INTEGER DEFAULT 0 NOT NULL, updated_at TEXT NOT NULL);
     CREATE TABLE entry_translations (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       entry_id INTEGER NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
@@ -529,5 +529,107 @@ describe("revisions store & routes unit tests", () => {
       .get() as { title: string; render_version: number };
     expect(row).toEqual({ title: "Title V0", render_version: 0 });
     expect(warnings.length).toBeGreaterThanOrEqual(1);
+  });
+
+  test("restore contains writeProvenance for draft, unlisted published, and listed published entries", async () => {
+    const { sqlite, db, env } = createFixture();
+    const now = "2026-12-18T00:00:00.000Z";
+    sqlite
+      .prepare(
+        "INSERT INTO entries (id, slug, type, status, listed, author_id, updated_at) VALUES (20, 'draft-post', 'post', 'draft', 1, 1, ?), (21, 'unlisted-post', 'post', 'published', 0, 1, ?)",
+      )
+      .run(now, now);
+    sqlite
+      .prepare(
+        "INSERT INTO entry_translations (entry_id, locale, title, summary, content_md, updated_at) VALUES (20, 'en', 'Draft V1', '', 'D1', ?), (21, 'en', 'Unlisted V1', '', 'U1', ?)",
+      )
+      .run(now, now);
+    const rinDb = db as unknown as RinD1Database;
+    for (const id of [10, 20, 21]) {
+      await recordRevisionsOnEntryUpdate({
+        db: rinDb,
+        entryId: id,
+        actorId: 1,
+        previousTranslations: [
+          { locale: "en", title: `Old ${id}`, summary: "", contentMd: `OldBody ${id}` },
+        ],
+        nextTranslations: [
+          { locale: "en", title: `New ${id}`, summary: "", contentMd: `NewBody ${id}` },
+        ],
+      });
+    }
+
+    const restoreWithTracker = async (entryId: number) => {
+      const [rev] = await listEntryRevisions(db, entryId, "en");
+      const tracker = {
+        mutatedTags: new Set<string>(),
+        structuralTables: new Set<string>(),
+      };
+      const trackedDb = {
+        prepare: (sqlText: string) => {
+          const stmt = db.prepare(sqlText) as D1PreparedStatement & { _sql?: string };
+          stmt._sql = sqlText;
+          return stmt;
+        },
+        async batch(stmts: Array<D1PreparedStatement & { _sql?: string }>) {
+          const hasWrite = stmts.some((s) => /^\s*(?:INSERT|UPDATE|DELETE)\b/i.test(s._sql ?? ""));
+          if (hasWrite) {
+            tracker.mutatedTags.add(`entry:${entryId}`);
+            tracker.mutatedTags.add("entries:list");
+            tracker.mutatedTags.add("tags:list");
+            tracker.mutatedTags.add("table:entries");
+            tracker.mutatedTags.add("table:entry_translations");
+            tracker.structuralTables.add("entries");
+            tracker.structuralTables.add("entry_translations");
+          }
+          return db.batch(stmts);
+        },
+      } as unknown as D1Database;
+      const app = new Router<ServerEnv>();
+      app.onError(handleAppError);
+      app.use("*", async (c, next) => {
+        c.set("db", trackedDb as never);
+        c.set("rawDb", db);
+        c.set("user", {
+          id: 1,
+          username: "alice",
+          displayName: "Alice",
+          email: "alice@example.com",
+          role: "author",
+          status: "active",
+          avatarUrl: null,
+          createdAt: now,
+        } satisfies UserDTO);
+        c.set("writeProvenance", tracker as never);
+        await next();
+      });
+      app.route("/v1/admin/entries", createRevisionRoutes());
+      const res = await app.fetch(
+        new Request(
+          `https://rin.example/v1/admin/entries/${entryId}/revisions/${rev!.id}/restore`,
+          {
+            method: "POST",
+          },
+        ),
+        env as never,
+        { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext,
+      );
+      expect(res.status).toBe(200);
+      return tracker;
+    };
+
+    const draftTracker = await restoreWithTracker(20);
+    expect([...draftTracker.mutatedTags]).toEqual([]);
+    expect([...draftTracker.structuralTables]).toEqual([]);
+
+    const unlistedTracker = await restoreWithTracker(21);
+    expect(unlistedTracker.mutatedTags.has("entry:21")).toBe(true);
+    expect(unlistedTracker.mutatedTags.has("entries:list")).toBe(false);
+    expect(unlistedTracker.mutatedTags.has("tags:list")).toBe(false);
+    expect(unlistedTracker.mutatedTags.has("table:entry_translations")).toBe(false);
+
+    const listedTracker = await restoreWithTracker(10);
+    expect(listedTracker.mutatedTags.has("entry:10")).toBe(true);
+    expect(listedTracker.mutatedTags.has("entries:list")).toBe(true);
   });
 });

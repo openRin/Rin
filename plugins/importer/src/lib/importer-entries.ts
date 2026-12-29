@@ -1,3 +1,4 @@
+import type { WriteProvenanceLike } from "@openrin/blog-core";
 import type {
   EntryStatus,
   EntryType,
@@ -33,6 +34,7 @@ export async function importMarkdownItems(params: {
   authorId: number;
   input: ImportMarkdownInput;
   onPublicChange?: () => void;
+  writeProvenance?: WriteProvenanceLike;
 }): Promise<ImportResultDTO> {
   const stats: ImportResultDTO = {
     importedEntries: 0,
@@ -135,6 +137,7 @@ export async function importMarkdownItems(params: {
     stats,
     existingSlugs,
     onPublicChange: params.onPublicChange,
+    writeProvenance: params.writeProvenance,
   });
 
   return stats;
@@ -147,6 +150,7 @@ export async function importWordPressXml(params: {
   authorId: number;
   input: ImportWordPressInput;
   onPublicChange?: () => void;
+  writeProvenance?: WriteProvenanceLike;
 }): Promise<ImportResultDTO> {
   const stats: ImportResultDTO = {
     importedEntries: 0,

@@ -194,9 +194,12 @@ export const entriesServerPlugin = defineServerPlugin({
                 throw new Error(res.reason || "AI entry translation failed");
               }
               if (qCtx.job) {
-                if (res.skipped) await qCtx.job.advance("skipped");
-                else if (res.ok) await qCtx.job.advance("completed");
-                else await qCtx.job.advance("failed", { error: res.reason });
+                if (res.skipped) await qCtx.job.advance("skipped", { cacheScope: "none" });
+                else if (res.ok)
+                  await qCtx.job.advance("completed", {
+                    cacheScope: res.published ? `entry:${entryId}` : "none",
+                  });
+                else await qCtx.job.advance("failed", { error: res.reason, cacheScope: "none" });
               }
             }
           },

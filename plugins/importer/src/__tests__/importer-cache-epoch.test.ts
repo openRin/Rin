@@ -202,4 +202,109 @@ describe("importer RBAC, cache_epoch gating, and zip-native zero-copy bounds", (
     const countRow = sqlite.prepare("SELECT COUNT(*) AS cnt FROM entries").get() as { cnt: number };
     expect(countRow.cnt).toBe(2);
   });
+
+  test("draft-only markdown import contains writeProvenance and repairs dangling category_id FK", async () => {
+    const { sqlite, app, env } = setupImporterFixture("admin");
+    // Simulate legacy DB where categories was dropped while entries still references it.
+    sqlite.exec(
+      "DROP TABLE IF EXISTS entry_embeds; DROP TABLE IF EXISTS entry_tags; DROP TABLE IF EXISTS entry_translations; DROP TABLE IF EXISTS comments; DROP TABLE IF EXISTS entries;",
+    );
+    sqlite.exec(`
+      CREATE TABLE entries (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        slug TEXT NOT NULL UNIQUE,
+        type TEXT NOT NULL DEFAULT 'post',
+        status TEXT NOT NULL DEFAULT 'draft',
+        author_id INTEGER NOT NULL,
+        category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
+        cover_image TEXT,
+        pinned INTEGER NOT NULL DEFAULT 0,
+        pinned_at TEXT,
+        listed INTEGER NOT NULL DEFAULT 1,
+        published_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE TABLE entry_translations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        entry_id INTEGER NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
+        locale TEXT NOT NULL,
+        title TEXT NOT NULL,
+        summary TEXT NOT NULL DEFAULT '',
+        ai_summary TEXT,
+        content_md TEXT NOT NULL DEFAULT '',
+        rendered_html TEXT NOT NULL DEFAULT '',
+        toc_json TEXT NOT NULL DEFAULT '[]',
+        features_json TEXT NOT NULL DEFAULT '{}',
+        render_version INTEGER NOT NULL DEFAULT 0,
+        render_mode TEXT NOT NULL DEFAULT 'edge-fallback',
+        plain_text TEXT NOT NULL DEFAULT '',
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL,
+        UNIQUE(entry_id, locale)
+      );
+      CREATE TABLE entry_tags (
+        entry_id INTEGER NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
+        tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (entry_id, tag_id)
+      );
+    `);
+
+    const rawD1 = createSqliteD1Mock(sqlite) as unknown as D1Database & RinDatabase;
+    const tracker = { mutatedTags: new Set<string>(), structuralTables: new Set<string>() };
+    const trackedDb = {
+      prepare: (sqlText: string) => rawD1.prepare(sqlText),
+      async batch(stmts: D1PreparedStatement[]) {
+        const results = await rawD1.batch(stmts);
+        const hasWrite = stmts.some((s) =>
+          /\b(?:INSERT|UPDATE|DELETE)\b/i.test((s as { sql?: string }).sql ?? ""),
+        );
+        if (hasWrite) {
+          tracker.mutatedTags.add("entry:1");
+          tracker.mutatedTags.add("entries:list");
+          tracker.mutatedTags.add("tags:list");
+          tracker.mutatedTags.add("table:entries");
+          tracker.mutatedTags.add("table:entry_translations");
+          tracker.structuralTables.add("entries");
+          tracker.structuralTables.add("entry_translations");
+        }
+        return results;
+      },
+    } as unknown as D1Database;
+
+    const trackedApp = new Router<ServerEnv>();
+    trackedApp.onError(handleAppError);
+    trackedApp.use("*", async (c, next) => {
+      c.set("db" as never, trackedDb as never);
+      c.set("rawDb" as never, rawD1 as never);
+      c.set("user" as never, { id: 1, role: "admin", status: "active" } as never);
+      c.set("writeProvenance" as never, tracker as never);
+      await next();
+    });
+    trackedApp.route("/v1/admin/import", createImporterRoutes());
+
+    const res = await trackedApp.fetch(
+      new Request("https://rin.example/v1/admin/import/markdown", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          items: [
+            {
+              filename: "draft-fk.md",
+              content: "---\ntitle: Draft FK\nstatus: draft\ntags:\n  - secret\n---\n\nBody",
+            },
+          ],
+        }),
+      }),
+      env,
+      { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext,
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { importedEntries: number };
+    expect(body.importedEntries).toBe(1);
+    expect([...tracker.mutatedTags]).toEqual([]);
+    expect([...tracker.structuralTables]).toEqual([]);
+    void app;
+  });
 });

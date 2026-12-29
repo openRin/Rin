@@ -1584,6 +1584,49 @@ describe("Track 1 — Spec & Invariant Tests", () => {
       ).toBe("/posts/my-post");
     });
 
+    test("numeric slug collision prefers e.id when postPermalinkFormat is /post/:id and e.slug otherwise, including malformed config JSON", async () => {
+      const sqlite = createSqliteDb();
+      const realId = addEntry(sqlite, {
+        slug: "real-first",
+        type: "post",
+        translations: [{ locale: "zh-CN", title: "Real First" }],
+      });
+      const collidingId = addEntry(sqlite, {
+        slug: String(realId),
+        type: "post",
+        translations: [{ locale: "zh-CN", title: "Numeric Slug Collision" }],
+      });
+      expect(collidingId).not.toBe(realId);
+      const lookup = String(realId);
+      const h = createHarness(sqlite);
+
+      // Default /post/:slug prefers slug match.
+      expect(mustBuilt(await fetchEntryPageFast(h.d1, lookup)).entry.id).toBe(collidingId);
+
+      // DB-backed /post/:id prefers id match (no preloadedSite).
+      setSiteSetting(sqlite, "entries.config", { postPermalinkFormat: "/post/:id" });
+      expect(mustBuilt(await fetchEntryPageFast(h.d1, lookup)).entry.id).toBe(realId);
+
+      // preloadedSite /post/:id also prefers id match, while /post/:slug keeps slug match.
+      const preId = makePreloadedSite(
+        {},
+        { publicSettings: { "entries.config": { postPermalinkFormat: "/post/:id" } } },
+      );
+      expect(mustBuilt(await fetchEntryPageFast(h.d1, lookup, preId)).entry.id).toBe(realId);
+
+      const preSlug = makePreloadedSite(
+        {},
+        { publicSettings: { "entries.config": { postPermalinkFormat: "/post/:slug" } } },
+      );
+      expect(mustBuilt(await fetchEntryPageFast(h.d1, lookup, preSlug)).entry.id).toBe(collidingId);
+
+      // Malformed JSON in entries.config must not throw and falls back to slug match.
+      sqlite
+        .prepare("UPDATE site_settings SET value_json = '{bad json' WHERE key = 'entries.config'")
+        .run();
+      expect(mustBuilt(await fetchEntryPageFast(h.d1, lookup)).entry.id).toBe(collidingId);
+    });
+
     test("author fallbacks when user row missing, pinned/listed booleans, CJK+Latin reading time, toc/features JSON and malformed fallback", async () => {
       const sqlite = createSqliteDb();
       const cjkText = "汉".repeat(350); // 350 CJK chars -> 3-byte UTF-8 -> ceil(350/300) = 2

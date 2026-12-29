@@ -85,6 +85,7 @@ export const momentsServerPlugin = defineServerPlugin({
             const compileOpts = { ...markdownService?.getHooks(), allowStyleBlocks: true };
             const compiled = await renderMarkdownEdgeFallback(row.content_md, compileOpts);
             let nextTranslationsJson = row.translations_json || "{}";
+            let translationsFailed = false;
             try {
               const parsed = JSON.parse(nextTranslationsJson) as Record<
                 string,
@@ -104,31 +105,16 @@ export const momentsServerPlugin = defineServerPlugin({
                 nextTranslationsJson = JSON.stringify(updated);
               }
             } catch (err) {
+              translationsFailed = true;
               console.error(
-                `[moments] Failed to parse translations_json for moment ${momentId}:`,
+                `[moments] Failed to parse or compile translations_json for moment ${momentId}:`,
                 err,
               );
             }
 
             const nowIso = new Date().toISOString();
-            try {
-              await db.batch([
-                db
-                  .prepare(
-                    "UPDATE moments SET rendered_html = ?, translations_json = ?, render_version = ?, updated_at = ? WHERE id = ?",
-                  )
-                  .bind(
-                    compiled.renderedHtml,
-                    nextTranslationsJson,
-                    RENDER_VERSION,
-                    nowIso,
-                    momentId,
-                  ),
-                prepareCacheEpochBumpStatement(db, nowIso),
-              ]);
-            } catch (err) {
-              if (!isMissingMomentRenderVersionColumnError(err)) throw err;
-              await db.batch([
+            const updateWithoutVersion = () =>
+              db.batch([
                 db
                   .prepare(
                     "UPDATE moments SET rendered_html = ?, translations_json = ?, updated_at = ? WHERE id = ?",
@@ -136,6 +122,28 @@ export const momentsServerPlugin = defineServerPlugin({
                   .bind(compiled.renderedHtml, nextTranslationsJson, nowIso, momentId),
                 prepareCacheEpochBumpStatement(db, nowIso),
               ]);
+            if (translationsFailed) {
+              await updateWithoutVersion();
+            } else {
+              try {
+                await db.batch([
+                  db
+                    .prepare(
+                      "UPDATE moments SET rendered_html = ?, translations_json = ?, render_version = ?, updated_at = ? WHERE id = ?",
+                    )
+                    .bind(
+                      compiled.renderedHtml,
+                      nextTranslationsJson,
+                      RENDER_VERSION,
+                      nowIso,
+                      momentId,
+                    ),
+                  prepareCacheEpochBumpStatement(db, nowIso),
+                ]);
+              } catch (err) {
+                if (!isMissingMomentRenderVersionColumnError(err)) throw err;
+                await updateWithoutVersion();
+              }
             }
           },
           {

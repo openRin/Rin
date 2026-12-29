@@ -1,4 +1,5 @@
 import {
+  buildNumericEntryOrderSql,
   canManageEntry,
   extractImageUrlsFromHtml,
   type FastBatchContributor,
@@ -8,6 +9,7 @@ import {
   getReadSession,
   isMissingPasswordColumnError,
   PUBLIC_ENTRY_VIEWABLE_SQL,
+  runContributorsAfterBatch,
   safeJson,
 } from "@openrin/blog-core";
 import {
@@ -116,10 +118,11 @@ export function createPublicEntriesRoutes(): Router<ServerEnv> {
 
       const loadEntry = (includePasswordCol: boolean) => {
         const pwCol = includePasswordCol ? ", e.password_hash" : "";
-        const whereSql = isNumericLookup
-          ? `(e.slug = ? OR e.id = ?) AND ${PUBLIC_ENTRY_VIEWABLE_SQL} ORDER BY CASE WHEN e.slug = ? THEN 0 ELSE 1 END`
+        const numericOrder = isNumericLookup ? buildNumericEntryOrderSql(slug, numericId!) : null;
+        const whereSql = numericOrder
+          ? `(e.slug = ? OR e.id = ?) AND ${PUBLIC_ENTRY_VIEWABLE_SQL} ${numericOrder.orderSql}`
           : `e.slug = ? AND ${PUBLIC_ENTRY_VIEWABLE_SQL}`;
-        const bindArgs = isNumericLookup ? [slug, numericId, slug] : [slug];
+        const bindArgs = numericOrder ? [slug, numericId, ...numericOrder.bindArgs] : [slug];
         return session
           .prepare(
             `SELECT e.id, e.slug, e.author_id${pwCol} FROM entries e WHERE ${whereSql} LIMIT 1`,
@@ -201,17 +204,7 @@ export function createPublicEntriesRoutes(): Router<ServerEnv> {
       const contributors = await getContributors(c.get("pluginHost"), "public:entry-contributors");
       const batchState: FastBatchState = { extras: {} };
       const mediaUrls = chosen.rendered_html ? extractImageUrlsFromHtml(chosen.rendered_html) : [];
-      if (mediaUrls.length > 0) {
-        const afterPromises: Promise<void>[] = [];
-        for (const contrib of contributors) {
-          if (contrib.afterBatch) {
-            afterPromises.push(contrib.afterBatch(session, { mediaUrls }, batchState));
-          }
-        }
-        if (afterPromises.length > 0) {
-          await Promise.all(afterPromises);
-        }
-      }
+      await runContributorsAfterBatch(contributors, session, { mediaUrls }, batchState);
       const variantsByUrl: MediaVariantsLookup = batchState.variantsByUrl ?? new Map();
 
       let unlockedHtml = rewriteResponsiveImagesInHtml(chosen.rendered_html, "lg", variantsByUrl, {

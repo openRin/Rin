@@ -280,11 +280,7 @@ export async function fetchPublishedEntriesBatchFast(
         await runGroupsIsolated(deferredContributors.groups);
       }
     }
-    if (mediaUrls.length) {
-      await Promise.all(
-        contributors.map((plugin) => plugin.afterBatch?.(session, { mediaUrls }, state)),
-      );
-    }
+    await shared.runContributorsAfterBatch(contributors, session, { mediaUrls }, state);
 
     const htmlByEntryLocale = includeHtml ? new Map<string, string>() : undefined;
     const trByEntry = new Map<number, rows.RawEntryLightTrRow[]>();
