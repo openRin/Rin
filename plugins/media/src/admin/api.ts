@@ -202,7 +202,8 @@ export const mediaApi = {
         body: form,
       },
     );
-    patchCache<{ items: MediaAssetDTO[] }>(MEDIA_LIST_KEY, (prev) => ({
+    patchCache<{ items: MediaAssetDTO[]; total?: number }>(MEDIA_LIST_KEY, (prev) => ({
+      ...prev,
       items: prev.items.map((item) =>
         item.id === id
           ? {
