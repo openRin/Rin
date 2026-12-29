@@ -1,6 +1,6 @@
 {
   "name": "@openrin/plugin-moments",
-  "version": "1.2.17-dev",
+  "version": "1.2.17",
   "description": "Lightweight short-form status stream and microblog",
   "license": "MIT",
   "repository": {
@@ -36,20 +36,20 @@
   },
   "dependencies": {
     "@openrin/blog-admin": "workspace:*",
-    "@openrin/contracts": "1.2.15",
-    "@openrin/core": "1.2.15",
-    "@openrin/db": "1.2.15",
-    "@openrin/i18n": "1.2.15",
-    "@openrin/markdown": "1.2.15",
-    "@openrin/plugin-kernel": "1.2.15",
-    "@openrin/server": "1.2.15",
-    "@openrin/theme-sdk": "1.2.15",
-    "@openrin/ui": "1.2.15",
+    "@openrin/contracts": "1.2.16",
+    "@openrin/core": "1.2.16",
+    "@openrin/db": "1.2.16",
+    "@openrin/i18n": "1.2.16",
+    "@openrin/markdown": "1.2.16",
+    "@openrin/plugin-kernel": "1.2.16",
+    "@openrin/server": "1.2.16",
+    "@openrin/theme-sdk": "1.2.16",
+    "@openrin/ui": "1.2.16",
     "lucide-vue-next": "^1.0.0",
-    "@openrin/admin-runtime": "1.2.15",
-    "@openrin/admin-ui": "1.2.15",
+    "@openrin/admin-runtime": "1.2.16",
+    "@openrin/admin-ui": "1.2.16",
     "@openrin/blog-core": "workspace:*",
-    "@openrin/jsx": "1.2.15"
+    "@openrin/jsx": "1.2.16"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "latest",
