@@ -112,6 +112,7 @@ function setupFullDb() {
     "0004_default_show_untranslated.sql",
     "0005_media_variants.sql",
     "0006_plugin_storage.sql",
+    "0011_entry_password.sql",
   ]) {
     sqlite.exec(readFileSync(resolve(import.meta.dir, `../../migrations/${file}`), "utf8"));
   }

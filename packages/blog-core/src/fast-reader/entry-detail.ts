@@ -136,7 +136,10 @@ export async function fetchEntryPageFast(
           passwordMode = "hash";
         } else if (passwordMode !== "none" && rows.isMissingPasswordColumnError(error)) {
           passwordMode = "none";
-        } else if (includeContributors && shared.isMissingTableOnlyError(error)) {
+        } else if (
+          includeContributors &&
+          (shared.isMissingTableOnlyError(error) || rows.isMissingPasswordColumnError(error))
+        ) {
           includeContributors = false;
         } else throw error;
       }
@@ -150,9 +153,14 @@ export async function fetchEntryPageFast(
               try {
                 return stmts.length === 1 ? [await stmts[0]!.all()] : await session.batch(stmts);
               } catch (err) {
-                if (!shared.isMissingTableOnlyError(err)) throw err;
+                if (
+                  !shared.isMissingTableOnlyError(err) &&
+                  !rows.isMissingPasswordColumnError(err)
+                ) {
+                  throw err;
+                }
                 console.warn(
-                  "[fast-reader] skipping contributor statements due to missing table:",
+                  "[fast-reader] skipping contributor statements due to missing schema:",
                   err instanceof Error ? err.message : String(err),
                 );
                 return null;
@@ -261,7 +269,12 @@ export async function fetchEntryPageFast(
           if (Object.keys(meta).length) entry.pluginMeta = meta;
         }
         const stats = state.stats ?? { entryId: row.id, pv: 0, uv: 0 };
-        return { entry, stats, comments: state.comments ?? [], extras: state.extras };
+        return {
+          entry,
+          stats,
+          comments: isProtected ? [] : (state.comments ?? []),
+          extras: isProtected ? {} : state.extras,
+        };
       },
     };
   } catch (error) {

@@ -48,24 +48,39 @@ function settingsLookup(result?: D1Result<unknown>) {
   return { read, commentsCfg: parseCommentsConfigJson(values.get(COMMENTS_CONFIG)) };
 }
 
-async function preRead(db: D1Database, { entryId, parentId }: CommentInput) {
-  const entrySql = `SELECT e.id, e.slug, e.type, e.published_at AS publishedAt, e.updated_at AS updatedAt
-    FROM entries e WHERE e.id = ? AND ${blog.PUBLIC_ENTRY_VIEWABLE_SQL} LIMIT 1`;
+async function preRead(
+  db: D1Database,
+  { entryId, parentId }: CommentInput,
+  filterPassword: boolean,
+) {
+  const buildEntrySql = (withPasswordFilter: boolean) =>
+    `SELECT e.id, e.slug, e.type, e.published_at AS publishedAt, e.updated_at AS updatedAt
+    FROM entries e WHERE e.id = ? AND ${blog.PUBLIC_ENTRY_VIEWABLE_SQL}${withPasswordFilter ? " AND e.password_hash IS NULL" : ""} LIMIT 1`;
   const titlesSql = sql`SELECT locale, title FROM entry_translations WHERE entry_id = ${entryId}
     ORDER BY sort_order ASC, id ASC`;
-  const statements = [
-    prepSql(db, sql`SELECT key, value_json FROM site_settings WHERE key IN ${sql.in(readKeys)}`),
-    db.prepare(entrySql).bind(entryId),
-    prepSql(db, titlesSql),
-  ];
-  if (parentId != null) {
-    const parent = sql`SELECT c.id, c.guest_name, c.guest_email, c.user_id, c.content,
-      u.display_name AS user_display_name, u.email AS parent_user_email, u.role AS parent_user_role
-      FROM comments c LEFT JOIN users u ON c.user_id = u.id
-      WHERE c.id = ${parentId} AND c.entry_id = ${entryId} AND c.status = 'approved' LIMIT 1`;
-    statements.push(prepSql(db, parent));
+  const runBatch = (withPasswordFilter: boolean) => {
+    const statements = [
+      prepSql(db, sql`SELECT key, value_json FROM site_settings WHERE key IN ${sql.in(readKeys)}`),
+      db.prepare(buildEntrySql(withPasswordFilter)).bind(entryId),
+      prepSql(db, titlesSql),
+    ];
+    if (parentId != null) {
+      const parent = sql`SELECT c.id, c.guest_name, c.guest_email, c.user_id, c.content,
+        u.display_name AS user_display_name, u.email AS parent_user_email, u.role AS parent_user_role
+        FROM comments c LEFT JOIN users u ON c.user_id = u.id
+        WHERE c.id = ${parentId} AND c.entry_id = ${entryId} AND c.status = 'approved' LIMIT 1`;
+      statements.push(prepSql(db, parent));
+    }
+    return db.batch(statements);
+  };
+  let batchResults: D1Result<unknown>[];
+  try {
+    batchResults = await runBatch(filterPassword);
+  } catch (err) {
+    if (!filterPassword || !blog.isMissingPasswordColumnError(err)) throw err;
+    batchResults = await runBatch(false);
   }
-  const [settings, entries, titles, parents] = await db.batch(statements);
+  const [settings, entries, titles, parents] = batchResults;
   return {
     ...settingsLookup(settings),
     entry: rows<Entry>(entries)[0],
@@ -84,12 +99,24 @@ export function createPublicCommentsRoutes(
     const id = c.req.param("id") ?? "";
     if (!isValidCommentImageId(id)) throw new AppError("NOT_FOUND", 404, "comments.notFound");
     const db = c.get("rawDb");
-    const sqlText = `SELECT ci.mime_type, ci.data_base64 FROM comment_images ci
+    const buildSql = (withPasswordFilter: boolean) =>
+      `SELECT ci.mime_type, ci.data_base64 FROM comment_images ci
       INNER JOIN comments c ON c.id = ci.comment_id INNER JOIN entries e ON e.id = ci.entry_id
-      WHERE ci.id = ? AND c.status = 'approved' AND ${blog.PUBLIC_ENTRY_VIEWABLE_SQL} LIMIT 1`;
+      WHERE ci.id = ? AND c.status = 'approved' AND ${blog.PUBLIC_ENTRY_VIEWABLE_SQL}${withPasswordFilter ? " AND e.password_hash IS NULL" : ""} LIMIT 1`;
     let row: { mime_type: string; data_base64: string } | null;
     try {
-      row = await db.prepare(sqlText).bind(id).first<{ mime_type: string; data_base64: string }>();
+      try {
+        row = await db
+          .prepare(buildSql(true))
+          .bind(id)
+          .first<{ mime_type: string; data_base64: string }>();
+      } catch (err) {
+        if (!blog.isMissingPasswordColumnError(err)) throw err;
+        row = await db
+          .prepare(buildSql(false))
+          .bind(id)
+          .first<{ mime_type: string; data_base64: string }>();
+      }
     } catch (err) {
       if (isMissingTableError(err)) throw new AppError("NOT_FOUND", 404, "comments.notFound");
       throw err;
@@ -108,33 +135,41 @@ export function createPublicCommentsRoutes(
       throw new AppError("BAD_REQUEST", 400, "comments.validEntryIdRequired");
     }
     const db = c.get("rawDb");
-    const listSql = `SELECT c.*, u.display_name AS user_display_name, u.avatar_url AS user_avatar
-      FROM comments c INNER JOIN entries e ON e.id = c.entry_id LEFT JOIN users u ON c.user_id = u.id
-      WHERE c.entry_id = ? AND c.status = 'approved' AND ${blog.PUBLIC_ENTRY_VIEWABLE_SQL}
-      ORDER BY c.created_at ASC, c.id ASC`;
-    const imagesSql = `SELECT ci.id, ci.comment_id, ci.sort_order, ci.mime_type, ci.size_bytes, ci.width, ci.height
-      FROM comment_images ci INNER JOIN comments c ON c.id = ci.comment_id
-      INNER JOIN entries e ON e.id = c.entry_id
-      WHERE c.entry_id = ? AND c.status = 'approved' AND ${blog.PUBLIC_ENTRY_VIEWABLE_SQL}
-      ORDER BY ci.comment_id ASC, ci.sort_order ASC, ci.id ASC`;
-    try {
+    const runBatch = async (withPasswordFilter: boolean) => {
+      const passwordFilter = withPasswordFilter ? " AND e.password_hash IS NULL" : "";
+      const listSql = `SELECT c.*, u.display_name AS user_display_name, u.avatar_url AS user_avatar
+        FROM comments c INNER JOIN entries e ON e.id = c.entry_id LEFT JOIN users u ON c.user_id = u.id
+        WHERE c.entry_id = ? AND c.status = 'approved' AND ${blog.PUBLIC_ENTRY_VIEWABLE_SQL}${passwordFilter}
+        ORDER BY c.created_at ASC, c.id ASC`;
+      const imagesSql = `SELECT ci.id, ci.comment_id, ci.sort_order, ci.mime_type, ci.size_bytes, ci.width, ci.height
+        FROM comment_images ci INNER JOIN comments c ON c.id = ci.comment_id
+        INNER JOIN entries e ON e.id = c.entry_id
+        WHERE c.entry_id = ? AND c.status = 'approved' AND ${blog.PUBLIC_ENTRY_VIEWABLE_SQL}${passwordFilter}
+        ORDER BY ci.comment_id ASC, ci.sort_order ASC, ci.id ASC`;
       const cfgStmt = prepSql(
         db,
         sql`SELECT value_json FROM site_settings WHERE key = ${COMMENTS_CONFIG} LIMIT 1`,
       );
-      let comments: D1Result<unknown> | undefined;
-      let config: D1Result<unknown> | undefined;
-      let images: D1Result<unknown> | undefined;
       try {
-        [comments, config, images] = await db.batch([
+        return await db.batch([
           db.prepare(listSql).bind(entryId),
           cfgStmt,
           db.prepare(imagesSql).bind(entryId),
         ]);
       } catch (imgErr) {
         if (!isMissingTableError(imgErr) || !/comment_images/i.test(String(imgErr))) throw imgErr;
-        [comments, config] = await db.batch([db.prepare(listSql).bind(entryId), cfgStmt]);
+        return await db.batch([db.prepare(listSql).bind(entryId), cfgStmt]);
       }
+    };
+    try {
+      let batchResults: D1Result<unknown>[];
+      try {
+        batchResults = await runBatch(true);
+      } catch (err) {
+        if (!blog.isMissingPasswordColumnError(err)) throw err;
+        batchResults = await runBatch(false);
+      }
+      const [comments, config, images] = batchResults;
       const cfg = parseCommentsConfigJson(rows<{ value_json: string }>(config)[0]?.value_json);
       const items = rows<PublicCommentRow>(comments).map((row) => mapPublicCommentRow(row, cfg));
       const imageRows = rows<CommentImageMetaRow>(images);
@@ -195,7 +230,11 @@ export function createPublicCommentsRoutes(
 
       const rawImages = input.images ?? [];
       const db = c.get("db");
-      const { entry, translations, parentRow, read, commentsCfg } = await preRead(db, input);
+      const { entry, translations, parentRow, read, commentsCfg } = await preRead(
+        db,
+        input,
+        !isAdmin,
+      );
       if (rawImages.length > 0 && !commentsCfg.imagesEnabled) {
         throw new AppError("FORBIDDEN", 403, "comments.imagesDisabled");
       }

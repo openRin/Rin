@@ -56,7 +56,7 @@ export const commentsSsrPlugin = defineSsrPlugin({
           statements: [
             db
               .prepare(
-                `SELECT c.id, c.entry_id, c.parent_id, c.guest_name, c.guest_email, c.guest_website, c.user_id, c.content, c.status, c.created_at, u.display_name AS user_display_name, u.avatar_url AS user_avatar FROM comments c LEFT JOIN users u ON c.user_id = u.id WHERE c.entry_id = ${subQuery} AND c.status = 'approved' ORDER BY c.created_at ASC, c.id ASC`,
+                `SELECT c.id, c.entry_id, c.parent_id, c.guest_name, c.guest_email, c.guest_website, c.user_id, c.content, c.status, c.created_at, u.display_name AS user_display_name, u.avatar_url AS user_avatar FROM comments c INNER JOIN entries e ON e.id = c.entry_id LEFT JOIN users u ON c.user_id = u.id WHERE c.entry_id = ${subQuery} AND e.password_hash IS NULL AND c.status = 'approved' ORDER BY c.created_at ASC, c.id ASC`,
               )
               .bind(...bindArgs),
             db
@@ -142,7 +142,7 @@ export const commentsSsrPlugin = defineSsrPlugin({
           statements: [
             db
               .prepare(
-                `SELECT ci.id, ci.comment_id, ci.sort_order, ci.mime_type, ci.size_bytes, ci.width, ci.height FROM comment_images ci INNER JOIN comments c ON c.id = ci.comment_id WHERE c.entry_id = ${subQuery} AND c.status = 'approved' ORDER BY ci.comment_id ASC, ci.sort_order ASC, ci.id ASC`,
+                `SELECT ci.id, ci.comment_id, ci.sort_order, ci.mime_type, ci.size_bytes, ci.width, ci.height FROM comment_images ci INNER JOIN comments c ON c.id = ci.comment_id INNER JOIN entries e ON e.id = c.entry_id WHERE c.entry_id = ${subQuery} AND e.password_hash IS NULL AND c.status = 'approved' ORDER BY ci.comment_id ASC, ci.sort_order ASC, ci.id ASC`,
               )
               .bind(...bindArgs),
           ],
@@ -184,10 +184,11 @@ export const commentsSsrPlugin = defineSsrPlugin({
           timezone?: string;
         };
         const m = model as {
-          entry: { id: number };
+          entry?: { id: number; isProtected?: boolean };
           comments: CommentDTO[];
           extras?: Record<string, unknown>;
         };
+        if (!m.entry || m.entry.isProtected) return null;
         const rawImagesById = m.extras?.[COMMENT_IMAGES_EXTRAS_KEY];
         const imagesById =
           rawImagesById && typeof rawImagesById === "object" && !Array.isArray(rawImagesById)
