@@ -172,11 +172,24 @@ export async function batchInsertPreparedEntries(params: {
   items: PreparedImportEntry[];
   stats: ImportResultDTO;
   existingSlugs: Set<string>;
+  entryIdBySlug?: Map<string, number>;
+  bumpCacheEpochOnPublic?: boolean;
   onPublicChange?: () => void;
   writeProvenance?: WriteProvenanceLike;
-}): Promise<void> {
-  const { db, d1, env, authorId, items, stats, existingSlugs, onPublicChange, writeProvenance } =
-    params;
+}): Promise<{ publicChanged: boolean }> {
+  const {
+    db,
+    d1,
+    env,
+    authorId,
+    items,
+    stats,
+    existingSlugs,
+    entryIdBySlug,
+    bumpCacheEpochOnPublic = true,
+    onPublicChange,
+    writeProvenance,
+  } = params;
   const toInsert: PreparedImportEntry[] = [];
 
   for (const item of items) {
@@ -188,7 +201,7 @@ export async function batchInsertPreparedEntries(params: {
     toInsert.push(item);
   }
 
-  if (toInsert.length === 0) return;
+  if (toInsert.length === 0) return { publicChanged: false };
 
   requireTaskQueue(env);
   const nowIso = new Date().toISOString();
@@ -235,6 +248,7 @@ export async function batchInsertPreparedEntries(params: {
         const item = chunkItems[j]!;
         const inserted = entryResults[j]?.results?.[0] as TableRow<"entries"> | undefined;
         if (!inserted) continue;
+        entryIdBySlug?.set(item.slug, inserted.id);
         affectedIds.push(inserted.id);
         if (item.status === "published") {
           visibleIds.push(inserted.id);
@@ -286,7 +300,7 @@ export async function batchInsertPreparedEntries(params: {
         }
       }
 
-      if (isLastChunk && importedPublishedEntries > 0) {
+      if (isLastChunk && importedPublishedEntries > 0 && bumpCacheEpochOnPublic) {
         childStmts.push(prepareCacheEpochBumpStatement(db, nowIso));
         onPublicChange?.();
       }
@@ -302,4 +316,5 @@ export async function batchInsertPreparedEntries(params: {
   }
 
   await enqueueTaskBatch(env, compileTasks);
+  return { publicChanged: importedPublishedEntries > 0 };
 }

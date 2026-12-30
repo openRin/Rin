@@ -175,7 +175,7 @@ function commentIndex(rows: ExistingComment[], users: CommentAuthor[]) {
 }
 
 export async function importComments(
-  { db, stats, nowIso }: ImportContext,
+  { db, stats, nowIso }: Pick<ImportContext, "db" | "stats" | "nowIso">,
   comments: RinArchiveComment[],
   links: {
     users: CommentAuthor[];

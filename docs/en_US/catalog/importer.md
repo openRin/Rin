@@ -20,7 +20,7 @@ Open **Admin → System → Import/Export** (`/import`):
 
 - **Full backup**: Click **Export Backup** to stream `rin-backup-YYYY-MM-DD.zip`.
 - **Markdown**: Parses `title`, `slug`, `summary`/`description`/`excerpt`, `date`/`published`/`publishedAt`, `cover`/`coverImage`/`avatar`, `status`, `type`, and `tags`.
-- **WordPress XML**: Imports WXR posts, CDATA bodies, timestamps, and `post_tag`/`category` terms.
+- **WordPress XML**: Imports WXR posts/pages, CDATA bodies, timestamps, `post_tag`/`category` terms, and post comments (including threaded replies, moderation status, and sanitized author URLs).
 - **Rin Archive**: Supports both legacy `rin-export-v1` (flat JSON) and `rin-export-v2` (`posts/<slug>/index.md`, `index.<locale>.md` + media). For v0.3.x migrations, see [Migrating from Rin v0.3.x](../guide/migration-v0.md).
 
 <details>

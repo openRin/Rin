@@ -7,20 +7,29 @@ import type {
   ImportWordPressInput,
 } from "@openrin/blog-core/contracts";
 import type { I18nSettings, SupportedLocale } from "@openrin/contracts";
-import { DEFAULT_I18N_SETTINGS, SETTING_KEYS } from "@openrin/core";
-import { chunkArray, type RinDatabase } from "@openrin/db";
+import {
+  DEFAULT_I18N_SETTINGS,
+  isMissingTableError,
+  prepareCacheEpochBumpStatement,
+  SETTING_KEYS,
+} from "@openrin/core";
+import { batchStatements, chunkArray, type RinDatabase } from "@openrin/db";
 import type { ServerEnv } from "@openrin/server";
 import { safeJsonParse } from "@openrin/server/utils";
+import type { RinArchiveComment } from "./archive.ts";
+import { importComments } from "./importer-archive-import.ts";
 import {
   batchInsertPreparedEntries,
   insertImportedEntry,
   type PreparedImportEntry,
 } from "./importer-entries-batch.ts";
 import {
+  extractWxrComments,
   extractWxrTags,
   extractXmlTag,
   parseMarkdownFrontmatter,
   slugify,
+  stripWxrCommentBlocks,
   toIsoDate,
 } from "./importer-parsers.ts";
 import { wordPressHtmlToMarkdown } from "./wordpress-html.ts";
@@ -161,30 +170,33 @@ export async function importWordPressXml(params: {
     errors: [],
   };
 
-  const itemBlocks = [...params.input.xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)].map(
+  const itemBlocks = [...params.input.xml.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)].map(
     (m) => m[1] ?? "",
   );
   const parsedItems: Omit<PreparedImportEntry, "locale">[] = [];
+  const parsedComments: RinArchiveComment[] = [];
 
   for (let i = 0; i < itemBlocks.length; i += 1) {
     const block = itemBlocks[i]!;
     try {
-      const postType = extractXmlTag(block, "wp:post_type") || "post";
+      const itemMetaBlock = stripWxrCommentBlocks(block);
+      const postType = extractXmlTag(itemMetaBlock, "wp:post_type") || "post";
       if (postType !== "post" && postType !== "page") {
         stats.skipped += 1;
         continue;
       }
-      const title = extractXmlTag(block, "title") || `wp-post-${i + 1}`;
-      const postName = extractXmlTag(block, "wp:post_name") || title;
-      const contentHtml = extractXmlTag(block, "content:encoded");
-      const excerpt = extractXmlTag(block, "excerpt:encoded");
-      const wpStatus = extractXmlTag(block, "wp:status");
+      const title = extractXmlTag(itemMetaBlock, "title") || `wp-post-${i + 1}`;
+      const postName = extractXmlTag(itemMetaBlock, "wp:post_name") || title;
+      const contentHtml = extractXmlTag(itemMetaBlock, "content:encoded");
+      const excerpt = extractXmlTag(itemMetaBlock, "excerpt:encoded");
+      const wpStatus = extractXmlTag(itemMetaBlock, "wp:status");
       if (wpStatus === "trash" || wpStatus === "auto-draft") {
         stats.skipped += 1;
         continue;
       }
-      const postDate =
-        extractXmlTag(block, "wp:post_date_gmt") || extractXmlTag(block, "wp:post_date");
+      const publishedAt =
+        toIsoDate(extractXmlTag(itemMetaBlock, "wp:post_date_gmt")) ??
+        toIsoDate(extractXmlTag(itemMetaBlock, "wp:post_date"));
       const status: EntryStatus =
         wpStatus === "publish" ? "published" : wpStatus === "draft" ? "draft" : "archived";
 
@@ -201,10 +213,14 @@ export async function importWordPressXml(params: {
         contentMd: wordPressHtmlToMarkdown(contentHtml),
         type: postType === "page" ? "page" : "post",
         status,
-        publishedAt: toIsoDate(postDate),
+        publishedAt,
         coverImage: null,
-        tags: extractWxrTags(block),
+        tags: extractWxrTags(itemMetaBlock),
       });
+
+      const extractedComments = extractWxrComments(block, uniqueSlug);
+      parsedComments.push(...extractedComments.comments);
+      stats.skipped += extractedComments.skipped;
     } catch (err) {
       stats.errors.push(
         `wp item #${i + 1}: ${err instanceof Error ? err.message : "import error"}`,
@@ -227,7 +243,7 @@ export async function importWordPressXml(params: {
   for (const chunk of chunkArray(slugs, 80)) {
     preStmts.push(
       params.db
-        .prepare(`SELECT slug FROM entries WHERE slug IN (${chunk.map(() => "?").join(", ")})`)
+        .prepare(`SELECT id, slug FROM entries WHERE slug IN (${chunk.map(() => "?").join(", ")})`)
         .bind(...chunk),
     );
   }
@@ -243,13 +259,17 @@ export async function importWordPressXml(params: {
   }
 
   const existingSlugs = new Set<string>();
+  const entryBySlug = new Map<string, number>();
+  const existingEntryIds: number[] = [];
   for (let i = resIdx; i < preResults.length; i += 1) {
-    for (const row of (preResults[i]?.results ?? []) as Array<{ slug: string }>) {
+    for (const row of (preResults[i]?.results ?? []) as Array<{ id: number; slug: string }>) {
       existingSlugs.add(row.slug);
+      entryBySlug.set(row.slug, row.id);
+      existingEntryIds.push(row.id);
     }
   }
 
-  await batchInsertPreparedEntries({
+  const entryResult = await batchInsertPreparedEntries({
     db: params.db,
     d1: params.d1,
     env: params.env,
@@ -257,8 +277,41 @@ export async function importWordPressXml(params: {
     items: parsedItems.map((it) => ({ ...it, locale: resolvedLocale })),
     stats,
     existingSlugs,
+    entryIdBySlug: entryBySlug,
+    bumpCacheEpochOnPublic: parsedComments.length === 0,
     onPublicChange: params.onPublicChange,
+    writeProvenance: params.writeProvenance,
   });
+
+  if (parsedComments.length > 0) {
+    const nowIso = new Date().toISOString();
+    let commentApproved = false;
+    let commentUpdates: D1PreparedStatement[] = [];
+    try {
+      const commentResult = await importComments({ db: params.db, stats, nowIso }, parsedComments, {
+        users: [],
+        existingIds: existingEntryIds,
+        entryByFeed: new Map<number, number>(),
+        entryBySlug,
+        children: [],
+      });
+      commentApproved = commentResult.approved;
+      commentUpdates = commentResult.updates;
+    } catch (err) {
+      if (!isMissingTableError(err)) throw err;
+    }
+
+    const needsPublicSync = entryResult.publicChanged || commentApproved;
+    if (needsPublicSync) {
+      commentUpdates.push(prepareCacheEpochBumpStatement(params.db, nowIso));
+    }
+    if (commentUpdates.length > 0) {
+      await batchStatements(params.db, commentUpdates, 50);
+    }
+    if (needsPublicSync) {
+      params.onPublicChange?.();
+    }
+  }
 
   return stats;
 }
