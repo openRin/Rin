@@ -305,3 +305,32 @@ export function wordPressHtmlToMarkdown(rawHtml: string): string {
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
+
+/**
+ * Converts WordPress WXR comment content (plain text or simple HTML) into clean
+ * plain text for Rin's plain-text comment body renderer.
+ */
+export function wordPressCommentToPlainText(rawHtml: string): string {
+  if (!rawHtml?.trim()) return "";
+  let out = rawHtml
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "")
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, "")
+    .replace(/<noscript\b[^>]*>[\s\S]*?<\/noscript>/gi, "");
+  out = out.replace(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi, (_, attrs: string, inner: string) => {
+    const label = decodeHtmlEntities(inner.replace(/<\/?[a-zA-Z][^>]*>/g, "")).trim();
+    const href = getAttr(attrs, "href");
+    if (!href || !/^https?:/i.test(href)) return label;
+    if (!label || label === href) return href;
+    return `${label} (${href})`;
+  });
+  out = out
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(?:p|div|blockquote|pre|li|h[1-6])>/gi, "\n\n")
+    .replace(/<\/?[a-zA-Z][^>]*>/g, "");
+  return decodeHtmlEntities(out)
+    .replace(/\r\n|\r/g, "\n")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}

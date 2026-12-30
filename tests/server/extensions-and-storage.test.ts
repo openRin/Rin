@@ -899,6 +899,26 @@ describe("Dynamic R2 detection, S3 target builder, Profile, Turnstile, and Commu
       <category domain='post_tag'><![CDATA[TagOne]]></category>
       <category domain='category'><![CDATA[CatTwo]]></category>
       <content:encoded><![CDATA[<p>Body 1</p>]]></content:encoded>
+      <wp:comment>
+        <wp:comment_id>11</wp:comment_id>
+        <wp:comment_author>Alice</wp:comment_author>
+        <wp:comment_author_email>alice@example.com</wp:comment_author_email>
+        <wp:comment_author_url>https://alice.example</wp:comment_author_url>
+        <wp:comment_date_gmt>2026-01-01 00:00:00</wp:comment_date_gmt>
+        <wp:comment_content><![CDATA[<p>Hello from WP</p>]]></wp:comment_content>
+        <wp:comment_approved>1</wp:comment_approved>
+        <wp:comment_type>comment</wp:comment_type>
+        <wp:comment_parent>0</wp:comment_parent>
+      </wp:comment>
+      <wp:comment>
+        <wp:comment_id>12</wp:comment_id>
+        <wp:comment_author>Bob</wp:comment_author>
+        <wp:comment_date_gmt>2026-01-01 01:00:00</wp:comment_date_gmt>
+        <wp:comment_content><![CDATA[Pending reply]]></wp:comment_content>
+        <wp:comment_approved>0</wp:comment_approved>
+        <wp:comment_type>comment</wp:comment_type>
+        <wp:comment_parent>11</wp:comment_parent>
+      </wp:comment>
     </item>
     <item>
       <title>纯中文标题二</title>
@@ -931,8 +951,13 @@ describe("Dynamic R2 detection, S3 target builder, Profile, Turnstile, and Commu
       env,
     );
     expect(wxrRes.status).toBe(200);
-    const wxrStats = (await wxrRes.json()) as { importedEntries: number; skipped: number };
+    const wxrStats = (await wxrRes.json()) as {
+      importedEntries: number;
+      importedComments: number;
+      skipped: number;
+    };
     expect(wxrStats.importedEntries).toBe(3);
+    expect(wxrStats.importedComments).toBe(2);
     expect(wxrStats.skipped).toBe(1);
 
     const listRes = await app.fetch(
@@ -950,6 +975,21 @@ describe("Dynamic R2 detection, S3 target builder, Profile, Turnstile, and Commu
     );
     const detailJson = (await detailRes.json()) as { tagSlugs: string[] };
     expect(detailJson.tagSlugs.sort()).toEqual(["cattwo", "tagone"]);
+
+    const commentsRes = await app.fetch(
+      new Request(`http://localhost/v1/comments?entryId=${ab!.id}`),
+      env,
+    );
+    expect(commentsRes.status).toBe(200);
+    const commentsJson = (await commentsRes.json()) as {
+      items: Array<{ authorName: string; content: string; authorWebsite: string | null }>;
+    };
+    expect(commentsJson.items).toHaveLength(1);
+    expect(commentsJson.items[0]).toMatchObject({
+      authorName: "Alice",
+      content: "Hello from WP",
+      authorWebsite: "https://alice.example/",
+    });
   });
 
   test("scrypt password hashing, legacy PBKDF2 auto-rehash on login, and >100k iteration cap", async () => {

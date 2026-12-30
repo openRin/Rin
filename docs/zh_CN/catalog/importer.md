@@ -20,7 +20,7 @@
 
 - **一键备份**：点击 **导出全站备份**，流式下载 `rin-backup-YYYY-MM-DD.zip`。
 - **Markdown 导入**：解析 `title`、`slug`、`summary`/`description`/`excerpt`、`date`/`published`/`publishedAt`、`cover`/`coverImage`/`avatar`、`status`、`type`、`tags` 等 Frontmatter 字段。
-- **WordPress XML 导入**：解析 WXR 文章正文（CDATA）、发布时间与 `post_tag`/`category` 标签分类。
+- **WordPress XML 导入**：解析 WXR 文章与页面正文（CDATA）、发布时间、`post_tag`/`category` 标签分类及文章评论（含嵌套回复、审核状态与安全链接过滤）。
 - **Rin 归档恢复**：同时兼容旧版 `rin-export-v1`（扁平 JSON）与新版 `rin-export-v2`（`posts/<slug>/index.md`、`index.<locale>.md` + 附件图片）。从 Rin v0.3.x 迁移请参阅 [从 Rin v0.3.x 迁移](../guide/migration-v0.md)。
 
 <details>
