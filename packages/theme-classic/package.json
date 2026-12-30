@@ -1,6 +1,6 @@
 {
   "name": "@openrin/theme-classic",
-  "version": "1.2.18",
+  "version": "1.2.19-dev",
   "description": "Classic floating navbar, soft canvas, and borderless rounded cards.",
   "license": "MIT",
   "repository": {

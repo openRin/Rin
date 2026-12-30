@@ -1,6 +1,6 @@
 {
   "name": "@openrin/plugin-moments",
-  "version": "1.2.18",
+  "version": "1.2.19-dev",
   "description": "Lightweight short-form status stream and microblog",
   "license": "MIT",
   "repository": {
