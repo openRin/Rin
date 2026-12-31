@@ -85,6 +85,12 @@ function createHarness(options: HarnessOptions = {}) {
   );
   sqlite.exec(
     readFileSync(
+      resolve(import.meta.dir, "../../../../migrations/0011_entry_password.sql"),
+      "utf8",
+    ),
+  );
+  sqlite.exec(
+    readFileSync(
       resolve(import.meta.dir, "../../../../migrations/0019_comment_images.sql"),
       "utf8",
     ),
@@ -103,6 +109,11 @@ function createHarness(options: HarnessOptions = {}) {
   insertEntry.run(2, "draft-post", "draft", null, PAST_ISO, PAST_ISO);
   insertEntry.run(3, "future-post", "published", "2999-01-01T00:00:00.000Z", PAST_ISO, PAST_ISO);
   insertEntry.run(4, "other-post", "published", "2026-02-10T10:00:00.000Z", PAST_ISO, PAST_ISO);
+  sqlite
+    .prepare(
+      "INSERT INTO entries (id, slug, type, status, listed, author_id, password_hash, password_hint, published_at, created_at, updated_at) VALUES (5, 'locked-post', 'post', 'published', 1, 1, '$scrypt$secret', 'hint', ?, ?, ?)",
+    )
+    .run(PAST_ISO, PAST_ISO, PAST_ISO);
 
   const insertTr = sqlite.prepare(
     "INSERT INTO entry_translations (entry_id, locale, title, summary, content_md, rendered_html, sort_order, updated_at) VALUES (?, ?, ?, '', '', '', ?, ?)",
@@ -110,6 +121,7 @@ function createHarness(options: HarnessOptions = {}) {
   insertTr.run(1, "en", "Hello World EN", 0, PAST_ISO);
   insertTr.run(1, "ja", "こんにちは世界", 1, PAST_ISO);
   insertTr.run(4, "en", "Other Post", 0, PAST_ISO);
+  insertTr.run(5, "en", "Locked Post", 0, PAST_ISO);
 
   const setSetting = (key: string, rawJson: string) => {
     sqlite
@@ -458,6 +470,66 @@ describe("GET / public comments invariants", () => {
       });
     }
   });
+
+  test("denies password-protected entry comments and images publicly while serving normal published entries", async () => {
+    const h = createHarness();
+    const hydrateSpy = spyHydrate();
+    const imgData = Buffer.from("png-bytes").toString("base64");
+    h.insertCommentRow({
+      id: 80,
+      entryId: 1,
+      status: "approved",
+      guestName: "PublicUser",
+      content: "public-entry-comment",
+    });
+    h.insertCommentRow({
+      id: 81,
+      entryId: 5,
+      status: "approved",
+      guestName: "SecretUser",
+      content: "protected-entry-secret-comment",
+    });
+    const openImgId = "11111111-1111-4111-8111-111111111111";
+    const lockedImgId = "22222222-2222-4222-8222-222222222222";
+    const imgInsert = h.sqlite.prepare(
+      "INSERT INTO comment_images (id, comment_id, entry_id, sort_order, mime_type, size_bytes, width, height, data_base64, created_at) VALUES (?, ?, ?, 0, 'image/png', 9, 1, 1, ?, ?)",
+    );
+    imgInsert.run(openImgId, 80, 1, imgData, NOW_ISO);
+    imgInsert.run(lockedImgId, 81, 5, imgData, NOW_ISO);
+
+    const lockedListRes = await h.getComments("?entryId=5");
+    expect(lockedListRes.status).toBe(200);
+    const lockedListBody = (await lockedListRes.json()) as { items: CommentDTO[] };
+    expect(lockedListBody.items).toEqual([]);
+    expect(JSON.stringify(lockedListBody)).not.toContain("protected-entry-secret-comment");
+    expect(hydrateSpy).toHaveBeenCalledTimes(1);
+    expect(hydrateSpy.mock.calls[0]?.[2]).toEqual({
+      scope: "public",
+      entryId: 5,
+      items: [],
+    });
+
+    const lockedImgRes = await h.root.fetch(
+      new Request(`https://blog.example/images/${lockedImgId}`),
+      { DB: h.d1 } as never,
+      { passThroughOnException() {} } as unknown as ExecutionContext,
+    );
+    await expectApiError(lockedImgRes, 404, "comments.notFound", "NOT_FOUND");
+
+    const openListRes = await h.getComments("?entryId=1");
+    expect(openListRes.status).toBe(200);
+    const openListBody = (await openListRes.json()) as { items: CommentDTO[] };
+    expect(openListBody.items).toHaveLength(1);
+    expect(openListBody.items[0]?.content).toBe("public-entry-comment");
+    expect(openListBody.items[0]?.images?.[0]?.id).toBe(openImgId);
+
+    const openImgRes = await h.root.fetch(
+      new Request(`https://blog.example/images/${openImgId}`),
+      { DB: h.d1 } as never,
+      { passThroughOnException() {} } as unknown as ExecutionContext,
+    );
+    expect(openImgRes.status).toBe(200);
+  });
 });
 
 describe("POST / validation, before-create hook, and pre-read batch invariants", () => {
@@ -595,6 +667,35 @@ describe("POST / validation, before-create hook, and pre-read batch invariants",
       expect(h.batchCalls[0]).toHaveLength(3);
       expect(h.countComments()).toBe(before);
     }
+  });
+
+  test("POST / blocks guest and non-admin member comments on password-protected entries with 404 while allowing admin", async () => {
+    const guestH = createHarness();
+    guestH.insertCommentRow({
+      id: 200,
+      entryId: 5,
+      status: "approved",
+      content: "Existing locked",
+    });
+    const guestRes = await guestH.postComment({ ...VALID_GUEST_PAYLOAD, entryId: 5 });
+    await expectApiError(guestRes, 404, "entries.publishedNotFound", "NOT_FOUND");
+    const probeParentRes = await guestH.postComment({
+      ...VALID_GUEST_PAYLOAD,
+      entryId: 5,
+      parentId: 200,
+    });
+    await expectApiError(probeParentRes, 404, "entries.publishedNotFound", "NOT_FOUND");
+    expect(guestH.countComments()).toBe(1);
+
+    const memberH = createHarness({ user: MEMBER_USER });
+    const memberRes = await memberH.postComment({ entryId: 5, content: "Member attempt" });
+    await expectApiError(memberRes, 404, "entries.publishedNotFound", "NOT_FOUND");
+    expect(memberH.countComments()).toBe(0);
+
+    const adminH = createHarness({ user: ADMIN_USER });
+    const adminRes = await adminH.postComment({ entryId: 5, content: "Admin note on locked" });
+    expect(adminRes.status).toBe(201);
+    expect(adminH.countComments()).toBe(1);
   });
 
   test("nonexistent, pending, rejected, or different-entry parentId returns 400 invalidParent without insert", async () => {

@@ -1502,6 +1502,54 @@ describe("Track 1 — Spec & Invariant Tests", () => {
       expect(built2.comments).toEqual(comments);
     });
 
+    test("password-protected entry redacts comments and extras from buildEntry even when contributors populate them", async () => {
+      const sqlite = createSqliteDb();
+      const entryId = addEntry(sqlite, {
+        slug: "locked-comments",
+        passwordHash: "$scrypt$secret",
+        passwordHint: "secret hint",
+        translations: [{ locale: "zh-CN", html: "<p>SECRET</p>" }],
+      });
+      const h = createHarness(sqlite);
+      const leakedComment: CommentDTO = {
+        id: 77,
+        entryId,
+        parentId: null,
+        authorName: "Leaker",
+        authorAvatar: null,
+        authorWebsite: null,
+        isRegisteredUser: false,
+        content: "Private comment body",
+        status: "approved",
+        createdAt: "2026-02-01T00:00:00.000Z",
+      };
+      const contrib: FastBatchContributor = {
+        buildStatements: (session) => [session.prepare("SELECT 1 AS ok")],
+        afterBatch: async (_session, _ctx, state) => {
+          state.comments = [leakedComment];
+          state.extras = {
+            commentImagesById: { 77: [{ id: "img-1", url: "/api/v1/comments/images/img-1" }] },
+            customSecret: "must-not-leak",
+          };
+          state.entryPluginMeta = { privateMeta: true };
+        },
+        parseResults: (_results, _offset, state) => {
+          state.comments = [leakedComment];
+          state.extras = { ...(state.extras ?? {}), parsedSecret: "must-not-leak" };
+          return 1;
+        },
+      };
+
+      const res = await fetchEntryPageFast(h.d1, "locked-comments", undefined, {
+        contributors: [contrib],
+      });
+      const built = mustBuilt(res);
+      expect(built.entry.isProtected).toBe(true);
+      expect(built.entry.pluginMeta).toBeUndefined();
+      expect(built.comments).toEqual([]);
+      expect(built.extras).toEqual({});
+    });
+
     test("D1 RTT budget: exactly 1 session.batch() call on valid schema and buildEntry issues no extra batch/all queries", async () => {
       const sqlite = createSqliteDb();
       addEntry(sqlite, {

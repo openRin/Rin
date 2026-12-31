@@ -88,6 +88,12 @@ function createHarness(
       "utf8",
     ),
   );
+  sqlite.exec(
+    readFileSync(
+      resolve(import.meta.dir, "../../../../migrations/0011_entry_password.sql"),
+      "utf8",
+    ),
+  );
   if (opts.withImagesTable !== false) {
     sqlite.exec(
       readFileSync(
@@ -346,6 +352,52 @@ describe("comment images API & anti-abuse guards", () => {
       cnt: number;
     };
     expect(remaining.cnt).toBe(0);
+  });
+
+  test("hides approved comment images on password-protected entries from public API while preserving admin preview", async () => {
+    const h = createHarness({
+      user: ADMIN_USER,
+      commentsConfig: {
+        imagesEnabled: true,
+        imagesRequireApproval: false,
+        requireApproval: false,
+      },
+    });
+    h.sqlite
+      .prepare(
+        "INSERT INTO entries (id, slug, type, status, listed, author_id, password_hash, password_hint, published_at, created_at, updated_at) VALUES (2, 'locked', 'post', 'published', 1, 1, '$scrypt$hash', 'hint', ?, ?, ?)",
+      )
+      .run(PAST_ISO, PAST_ISO, PAST_ISO);
+    h.sqlite
+      .prepare(
+        "INSERT INTO entry_translations (entry_id, locale, title, summary, content_md, rendered_html, sort_order, updated_at) VALUES (2, 'en', 'Locked', '', '', '', 0, ?)",
+      )
+      .run(PAST_ISO);
+
+    const createRes = await h.req("/v1/comments", {
+      method: "POST",
+      body: JSON.stringify({
+        entryId: 2,
+        guestName: "Admin",
+        content: "Private comment photo",
+        images: [{ dataUrl: TINY_PNG_DATA_URL, width: 1, height: 1 }],
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as { comment: CommentDTO };
+    expect(created.comment.status).toBe("approved");
+    const imgId = created.comment.images![0]!.id;
+
+    // Admin preview still works
+    expect((await h.req(`/v1/admin/comments/images/${imgId}`)).status).toBe(200);
+
+    // Public endpoints must hide both comment list and image attachment
+    h.setUser(null);
+    const pubImgRes = await h.req(`/v1/comments/images/${imgId}`);
+    expect(pubImgRes.status).toBe(404);
+    const pubListRes = await h.req("/v1/comments?entryId=2");
+    expect(pubListRes.status).toBe(200);
+    expect(await pubListRes.json()).toEqual({ items: [] });
   });
 
   test("admins bypass imagesRequireApproval and batch delete cleans up comment_images", async () => {
