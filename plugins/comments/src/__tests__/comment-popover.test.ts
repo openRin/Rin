@@ -357,4 +357,50 @@ describe("createCommentPopover", () => {
 
     pop.destroy();
   });
+
+  test("repositions via ResizeObserver when async content grows above anchor and disconnects on close", () => {
+    const prevResizeObserver = globalThis.ResizeObserver;
+    const observers: Array<{ cb: () => void; disconnected: boolean }> = [];
+    globalThis.ResizeObserver = class {
+      private entry: { cb: () => void; disconnected: boolean };
+      constructor(cb: () => void) {
+        this.entry = { cb, disconnected: false };
+        observers.push(this.entry);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {
+        this.entry.disconnected = true;
+      }
+    } as unknown as typeof ResizeObserver;
+
+    try {
+      const form = new MockElement("form");
+      const pop = createCommentPopover({
+        title: "Write comment",
+        closeLabel: "Cancel",
+        body: form as unknown as HTMLElement,
+      });
+      const anchor = new MockElement("button");
+      anchor.rect = { left: 500, right: 580, top: 680, bottom: 712, width: 80, height: 32 };
+      body.appendChild(anchor);
+
+      pop.open(anchor as unknown as HTMLElement);
+      expect(pop.element.dataset.placement).toBe("top");
+      expect(pop.element.style.top).toBe("412px");
+
+      // Simulate Turnstile widget mounting inside popover and expanding height by 70px
+      (pop.element as unknown as MockElement).offsetHeight = 330;
+      for (const obs of observers) {
+        if (!obs.disconnected) obs.cb();
+      }
+      expect(pop.element.style.top).toBe("342px");
+
+      pop.close({ restoreFocus: false });
+      expect(observers.every((o) => o.disconnected)).toBe(true);
+      pop.destroy();
+    } finally {
+      globalThis.ResizeObserver = prevResizeObserver;
+    }
+  });
 });

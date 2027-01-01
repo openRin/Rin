@@ -106,7 +106,10 @@ export async function mountCommentsIsland(root: HTMLElement, props: CommentsIsla
       challenge.replaceChildren();
       return;
     }
-    if (widget) return;
+    if (widget) {
+      widget.ensureRendered?.();
+      return;
+    }
     widget = createTurnstileWidget(key, (token) => {
       turnstileToken = token;
     });
@@ -178,7 +181,10 @@ export async function mountCommentsIsland(root: HTMLElement, props: CommentsIsla
     const content = editor.value.trim();
     if (submit.disabled || !content) return;
     if (imagePicker?.isProcessing()) return showToast(t("comments.imageCompressing"), "info");
-    if (siteKey() && !turnstileToken) return showToast(t("comments.turnstileRequired"), "error");
+    if (siteKey() && !turnstileToken) {
+      widget?.ensureRendered?.();
+      return showToast(t("comments.turnstileRequired"), "error");
+    }
     submit.disabled = true;
     label.textContent = t("comments.submitting");
     const parentId = reply?.id ?? null;
@@ -279,8 +285,8 @@ export async function mountCommentsIsland(root: HTMLElement, props: CommentsIsla
     editor.value = drafts.loadCommentDraft(entryId, target?.id ?? null);
     imagePicker?.restore(imageDrafts.get(targetKey) ?? []);
     popover.setTitle(target ? t("comments.replyingTo", { name: target.authorName }) : writeTitle);
-    renderIdentity();
     popover.open(anchor);
+    renderIdentity();
     popover.reposition();
     const { top, bottom } = popover.element.getBoundingClientRect();
     if (top < 12 || bottom > viewportHeight() - 12) {

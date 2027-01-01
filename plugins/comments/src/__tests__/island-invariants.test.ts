@@ -54,6 +54,7 @@ interface TurnstileInstance {
   element: MiniElement;
   reset: Mock<() => void>;
   destroy: Mock<() => void>;
+  ensureRendered: Mock<() => void>;
   emitToken: (token: string) => void;
 }
 
@@ -611,14 +612,16 @@ function createHarness(options: HarnessOptions = {}) {
       const element = new MiniElement("div");
       const reset = mock(() => {});
       const destroy = mock(() => {});
+      const ensureRendered = mock(() => {});
       turnstiles.push({
         siteKey,
         element,
         reset,
         destroy,
+        ensureRendered,
         emitToken: (token: string) => onToken(token),
       });
-      return { element: element as unknown as HTMLDivElement, reset, destroy };
+      return { element: element as unknown as HTMLDivElement, reset, destroy, ensureRendered };
     }),
   );
 
@@ -1423,6 +1426,25 @@ describe("mountCommentsIsland black-box invariants", () => {
     await h.submitForm();
     expect(h.toastSpy).toHaveBeenLastCalledWith(t("comments.turnstileRequired"), "error");
     expect(h.requests.filter((req) => req.url === "/api/v1/comments")).toHaveLength(1);
+  });
+
+  test("(8) reopening popover and submitting without token invokes ensureRendered to recover deferred/failed widgets", async () => {
+    const h = createHarness({ props: { turnstileSiteKey: "site-key-1" } });
+    await h.mount();
+    const anchor = new MiniElement("button");
+    await h.openNew(anchor);
+    const widget = h.turnstiles[0];
+    if (!widget) throw new Error("Expected turnstile widget");
+    expect(widget.ensureRendered).not.toHaveBeenCalled();
+
+    h.popover.close({ restoreFocus: false });
+    await h.openNew(anchor);
+    expect(widget.ensureRendered).toHaveBeenCalledTimes(1);
+
+    h.fields.content.value = "Retry Turnstile check";
+    await h.submitForm();
+    expect(widget.ensureRendered).toHaveBeenCalledTimes(2);
+    expect(h.toastSpy).toHaveBeenLastCalledWith(t("comments.turnstileRequired"), "error");
   });
 
   test("(9) submit ignores whitespace-only content without toast or fetch", async () => {
