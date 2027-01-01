@@ -45,11 +45,16 @@ export async function mountFriendApplyIsland(
 
   let turnstileHandle: ReturnType<typeof createTurnstileWidget> | null = null;
   const turnstileSlot = el("div");
-  if (props.turnstileSiteKey) {
-    turnstileHandle = createTurnstileWidget(props.turnstileSiteKey, (token) => {
-      turnstileToken = token;
-    });
-    turnstileSlot.append(turnstileHandle.element);
+  function ensureTurnstile() {
+    if (!props.turnstileSiteKey) return;
+    if (!turnstileHandle) {
+      turnstileHandle = createTurnstileWidget(props.turnstileSiteKey, (token) => {
+        turnstileToken = token;
+      });
+      turnstileSlot.replaceChildren(turnstileHandle.element);
+    } else {
+      turnstileHandle.ensureRendered?.();
+    }
   }
 
   const actionBtn = (
@@ -71,6 +76,7 @@ export async function mountFriendApplyIsland(
         event.preventDefault();
         if (submitting) return;
         if (props.turnstileSiteKey && !turnstileToken) {
+          turnstileHandle?.ensureRendered?.();
           showToast(t("friends.turnstileRequired"), "error");
           return;
         }
@@ -163,7 +169,10 @@ export async function mountFriendApplyIsland(
 
   const triggerBtn = actionBtn("primary", t("friends.applyToggle"), {
     type: "button",
-    onClick: () => dialog.open(),
+    onClick: () => {
+      dialog.open();
+      ensureTurnstile();
+    },
   });
 
   root.replaceChildren(el("span", { class: "rin-friend-apply" }, triggerBtn));

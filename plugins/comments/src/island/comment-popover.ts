@@ -28,6 +28,12 @@ export function createCommentPopover(options: CommentPopoverOptions): CommentPop
   let activeAnchor: HTMLElement | null = null;
   let activeScrollContainer: HTMLElement | null = null;
   let listenersBound = false;
+  const resizeObserver =
+    typeof ResizeObserver === "function"
+      ? new ResizeObserver(() => {
+          if (openState) reposition();
+        })
+      : null;
 
   const titleEl = el("h3", { class: "rin-comment-popover-title" }, options.title);
   const closeBtn = el(
@@ -134,6 +140,7 @@ export function createCommentPopover(options: CommentPopoverOptions): CommentPop
     panel.dataset.open = "true";
     openState = true;
     toggleGlobalListeners(true);
+    resizeObserver?.observe(panel);
     bindScrollContainer(anchor.closest?.(".rin-comments-drawer-body") as HTMLElement | null);
     reposition();
   }
@@ -146,6 +153,7 @@ export function createCommentPopover(options: CommentPopoverOptions): CommentPop
     delete panel.dataset.open;
     setAnchorExpanded(prevAnchor, false);
     activeAnchor = null;
+    resizeObserver?.disconnect();
     bindScrollContainer(null);
     toggleGlobalListeners(false);
     options.onClose?.();
